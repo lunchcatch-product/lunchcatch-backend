@@ -7,10 +7,10 @@
 
 | 유형 | 대상 |
 |---|---|
-| DB | MySQL(JPA), `campaign`/`template`/`store_audience`/`poster` 등. `ops.contract.PlatformSettingQueryService.getMinDailyBudget()`(같은 트랜잭션 안의 도메인 간 직접 호출, 외부 API 아님)도 DB 읽기와 같은 처리를 받는다(`#330`). `store.contract.StoreQueryService`(가게명·메뉴명 조회, 포스터 생성, `#376`)도 같은 처리다 |
-| 외부 API | Bedrock LLM(템플릿 생성·수정, `template/client/BedrockTemplateHtmlGenerator`) |
+| DB | MySQL(JPA), `campaign`/`store_audience`/`poster`/`poster_generation` 등. `ops.contract.PlatformSettingQueryService.getMinDailyBudget()`(같은 트랜잭션 안의 도메인 간 직접 호출, 외부 API 아님)도 DB 읽기와 같은 처리를 받는다(`#330`). `store.contract.StoreQueryService`(가게명·메뉴명 조회, 포스터 생성, `#376`)도 같은 처리다 |
+| 외부 API | OpenAI 이미지 모델(포스터 생성 처리, `poster/client/PosterImageGenerator`, #44) |
 | 외부 API | S3(`S3Presigner`, `S3Client`. presigned URL 발급과 `headObject` 확인, 포스터 이미지 업로드, `#376`. 포스터 자동 검수의 `GetObject`, `#535`) |
-| 외부 API | Rekognition(`DetectText`, 포스터 자동 검수, `poster/client/PosterImageInspector`, `#535`) |
+| 외부 API | Rekognition(`DetectText`, 포스터 자동 검수, `poster/client/PosterImageInspector`, `#535`. 생성 이미지의 글자 검출, #44) |
 | 캐시 | 해당 없음(이 도메인은 캐시에 기대지 않는다. `owner.contract.OwnerStatusQuery`가 캐시를 쓰지만 그건 owner 도메인이 소유한다) |
 | 애플리케이션 | 대용량 조회만 훑음(`#341`). 나머지(요청 폭주, graceful shutdown, 다중 서버)는 아직 훑지 않음 |
 | 롤백 안 되는 효과 | 해당 없음(아직 훑지 않음) |
@@ -61,26 +61,21 @@
 교착 상태로 판정해 한쪽을 롤백시킨다. 롤백된 쪽이 받아야 할 결과는 위 제약 위반과 똑같이
 "재조회해 덮어쓰기"라 같은 경로로 묶는다.
 
-### 외부 API: Bedrock LLM
+### 외부 API: OpenAI 이미지 모델
 
-기본 처리는 "멱등한 연산의 재시도 가능한 오류만 재시도하고 한도에서 포기한다"다. 템플릿
-생성·수정(`#182`)이 다음 지점에서 벗어난다. 이유는 각 코드의 블록 주석에 있고 여기서는
-반복하지 않는다.
+기본 처리는 "멱등한 연산의 재시도 가능한 오류만 재시도하고 한도에서 포기한다"다. 포스터 생성 처리(#44)는
+요청 스레드가 아니라 워커에서 부르므로 아래 지점에서 벗어난다.
 
-- `ThrottlingException`/`ServiceUnavailableException`/`ModelTimeoutException` 등 일시적
-  실패는 재시도하지 않고 즉시 503(`POSTER-012`)으로 끝낸다.
-- 가드레일(콘텐츠 검증) 위반은 교정 지시를 덧붙여 **1회만** 재시도한다(`POSTER-013`).
-  출력 검증 실패(허용 안 된 태그, 슬롯 누락, 구조 불일치)와 토큰 잘림도 같은 방식으로 1회만 재시도한다.
-- 동시 호출 수에 상한을 둔다(`#1117`, resilience4j 벌크헤드 `bedrock`). Bedrock 이 실패하지 않고
-  느려지기만 하면 호출 하나가 재시도까지 최대 60초 동안 요청 스레드를 쥐고, 서킷 브레이커처럼 실패가 쌓인 뒤에
-  끊는 장치로는 그 사이 묶이는 스레드를 막지 못한다. 상한은 5이고 기다리지 않고 바로 거절한다. 기다리는 동안에도
-  스레드를 쥐기 때문이다. 5는 관리자 1명당 분당 3회 제한에 템플릿을 만드는 관리자를 많아야 8명으로 보고, 호출이
-  10초 걸린다고 가정해 구한 시작값이다. 호출 시간은 아직 재지 않았으므로 잰 뒤 조정한다. 상한에 닿으면 Bedrock 을
-  부르지 않고 일시적 실패와 같은 503(`POSTER-012`)으로 끝내며 재시도하지 않는다. 거절 횟수는
-  `campaign_bedrock_bulkhead_rejected_total` 로 센다. 느린 호출이 겹칠 때의 측정 결과는
-  [템플릿 생성 느린 호출 부하 시험 결과](loadtest/템플릿_생성_느린_호출_부하_시험_결과.md)가 갖는다.
-- 호출 빈도 제한(관리자 1명당 분당 3회, `#227`)은 멱등성·재시도와는 다른 축이라 이 절이
-  다루는 범위가 아니다(`TemplateGenerationRateLimiter`).
+- 실패와 시간 초과는 요청에 오류로 돌려주지 않고 생성 요청을 `FAILED`(`POSTER-032`)로 끝낸다. 점주가 새
+  `requestId`로 다시 요청하는 것이 재시도 역할을 한다.
+- 콘텐츠 필터의 거부는 같은 입력으로 다시 해도 거부되므로 다시 시도하지 않는다(`POSTER-033`).
+- 생성 이미지에서 글자가 검출되면 정한 횟수까지 다시 생성한다. 실패가 아니라 결과가 기준에 맞지 않는 경우라
+  다시 부르는 것이 결과를 바꾼다.
+- 서버가 처리 중에 내려가 `RUNNING`으로 남은 요청은 정한 시간이 지나면 `PENDING`으로 되돌려 다시 처리한다.
+- 동시 호출 수의 상한은 서버 한 대의 워커가 동시에 처리하는 생성 수가 정한다. 요청 스레드를 쥐지 않으므로
+  상한에 닿아도 거절하지 않고 `PENDING`으로 기다리게 한다.
+
+값과 자세한 처리는 [`poster_구조와_동작_설계.md`](./poster_구조와_동작_설계.md) 7절과 9절이 갖는다.
 
 ### 외부 API: 포스터 자동 검수의 S3, Rekognition
 
@@ -94,13 +89,6 @@
 
 이미지를 디코딩하지 못하는 것은 도구 장애가 아니라 점주가 고칠 수 있는 원인이라 `IMAGE_UNREADABLE`
 로 따로 나눈다. Rekognition 의 `InvalidImageFormatException` 도 같은 사유로 옮긴다.
-
-### 애플리케이션: 템플릿 버전 삭제 중 배치 서버가 멈춤
-
-04시 템플릿 버전 삭제(`TemplateVersionPurgeScheduler`, `CAMPAIGN_TEMPLATE_VERSION_PURGE`)는
-`StandaloneJob`을 구현해 등록돼 있다(`#622`). 실행 중에 서버가 멈추면 다른 서버가 이어받아 같은
-영업일로 다시 지우고, `FAILED`로 닫힌 행은 관리자가 다시 실행할 수 있다. 청크마다 따로 커밋되므로
-멈춘 실행이 지운 만큼은 사라져 있고, 다시 돈 실행은 남은 소프트삭제 버전만 지운다.
 
 ## 아직 정하지 못한 것
 
