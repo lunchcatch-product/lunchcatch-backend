@@ -683,7 +683,6 @@
     ],
     "poster": {
       "posterId": 9,
-      "templateId": 3,
       "title": "점심 특선",
       "html": "<div>...</div>"
     }
@@ -705,7 +704,6 @@
 | statusLogs[].changedAt | string(시각) | 예 | 아니요 | 상태가 바뀐 시각 |
 | poster | object | 예 | 예 | 저장된 포스터. 아직 저장하지 않았으면 `null` |
 | poster.posterId | integer | 예 | 아니요 | 포스터 ID |
-| poster.templateId | integer | 예 | 아니요 | 포스터를 만든 템플릿 ID |
 | poster.title | string | 예 | 아니요 | 포스터 제목 |
 | poster.html | string | 예 | 아니요 | 저장된 포스터 HTML |
 
