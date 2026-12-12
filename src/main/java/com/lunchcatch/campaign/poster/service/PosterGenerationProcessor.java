@@ -175,9 +175,10 @@ public class PosterGenerationProcessor {
                 return Generated.failed(PosterGenerationFailure.GENERATION_FAILED);
             }
             String objectKey = generatedObjectKey(generation, attempt);
+            // S3 가 저장한 뒤 응답이 유실돼 putObject 가 예외로 끝나도 그 객체를 지울 수 있게 올리기 전에 적어 둔다
+            uploadedKeys.add(objectKey);
             s3Client.putObject(PutObjectRequest.builder().bucket(mediaBucket).key(objectKey).contentType(PNG).build(),
                     RequestBody.fromFile(image.get()));
-            uploadedKeys.add(objectKey);
             PosterImageInspection inspection = imageInspector.inspect(objectKey);
             switch (inspection.status()) {
                 case UNREADABLE -> {

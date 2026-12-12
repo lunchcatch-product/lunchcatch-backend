@@ -263,6 +263,19 @@ class PosterGenerationProcessorTest {
     }
 
     @Test
+    @DisplayName("올리다 예외로 끝나도 그 객체를 지우려 시도하고 POSTER-032 로 끝낸다")
+    void 올리다_실패해도_그_이미지를_지운다() {
+        givenGenerated(Optional.of(result));
+        when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
+                .thenThrow(S3Exception.builder().statusCode(500).build());
+
+        processor.run(GENERATION_ID);
+
+        assertThat(deletedKeys()).containsExactly("campaigns/501/poster/generated/31-1.png");
+        assertFailed("POSTER-032");
+    }
+
+    @Test
     @DisplayName("Rekognition 이 실패하면 글자 검사를 건너뛰고 저장한다")
     void 글자_검사_도구가_실패하면_건너뛴다() {
         givenGenerated(Optional.of(result));
