@@ -1,10 +1,10 @@
-# 원본은 lc-infra 의 docs/deploy/backend-deploy-dev-workflow.yml 이다. 고칠 때는 둘을 함께 고친다.
+# 원본은 lunchcatch-infra 의 docs/deploy/backend-deploy-dev-workflow.yml 이다. 고칠 때는 둘을 함께 고친다.
 #
 # develop 병합 시 개발 서버(api.dev.lunchcatch.com)에 배포한다.
-# 구성과 이유는 lc-infra 의 docs/system-design/런치캐치_개발서버.md 다.
+# 구성과 이유는 lunchcatch-infra 의 docs/system-design/런치캐치_개발서버.md 다.
 #
 # 필요한 설정
-#   변수   AWS_DEPLOY_DEV_ROLE_ARN   lc-infra bootstrap 의 terraform output github_role_arns 의 deploy-dev 값
+#   변수   AWS_DEPLOY_DEV_ROLE_ARN   lunchcatch-infra bootstrap 의 terraform output github_role_arns 의 deploy-dev 값
 
 name: 개발 서버 배포
 
@@ -90,7 +90,7 @@ jobs:
             --filters "Name=tag:Role,Values=dev-server" "Name=instance-state-name,Values=running" \
             --query 'Reservations[0].Instances[0].InstanceId' --output text)
           if [ "$id" = "None" ] || [ -z "$id" ]; then
-            echo "개발 서버가 내려가 있다. 이미지만 올렸다. lc-infra 의 dev-up.sh 로 올리면 이 SHA 로 뜬다"
+            echo "개발 서버가 내려가 있다. 이미지만 올렸다. lunchcatch-infra 의 dev-up.sh 로 올리면 이 SHA 로 뜬다"
             echo "id=" >> "$GITHUB_OUTPUT"
           else
             echo "id=$id" >> "$GITHUB_OUTPUT"

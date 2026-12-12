@@ -438,8 +438,8 @@ tasks.named('sonar') {
 
 sonar {
     properties {
-        property 'sonar.projectKey', 'lunch-catch_lc-backend'
-        property 'sonar.organization', 'lunch-catch'
+        property 'sonar.projectKey', 'lunchcatch-product_lunchcatch-backend'
+        property 'sonar.organization', 'lunchcatch-product'
         property 'sonar.host.url', 'https://sonarcloud.io'
         /*
          * 커버리지 판정은 Gradle 이 한다. Sonar 는 버그와 취약점만 본다 (BLD-2-01).
