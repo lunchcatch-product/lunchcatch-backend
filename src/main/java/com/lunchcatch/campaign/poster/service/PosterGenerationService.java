@@ -37,7 +37,8 @@ public class PosterGenerationService {
 
     private static final List<PosterGenerationStatus> UNFINISHED =
             List.of(PosterGenerationStatus.PENDING, PosterGenerationStatus.RUNNING);
-    private static final int MAX_PHOTOS = 5;
+    private static final int MAX_FOOD_PHOTOS = 3;
+    private static final int MAX_VENUE_PHOTOS = 2;
 
     private final PosterGenerationRepository generationRepository;
     private final CampaignRepository campaignRepository;
@@ -136,7 +137,7 @@ public class PosterGenerationService {
     private void validatePhotoCount(PosterGenerationRequest request) {
         int food = request.foodImageKeys().size();
         int venue = request.venueImageKeys().size();
-        if (food < 1 || venue < 1 || food + venue > MAX_PHOTOS) {
+        if (food < 1 || food > MAX_FOOD_PHOTOS || venue < 1 || venue > MAX_VENUE_PHOTOS) {
             throw new CampaignException(PosterErrorCode.POSTER_PHOTO_COUNT_INVALID);
         }
     }

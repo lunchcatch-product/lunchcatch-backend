@@ -210,13 +210,24 @@ class PosterGenerationServiceTest {
     }
 
     @Test
-    @DisplayName("사진이 합쳐 5장을 넘으면 POSTER-030 이고 5장이면 받는다")
-    void 사진이_다섯_장을_넘으면_거부한다() {
+    @DisplayName("음식 사진이 3장을 넘으면 POSTER-030 이다")
+    void 음식_사진이_세_장을_넘으면_거부한다() {
         when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(OWNER_ID)));
         List<String> fourFood = List.of(FOOD_KEY, FOOD_KEY, FOOD_KEY, FOOD_KEY);
 
         assertErrorCode(() -> service.request(OWNER_ID, CAMPAIGN_ID,
-                new PosterGenerationRequest(REQUEST_ID, fourFood, List.of(VENUE_KEY, VENUE_KEY), null)),
+                new PosterGenerationRequest(REQUEST_ID, fourFood, List.of(VENUE_KEY), null)),
+                PosterErrorCode.POSTER_PHOTO_COUNT_INVALID);
+    }
+
+    @Test
+    @DisplayName("매장 사진이 2장을 넘으면 POSTER-030 이다")
+    void 매장_사진이_두_장을_넘으면_거부한다() {
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(OWNER_ID)));
+        List<String> threeVenue = List.of(VENUE_KEY, VENUE_KEY, VENUE_KEY);
+
+        assertErrorCode(() -> service.request(OWNER_ID, CAMPAIGN_ID,
+                new PosterGenerationRequest(REQUEST_ID, List.of(FOOD_KEY), threeVenue, null)),
                 PosterErrorCode.POSTER_PHOTO_COUNT_INVALID);
     }
 

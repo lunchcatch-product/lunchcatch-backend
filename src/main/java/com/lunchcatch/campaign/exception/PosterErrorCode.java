@@ -51,7 +51,7 @@ public enum PosterErrorCode implements ErrorCode {
     POSTER_GENERATION_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "POSTER-029",
             "포스터 생성 요청 한도를 넘었습니다. 잠시 후 다시 시도해 주세요."),
     POSTER_PHOTO_COUNT_INVALID(HttpStatus.UNPROCESSABLE_ENTITY, "POSTER-030",
-            "음식 사진과 매장 사진을 각각 1장 이상, 합쳐서 5장까지 선택해 주세요."),
+            "음식 사진은 1장에서 3장까지, 매장 사진은 1장에서 2장까지 선택해 주세요."),
     GENERATION_NOT_FOUND(HttpStatus.NOT_FOUND, "POSTER-031", "포스터 생성 요청을 찾을 수 없습니다.");
 
     private final HttpStatus httpStatus;
