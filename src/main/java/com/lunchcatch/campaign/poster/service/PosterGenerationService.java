@@ -115,17 +115,18 @@ public class PosterGenerationService {
     /*
      * 캠페인을 잠가 같은 캠페인의 요청 둘이 동시에 와도 하나만 저장되게 한다.
      * 잠금을 기다리는 사이 같은 requestId 가 먼저 저장됐을 수 있어 다시 본다.
+     * 이미 접수된 요청은 실행 순서와 상관없이 같은 응답을 받게 DRAFT 보다 먼저 본다.
      */
     private Saved save(Long ownerId, Long campaignId, PosterGenerationRequest request) {
         Campaign campaign = campaignRepository.findByIdForUpdate(campaignId)
                 .filter(found -> found.getOwnerId().equals(ownerId))
                 .orElseThrow(() -> new CampaignException(CampaignErrorCode.CAMPAIGN_NOT_OWNED));
-        requireDraft(campaign);
         Optional<PosterGeneration> replay =
                 generationRepository.findByCampaignIdAndRequestId(campaignId, request.requestId());
         if (replay.isPresent()) {
             return new Saved(replay.get(), false);
         }
+        requireDraft(campaign);
         if (generationRepository.existsByCampaignIdAndStatusIn(campaignId, UNFINISHED)) {
             throw new CampaignException(PosterErrorCode.GENERATION_IN_PROGRESS);
         }

@@ -160,6 +160,24 @@ class PosterGenerationServiceTest {
     }
 
     @Test
+    @DisplayName("잠금을 기다리는 사이 같은 requestId 가 저장되고 캠페인이 DRAFT 가 아니게 됐어도 그 요청을 돌려준다")
+    void 잠금_뒤에_같은_requestId_가_있으면_DRAFT_보다_먼저_돌려준다() {
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(OWNER_ID)));
+        Campaign scheduled = campaign(OWNER_ID);
+        setStatus(scheduled, CampaignStatus.SCHEDULED);
+        when(campaignRepository.findByIdForUpdate(CAMPAIGN_ID)).thenReturn(Optional.of(scheduled));
+        PosterGeneration existing = generation(PosterGenerationStatus.PENDING);
+        when(generationRepository.findByCampaignIdAndRequestId(CAMPAIGN_ID, REQUEST_ID))
+                .thenReturn(Optional.empty(), Optional.of(existing));
+
+        PosterGenerationResponse response = service.request(OWNER_ID, CAMPAIGN_ID, request(null));
+
+        assertThat(response.generationId()).isEqualTo(GENERATION_ID);
+        verify(generationRepository, never()).save(any());
+        verify(processor, never()).dispatch(anyLong());
+    }
+
+    @Test
     @DisplayName("점주가 ACTIVE 가 아니면 CAMPAIGN-001 이다")
     void 점주가_ACTIVE_가_아니면_거부한다() {
         when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(OWNER_ID)));
