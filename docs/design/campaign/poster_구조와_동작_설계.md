@@ -152,7 +152,8 @@ sequenceDiagram
     P->>DB: 행 잠금, PENDING 이면 RUNNING
     P->>S3: 사진을 임시 디렉터리로 받기
     P->>C: codex exec(사진, 지시, 점주 문구)
-    C-->>P: result.png
+    C-->>P: --json 출력(스레드 ID)
+    P->>P: Codex 홈의 generated_images/{스레드 ID} 에서 이미지를 가져오고 그 폴더를 지움
     P->>S3: 생성 이미지 저장
     P->>R: DetectText(생성 이미지)
     alt 글자가 있다
@@ -198,7 +199,7 @@ Codex 전용 실행기(`posterGenerationExecutor`)에 넘기고 응답한다. �
 | S3 | `GetObject`. 스트림의 헤더만 읽어 크기를 구하고 닫는다 | `S3Config` 의 타임아웃(시도 3초, 전체 5초)을 그대로 쓴다 |
 | Rekognition | `DetectText`. S3 객체를 직접 넘겨 이미지를 서버로 받지 않는다 | 서울 리전만 허용된다(lc-infra #9 의 `aws:RequestedRegion`). 타임아웃 5초, SDK 재시도 끔. 검수와 생성 이미지의 글자 검출이 함께 쓴다 |
 | S3 | 생성 처리가 사진을 `GetObject` 로 임시 디렉터리에 받고 생성 이미지를 `PutObject` 로 올린다 | `S3Config` 의 타임아웃을 그대로 쓴다 |
-| Codex CLI | `codex exec --json --skip-git-repo-check --ephemeral --sandbox workspace-write` 를 프로세스로 띄우고 사진을 `--image` 로, 지시와 점주 문구를 표준 입력으로 넘긴다. Codex 가 내장 이미지 생성 도구로 만든 `result.png` 를 받는다 | 한 번에 180초(`codex-timeout`)를 넘기면 프로세스를 끝낸다. 인증은 아래 "Codex 인증" 을 따르고 앱은 인증을 다루지 않는다. 다시 시도는 처리기가 정한다 |
+| Codex CLI | `codex exec --json --skip-git-repo-check --ephemeral --sandbox workspace-write` 를 프로세스로 띄우고 사진을 `--image` 로, 지시와 점주 문구를 표준 입력으로 넘긴다. Codex 가 내장 이미지 생성 도구로 만든 이미지는 Codex 홈의 `generated_images/{스레드 ID}/` 에 남는다. 서버가 `--json` 출력의 `thread.started` 에서 스레드 ID 를 읽어 그 이미지를 가져오고 폴더를 지운다. 파일을 옮기는 일을 Codex 에게 시키면 이미지 내용을 명령 인자에 넣거나 승인이 필요한 명령을 써서 실패하는 일이 있었다 | 한 번에 180초(`codex-timeout`)를 넘기면 프로세스를 끝낸다. 인증은 아래 "Codex 인증" 을 따르고 앱은 인증을 다루지 않는다. 다시 시도는 처리기가 정한다 |
 
 개발 서버와 운영 서버는 서버 역할 권한으로 부른다(lc-infra #9). 로컬에는 AWS 키가 없어 검수가
 `MODERATION_TOOL_FAILURE` 로 끝난다. `PASS` 흐름은 개발 서버에서 확인한다.
@@ -227,7 +228,7 @@ API 요금이 들고, ChatGPT 로그인은 구독 플랜의 사용 한도 안에
 
 | 실패 | 처리 |
 |---|---|
-| Codex 가 0 이 아닌 코드로 끝나거나, `result.png` 를 남기지 않거나, 180초를 넘김 | `POSTER-032` |
+| Codex 가 0 이 아닌 코드로 끝나거나, 스레드 폴더에 이미지를 남기지 않거나, 180초를 넘김 | `POSTER-032` |
 | 사진을 S3 에서 받지 못하거나 생성 이미지를 올리지 못함 | `POSTER-032` |
 | 이미지 모델의 콘텐츠 필터가 거부 | Codex 가 거부를 다른 실패와 구별해 알려 주지 않아 `POSTER-032` 로 끝난다. 구별할 방법이 확인되면 `POSTER-033` 으로 나눈다. 같은 입력으로 다시 해도 거부되므로 다시 시도하지 않는다 |
 | 1회 다시 생성해도 글자가 검출됨 | `POSTER-034` |

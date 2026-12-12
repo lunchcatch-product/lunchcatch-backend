@@ -16,23 +16,39 @@ import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
-// 실제 Codex 대신 같은 인자를 받는 셸 스크립트를 띄워 프로세스 다루기만 본다.
+/*
+ * 실제 Codex 대신 같은 인자를 받는 셸 스크립트를 띄워 프로세스 다루기만 본다.
+ * 스크립트는 Codex 처럼 --json 출력에 스레드 ID 를 찍고 Codex 홈의 generated_images/{스레드 ID}/ 에 이미지를 남긴다.
+ */
 @DisabledOnOs(OS.WINDOWS)
 class PosterImageGeneratorTest {
 
     @TempDir
     Path tempDir;
 
+    private Path codexHome() {
+        return tempDir.resolve("codex-home");
+    }
+
+    // Codex 처럼 스레드 시작을 찍고 그 스레드 폴더에 이미지를 남기는 셸 명령이다
+    private String generatesImage(String threadId) {
+        Path dir = codexHome().resolve("generated_images").resolve(threadId);
+        return "echo '{\"type\":\"thread.started\",\"thread_id\":\"" + threadId + "\"}'\n"
+                + "mkdir -p '" + dir + "'\nprintf png > '" + dir.resolve("exec-1.png") + "'\n";
+    }
+
     @Test
-    @DisplayName("Codex 가 result.png 를 남기고 끝나면 그 파일을 돌려주고, 지시와 점주 문구를 표준 입력으로 넘긴다")
+    @DisplayName("Codex 가 스레드 폴더에 남긴 이미지를 작업 폴더로 옮겨 돌려주고, 지시와 점주 문구를 표준 입력으로 넘긴다")
     void 결과_파일을_돌려준다() throws IOException {
-        Path codex = script("cat > stdin.txt\nprintf png > result.png\n");
+        Path codex = script("cat > stdin.txt\n" + generatesImage("thread-1"));
         Path workDir = Files.createDirectory(tempDir.resolve("work"));
 
         Optional<Path> result = generator(codex, Duration.ofSeconds(10)).generate(workDir,
                 List.of(workDir.resolve("food-0.jpg")), List.of(workDir.resolve("venue-0.png")), "따뜻한 가을 느낌");
 
         assertThat(result).contains(workDir.resolve("result.png"));
+        assertThat(Files.readString(workDir.resolve("result.png"))).isEqualTo("png");
+        assertThat(codexHome().resolve("generated_images").resolve("thread-1")).doesNotExist();
         String stdin = Files.readString(workDir.resolve("stdin.txt"));
         assertThat(stdin).contains("no text at all").contains("The first 1 attached images are food photos")
                 .endsWith("따뜻한 가을 느낌");
@@ -41,7 +57,7 @@ class PosterImageGeneratorTest {
     @Test
     @DisplayName("사진을 음식, 매장 순서로 --image 로 넘기고 표준 입력을 뜻하는 - 로 끝낸다")
     void 사진을_순서대로_넘긴다() throws IOException {
-        Path codex = script("echo \"$@\" > args.txt\nprintf png > result.png\n");
+        Path codex = script("echo \"$@\" > args.txt\n");
         Path workDir = Files.createDirectory(tempDir.resolve("work"));
 
         generator(codex, Duration.ofSeconds(10)).generate(workDir,
@@ -53,25 +69,38 @@ class PosterImageGeneratorTest {
     }
 
     @Test
-    @DisplayName("Codex 가 0 이 아닌 코드로 끝나면 빈 값이다")
+    @DisplayName("Codex 가 0 이 아닌 코드로 끝나면 빈 값이고, 남긴 이미지는 지운다")
     void 실패하면_빈_값이다() throws IOException {
-        Path codex = script("printf png > result.png\necho boom >&2\nexit 3\n");
+        Path codex = script(generatesImage("thread-1") + "echo boom >&2\nexit 3\n");
+
+        assertThat(generator(codex, Duration.ofSeconds(10)).generate(tempDir, List.of(), List.of(), null)).isEmpty();
+        assertThat(codexHome().resolve("generated_images").resolve("thread-1")).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("스레드 폴더에 이미지가 없으면 Codex 가 작업 폴더에 파일을 남겨도 빈 값이다")
+    void 결과_파일이_없으면_빈_값이다() throws IOException {
+        Path codex = script("echo '{\"type\":\"thread.started\",\"thread_id\":\"thread-1\"}'\n"
+                + "printf png > result.png\n");
 
         assertThat(generator(codex, Duration.ofSeconds(10)).generate(tempDir, List.of(), List.of(), null)).isEmpty();
     }
 
     @Test
-    @DisplayName("Codex 가 결과 파일을 남기지 않으면 빈 값이다")
-    void 결과_파일이_없으면_빈_값이다() throws IOException {
-        Path codex = script("exit 0\n");
+    @DisplayName("스레드 ID 에 경로를 벗어나는 글자가 있으면 그 경로를 읽지 않는다")
+    void 경로_글자가_섞인_스레드_ID_는_읽지_않는다() throws IOException {
+        Path outside = codexHome().resolve("outside");
+        Path codex = script("echo '{\"type\":\"thread.started\",\"thread_id\":\"../outside\"}'\n"
+                + "mkdir -p '" + outside + "'\nprintf png > '" + outside.resolve("exec-1.png") + "'\n");
 
         assertThat(generator(codex, Duration.ofSeconds(10)).generate(tempDir, List.of(), List.of(), null)).isEmpty();
+        assertThat(outside.resolve("exec-1.png")).exists();
     }
 
     @Test
     @DisplayName("시간 제한을 넘기면 프로세스를 끝내고 빈 값이다")
     void 시간을_넘기면_빈_값이다() throws IOException {
-        Path codex = script("sleep 5\nprintf png > result.png\n");
+        Path codex = script("sleep 5\n" + generatesImage("thread-1"));
 
         long started = System.nanoTime();
         Optional<Path> result = generator(codex, Duration.ofMillis(300)).generate(tempDir, List.of(), List.of(), null);
@@ -90,7 +119,7 @@ class PosterImageGeneratorTest {
 
     private PosterImageGenerator generator(Path codex, Duration timeout) {
         return new PosterImageGenerator(new PosterGenerationProperties(3, 20, 1, codex.toString(), timeout, 1,
-                Duration.ofMinutes(15), Duration.ofMinutes(1)));
+                Duration.ofMinutes(15), Duration.ofMinutes(1)), codexHome());
     }
 
     private Path script(String body) throws IOException {
