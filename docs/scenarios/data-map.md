@@ -296,7 +296,7 @@
 | U-288 | 네트워크 끊김/본문 없는 오류 | `NONE:장애` |
 | U-289 | 카카오에서 앱 연결 해제 | `MEM.ONBOARDED` |
 
-## 점주 앱 (266)
+## 점주 앱 (258)
 
 | 시나리오 | 이름 | 묶음 |
 |---|---|---|
@@ -440,18 +440,10 @@
 | O-138 | 단계 이전/뒤로 | `OWN.ACTIVE`, `STO.FINALIZED`, `CMP.DRAFT_STEP1` |
 | O-139 | 활성화 요청 성공 | `OWN.ACTIVE`, `STO.FINALIZED`, `CMP.DRAFT_PERIOD_SET`, `PST.SAVED`, `TPL.PUBLISHED_ACTIVE` |
 | O-140 | 활성화 완료 화면 조회 실패 | `NONE:장애` |
-| O-141 | 템플릿 불러오기 | `OWN.ACTIVE`, `STO.FINALIZED`, `CMP.DRAFT_PERIOD_SET`, `TPL.PUBLISHED_ACTIVE` |
-| O-142 | 템플릿 불러오기 실패 | `NONE:장애` |
-| O-143 | 고를 템플릿 없음 | `OWN.ACTIVE`, `STO.FINALIZED`, `CMP.DRAFT_PERIOD_SET`, `TPL.NONE_AVAILABLE` |
-| O-144 | 템플릿 선택과 문구 | `OWN.ACTIVE`, `STO.FINALIZED`, `CMP.DRAFT_PERIOD_SET`, `TPL.PUBLISHED_ACTIVE` |
 | O-145 | 포스터 기간 동기화 | `OWN.ACTIVE`, `STO.FINALIZED`, `CMP.DRAFT_PERIOD_SET`, `PST.SAVED`, `TPL.PUBLISHED_ACTIVE` |
 | O-146 | 포스터 이미지 업로드 성공 | `OWN.ACTIVE`, `STO.FINALIZED`, `CMP.DRAFT_PERIOD_SET`, `TPL.PUBLISHED_ACTIVE` |
 | O-147 | 기간 미설정 상태 포스터 이미지 업로드 | `OWN.ACTIVE`, `STO.FINALIZED`, `CMP.DRAFT_STEP1`, `TPL.PUBLISHED_ACTIVE` |
 | O-148 | 포스터 이미지 업로드 거절 | `OWN.ACTIVE`, `STO.FINALIZED`, `CMP.DRAFT_PERIOD_SET`, `TPL.PUBLISHED_ACTIVE` |
-| O-149 | 포스터 저장 성공 | `OWN.ACTIVE`, `STO.FINALIZED`, `CMP.DRAFT_PERIOD_SET`, `TPL.PUBLISHED_ACTIVE` |
-| O-150 | 포스터 저장 거절 (서버 문구) | `OWN.ACTIVE`, `STO.FINALIZED`, `CMP.DRAFT_PERIOD_SET`, `TPL.PUBLISHED_INACTIVE` |
-| O-151 | 포스터 저장 거절 (매핑 문구) | `OWN.ACTIVE`, `STO.FINALIZED`, `CMP.SCHEDULED`, `CMP.OTHER_OWNER` |
-| O-152 | 포스터 저장 서버 오류 | `NONE:장애` |
 | O-153 | 확인 단계 포스터 글 불일치 | `OWN.ACTIVE`, `STO.FINALIZED`, `CMP.DRAFT_PERIOD_SET`, `PST.SAVED`, `TPL.PUBLISHED_ACTIVE` |
 | O-154 | 자동 검수 불통과 | `OWN.ACTIVE`, `STO.FINALIZED`, `CMP.DRAFT_PERIOD_SET`, `PST.SAVED_FAILING`, `TPL.PUBLISHED_ACTIVE` |
 | O-155 | 활성화 시 포스터 없음 | `OWN.ACTIVE`, `STO.FINALIZED`, `CMP.DRAFT_PERIOD_SET` |
@@ -567,7 +559,7 @@
 | O-265 | 정의되지 않은 주소 | `NONE:입력` |
 | O-266 | 입점 단계 주소 불일치 | `OWN.ONBOARDING_HOURS` |
 
-## 관리자 앱 (266)
+## 관리자 앱 (219)
 
 | 시나리오 | 이름 | 묶음 |
 |---|---|---|
@@ -679,53 +671,6 @@
 | A-106 | 상세 ID 형식 오류 | `NONE:입력` |
 | A-107 | 상세 실적 실패 | `NONE:장애` |
 | A-108 | 집계 후 실적 갱신 | `CMP.ACTIVE`, `ANA.CAMPAIGN_DAILY_REPORT_D7`, `OPS.AGG_FINAL_D60_D1` |
-| A-109 | 템플릿 목록 | `TPL.DRAFT`, `TPL.PUBLISHED_ACTIVE`, `TPL.PUBLISHED_INACTIVE` |
-| A-110 | 목록 없음, 실패 | `NONE:없음` |
-| A-111 | 생성 시작 | `NONE:입력` |
-| A-112 | 생성 한도 도달 | `TPL.QUOTA_FULL` |
-| A-113 | 작성 주소 직접 진입 | `NONE:입력` |
-| A-114 | 첫 요청으로 생성 | `ADM.ADMIN_ACTIVE` |
-| A-115 | 안전하지 않은 요소 제거 | `NONE:외부` |
-| A-116 | 생성 경쟁으로 한도 초과 | `TPL.QUOTA_NEAR_FULL` |
-| A-117 | 요청 문구 너무 짧음 | `NONE:입력` |
-| A-118 | 사용할 수 없는 문자 | `NONE:입력` |
-| A-119 | 지시 주입 의심 | `NONE:입력` |
-| A-120 | 개인정보 포함 | `NONE:입력` |
-| A-121 | 분당 3회 초과 | `CACHE.TEMPLATE_RATE_FULL` |
-| A-122 | 생성 지연, 같은 요청 처리 중 | `CACHE.TEMPLATE_IN_FLIGHT` |
-| A-123 | 생성 요청 몰림 | `NONE:외부` |
-| A-124 | 생성 차단 문구 | `NONE:외부` |
-| A-125 | 생성 결과 잘림 | `NONE:외부` |
-| A-126 | 허용되지 않은 요소 | `NONE:외부` |
-| A-127 | 필수 슬롯 누락 | `NONE:외부` |
-| A-128 | 응답 유실 후 재전송 | `TPL.DRAFT` |
-| A-129 | 초안 열기 | `TPL.DRAFT` |
-| A-130 | 이전 버전 불러오기 | `TPL.DRAFT_25_VERSIONS` |
-| A-131 | 최신 버전 수정 | `TPL.DRAFT` |
-| A-132 | 구조 변경으로 거부 | `NONE:외부` |
-| A-133 | 그사이 게시된 초안 수정 | `TPL.DRAFT` |
-| A-134 | 삭제된 템플릿 수정 | `TPL.DRAFT` |
-| A-135 | 저장 후 이력 재조회 실패 | `NONE:장애` |
-| A-136 | 부분 선택 수정 | `TPL.DRAFT` |
-| A-137 | 선택 문맥 길이 초과 | `NONE:입력` |
-| A-138 | 추천 수정 요청 | `TPL.DRAFT` |
-| A-139 | 이전 버전으로 이동 | `TPL.DRAFT` |
-| A-140 | 이전 버전에서 수정 시도 | `TPL.DRAFT` |
-| A-141 | 버전 20개 상한 | `TPL.DRAFT_20_VERSIONS` |
-| A-142 | 최종 저장(게시) | `TPL.DRAFT` |
-| A-143 | 게시할 버전 사라짐 | `TPL.DRAFT` |
-| A-144 | 다른 버전으로 이미 게시 | `TPL.PUBLISHED_ACTIVE` |
-| A-145 | 같은 버전 재게시 | `TPL.PUBLISHED_ACTIVE` |
-| A-146 | 게시 템플릿 상세 | `TPL.PUBLISHED_ACTIVE` |
-| A-147 | 없는 템플릿 진입 | `NONE:없음` |
-| A-148 | 비정수 템플릿 ID | `NONE:입력` |
-| A-149 | 템플릿 활성화 | `TPL.PUBLISHED_INACTIVE` |
-| A-150 | 템플릿 비활성화 | `TPL.PUBLISHED_ACTIVE` |
-| A-151 | 활성 변경 실패 | `TPL.DRAFT` |
-| A-152 | 초안 삭제 | `TPL.DRAFT` |
-| A-153 | 삭제 실패 | `TPL.PUBLISHED_ACTIVE` |
-| A-154 | 작업 중 목록 이동 차단 | `NONE:입력` |
-| A-155 | 게시 버전 영구 삭제 | `TPL.PUBLISHED_ACTIVE` |
 | A-156 | 결제 목록 | `BIL.PAYMENTS_ALL_STATUSES` |
 | A-157 | 검색 유형 전환 | `BIL.PAYMENTS_ALL_STATUSES` |
 | A-158 | 결제 검색 | `BIL.PAYMENTS_ALL_STATUSES` |
@@ -838,7 +783,7 @@
 | A-265 | 테이블 개인 설정 | `ADM.ADMIN_ACTIVE` |
 | A-266 | 테마 전환 | `NONE:입력` |
 
-## 화면 없는 백엔드 (431)
+## 화면 없는 백엔드 (422)
 
 | 시나리오 | 이름 | 묶음 |
 |---|---|---|
@@ -1077,10 +1022,6 @@
 | B-235 | 이벤트 로그 경계 | `ANA.EVENT_LOG_BOUNDARY` |
 | B-236 | 이벤트 로그 중단 | `NONE:장애` |
 | B-237 | 이벤트 로그 같은 날 재실행 | `OPS.BATCH_SUCCESS_D` |
-| B-238 | 템플릿 버전 하드 삭제 | `TPL.VERSION_SOFT_DELETED` |
-| B-239 | 템플릿 버전 대상 없음 | `TPL.PUBLISHED_ACTIVE` |
-| B-240 | 템플릿 버전 삭제 실패 | `NONE:장애` |
-| B-241 | 템플릿 버전 같은 날 재실행 | `OPS.BATCH_SUCCESS_D` |
 | B-242 | 발급 오픈 이벤트 발행 | `CPN.EVENT_ACTIVE` |
 | B-243 | 오픈 건너뜀(비활성 회차) | `CPN.EVENT_D_PAUSED` |
 | B-244 | 오픈 늦은 재실행 | `OPS.BATCH_STANDALONE_FAILED`, `CPN.EVENT_ACTIVE` |
@@ -1233,11 +1174,6 @@
 | B-390 | 피드 제한 저장소 장애 | `NONE:장애` |
 | B-391 | 캠페인 활성화 제한 초과 | `OWN.ACTIVE`, `CACHE.ACTIVATION_RATE_FULL` |
 | B-392 | 캠페인 활성화 제한 저장소 장애 | `NONE:장애` |
-| B-393 | 템플릿 생성 제한 초과 | `ADM.ADMIN_ACTIVE`, `TPL.PUBLISHED_ACTIVE`, `CACHE.TEMPLATE_RATE_FULL` |
-| B-394 | 같은 requestId 처리 중 재요청 | `ADM.ADMIN_ACTIVE`, `CACHE.TEMPLATE_IN_FLIGHT` |
-| B-395 | 제한에 걸린 requestId 재시도 | `ADM.ADMIN_ACTIVE`, `CACHE.TEMPLATE_RATE_FULL` |
-| B-396 | 문구 검증 거부도 셈 | `ADM.ADMIN_ACTIVE`, `TPL.PUBLISHED_ACTIVE` |
-| B-397 | 템플릿 제한 저장소 장애 | `NONE:장애` |
 | B-398 | 쿠폰 일일 발급 한도 | `MEM.ONBOARDED`, `CPN.DAILY_LIMIT_REACHED`, `CPN.EVENT_ACTIVE` |
 | B-399 | 쿠폰 발급 대기열 포화 | `NONE:장애` |
 | B-400 | 카카오 로그아웃, 연결 해제 서킷 | `NONE:장애` |

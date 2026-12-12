@@ -1,6 +1,6 @@
 # 점주 앱 시나리오
 
-범위: lc-frontend `apps/owner`. 시나리오 266개 (O-001 ~ O-266).
+범위: lc-frontend `apps/owner`. 시나리오 258개 (O-001 ~ O-266). O-141 ~ O-144, O-149 ~ O-152 는 템플릿을 지우며 비었다.
 
 기준 코드: lc-backend develop `9f4ab523`, lc-frontend `3f3e056` (2026-10-22). 개요와 갱신 방법은 [README](README.md)에 있다.
 
@@ -176,18 +176,10 @@
 
 | ID | 시나리오 | 단계 | 화면(route) | API (METHOD path, exactly as in endpoints.txt) | 오류 코드 | 필요한 데이터 상태 | 기대 결과 | 시각 조건 |
 |---|---|---|---|---|---|---|---|---|
-| O-141 | 템플릿 불러오기 | 게시+활성 템플릿과 가게 조회 | /campaigns/:id/edit/poster | GET /v1/owner/templates, GET /v1/owner/store | - | 게시된 활성 템플릿 1개 이상 | 썸네일 가로 목록, 고르기 전 "템플릿을 고르면 미리보기가 나와요" | - |
-| O-142 | 템플릿 불러오기 실패 | 템플릿 또는 가게 실패 | /campaigns/:id/edit/poster | GET /v1/owner/templates, GET /v1/owner/store | OWNER-002, 응답 없음 | 장애 | "포스터 템플릿을 불러오지 못했어요...", 진행 막힘 | - |
-| O-143 | 고를 템플릿 없음 | 빈 배열 | /campaigns/:id/edit/poster | GET /v1/owner/templates | - | 게시/활성 템플릿 0개 | "지금 고를 수 있는 포스터 템플릿이 없어요..." 진행 불가 | - |
-| O-144 | 템플릿 선택과 문구 | 선택 -> 기본 슬롯(할인 내용=제목 20자, 이벤트 문구 기본값, 기간=사용 시간) | /campaigns/:id/edit/poster | - | - | 템플릿 있음 | 미리보기, 할인 내용 필수(20자), 이벤트 문구 선택(30자), 기간 고정 표시, 광고 라벨 제거 | - |
 | O-145 | 포스터 기간 동기화 | 1단계 사용 시간 변경 후 2단계 | /campaigns/:id/edit/poster | - | - | 저장된 포스터 있음 | 기간 슬롯을 현재 사용 시간으로 갱신 | - |
 | O-146 | 포스터 이미지 업로드 성공 | 고르면 바로 발급 -> S3 PUT -> 미리보기 | /campaigns/:id/edit/poster | POST /v1/owner/campaigns/{campaignId}/poster:prepareUpload | - | DRAFT, 집행 기간이 이미 저장됨 | objectKey 보관, "포스터를 모두 채웠어요", 다음 가능 | 주소 10분 유효 |
 | O-147 | 기간 미설정 상태 포스터 이미지 업로드 | 정상 순서(1->2단계) 새 캠페인 | /campaigns/:id/edit/poster | POST /v1/owner/campaigns/{campaignId}/poster:prepareUpload | - | DRAFT, startDate/endDate null | 기간 검사 없이 업로드 주소 발급, 포스터를 저장하고 다음 단계로 진행 | - |
 | O-148 | 포스터 이미지 업로드 거절 | 형식/크기/상태/소유 | /campaigns/:id/edit/poster | POST /v1/owner/campaigns/{campaignId}/poster:prepareUpload | POSTER-017, POSTER-018, CAMPAIGN-005, CAMPAIGN-006, CAMPAIGN-001 | - | "업로드 실패" + 다시 시도, 올리는 동안 이전 키는 비움 | - |
-| O-149 | 포스터 저장 성공 | 다음 -> 템플릿 ID 와 objectKey 로 생성 또는 덮어쓰기 | /campaigns/:id/edit/poster -> /campaigns/:id/edit/target | POST /v1/owner/campaigns/{campaignId}/poster | - | 기간 설정, 이미지 업로드됨, 템플릿 사용 가능 | 서버가 가게명, 할인, 기간(MM.dd~MM.dd)으로 슬롯을 채워 저장 | - |
-| O-150 | 포스터 저장 거절 (서버 문구) | 이미지/키/템플릿/슬롯 | /campaigns/:id/edit/poster | POST /v1/owner/campaigns/{campaignId}/poster | POSTER-016, POSTER-017, POSTER-018, POSTER-019, POSTER-005, POSTER-015, POSTER-001 | 미업로드, 다른 캠페인 키, 템플릿 내림 등 | 토스트 "저장하지 못했습니다" + 서버 문구 | - |
-| O-151 | 포스터 저장 거절 (매핑 문구) | 상태/소유/점주 | /campaigns/:id/edit/poster | POST /v1/owner/campaigns/{campaignId}/poster | CAMPAIGN-001, CAMPAIGN-005, CAMPAIGN-006 | - | "입점을 마친 점주만...", "캠페인을 찾을 수 없습니다.", "작성 중인 캠페인만 수정할 수 있습니다." | - |
-| O-152 | 포스터 저장 서버 오류 | 가게/메뉴 조회 실패 등 | /campaigns/:id/edit/poster | POST /v1/owner/campaigns/{campaignId}/poster | COMMON-001, 응답 없음 | - | "잠시 후 다시 시도해 주세요." | - |
 | O-153 | 확인 단계 포스터 글 불일치 | 서버 완성 HTML 표시 | /campaigns/:id/edit/review | GET /v1/owner/campaigns/{campaignId}/poster | - | 포스터 저장됨 | 2단계에서 고친 할인 내용/이벤트 문구 대신 서버가 채운 글이 보임 | - |
 | O-154 | 자동 검수 불통과 | 활성화 -> 검수 FAIL(금칙어, 이미지 판독 불가, 해상도 미달, 글자 비율 초과, 검수 도구 실패) -> 200 DRAFT | /campaigns/:id/edit/review | POST /v1/owner/campaigns/{campaignId}:activate | - | 검수 기준 미달 포스터 | "활성화를 요청하지 못했습니다 / 잠시 후 다시 시도해 주세요." 사유는 표시 안 됨, DRAFT 유지 | - |
 | O-155 | 활성화 시 포스터 없음 | 404 | /campaigns/:id/edit/review -> /campaigns/:id/edit/poster | POST /v1/owner/campaigns/{campaignId}:activate | POSTER-020 | 포스터 미저장 | 포스터 단계로 이동 + "포스터를 먼저 만들어 주세요." | - |
@@ -363,7 +355,7 @@
 | /campaigns/:id/complete | active | O-139, O-140 |
 | /campaigns/:id/edit (index -> coupon) | active | O-115 |
 | /campaigns/:id/edit/coupon | active | O-112, O-113, O-116~O-125 |
-| /campaigns/:id/edit/poster | active | O-141~O-152, O-155 |
+| /campaigns/:id/edit/poster | active | O-145~O-148, O-155 |
 | /campaigns/:id/edit/target | active | O-126~O-128 |
 | /campaigns/:id/edit/budget | active | O-129~O-136 |
 | /campaigns/:id/edit/review | active | O-137~O-139, O-153~O-158 |
@@ -389,7 +381,7 @@
 | POST /v1/owner/auth/tokens:refresh | 모든 요청의 401 처리 | O-002, O-007, O-024, O-257~O-260 |
 | GET /v1/owner/me | 앱 시작, 입점 완료 후 홈, OWNER-002 복구 | O-001~O-007, O-074~O-077, O-094 |
 | PATCH /v1/owner/me/tutorial | 첫 방문 튜토리얼 | O-091~O-094 |
-| GET /v1/owner/store | 입점 진행 상태, 가게 화면 전반, 쿠폰 저장 전 storeId | O-027~O-029, O-034, O-078, O-096, O-100, O-104, O-105, O-116, O-121, O-141, O-159, O-229 |
+| GET /v1/owner/store | 입점 진행 상태, 가게 화면 전반, 쿠폰 저장 전 storeId | O-027~O-029, O-034, O-078, O-096, O-100, O-104, O-105, O-116, O-121, O-159, O-229 |
 | PUT /v1/owner/terms-agreements | 약관 단계 | O-033~O-035 |
 | PUT /v1/owner/store/basic | 가게 기본 정보 | O-037~O-041 |
 | PUT /v1/owner/store/location | 매장 위치 | O-038, O-047, O-048 |
@@ -406,9 +398,7 @@
 | GET /v1/owner/campaigns/{campaignId} | 목록 상세 채움, 작성 화면, 상세, 완료 화면, 분석 | O-078, O-112~O-114, O-140, O-156, O-174, O-177, O-229 |
 | POST /v1/owner/campaigns | 쿠폰 조건 저장 | O-121~O-125 |
 | PATCH /v1/owner/campaigns/{campaignId} | 노출 대상, 예산과 기간 | O-127, O-128, O-132~O-135 |
-| GET /v1/owner/templates | 포스터 단계 | O-141~O-143 |
 | POST /v1/owner/campaigns/{campaignId}/poster:prepareUpload | 포스터 이미지 | O-146~O-148 |
-| POST /v1/owner/campaigns/{campaignId}/poster | 포스터 저장 | O-149~O-152 |
 | GET /v1/owner/campaigns/{campaignId}/poster | DRAFT 상세 채움, 확인 단계, 상세 | O-108, O-112, O-113, O-137, O-153, O-176 |
 | POST /v1/owner/campaigns/{campaignId}:activate | 활성화 요청 | O-139, O-154~O-158 |
 | POST /v1/owner/campaigns/{campaignId}:cancel | 대기 중 취소 | O-164, O-170~O-172 |
@@ -452,24 +442,19 @@
 | STORE-013 | POST /v1/owner/store-menus:complete | O-071 |
 | STORE-014 | POST /v1/owner/store-menu-images:prepareUpload | O-067 |
 | STORE-015 | POST /v1/owner/store:complete | O-040, O-072 |
-| CAMPAIGN-001 | 캠페인 쓰기 API 전부, 포스터 업로드/저장 | O-123, O-128, O-135, O-148, O-151, O-158, O-171, O-264 |
+| CAMPAIGN-001 | 캠페인 쓰기 API 전부, 포스터 업로드 | O-123, O-128, O-135, O-148, O-158, O-171, O-264 |
 | CAMPAIGN-002 | POST /v1/owner/campaigns | O-124 |
 | CAMPAIGN-003 | POST /v1/owner/campaigns | O-124 |
 | CAMPAIGN-004 | POST /v1/owner/campaigns | O-124 |
-| CAMPAIGN-005 | 캠페인 상세/수정/상태 변경, 포스터 3종 | O-079, O-110, O-113, O-128, O-135, O-148, O-151, O-156, O-160, O-170, O-177, O-230 |
-| CAMPAIGN-006 | PATCH, 포스터 업로드/저장, 상태 변경 5종 | O-128, O-135, O-148, O-151, O-156, O-170 |
+| CAMPAIGN-005 | 캠페인 상세/수정/상태 변경, 포스터 3종 | O-079, O-110, O-113, O-128, O-135, O-148, O-156, O-160, O-170, O-177, O-230 |
+| CAMPAIGN-006 | PATCH, 포스터 업로드, 상태 변경 5종 | O-128, O-135, O-148, O-156, O-170 |
 | CAMPAIGN-007 | PATCH /v1/owner/campaigns/{campaignId} | O-134 |
 | CAMPAIGN-008 | PATCH /v1/owner/campaigns/{campaignId} | O-133 |
 | CAMPAIGN-009 | PATCH /v1/owner/campaigns/{campaignId} | O-134 |
 | CAMPAIGN-010 | POST /v1/owner/campaigns | O-122 |
 | CAMPAIGN-011 | POST /v1/owner/campaigns/{campaignId}:activate | O-157 |
-| POSTER-001 | POST /v1/owner/campaigns/{campaignId}/poster | O-150 |
-| POSTER-005 | POST /v1/owner/campaigns/{campaignId}/poster | O-150 |
-| POSTER-015 | POST /v1/owner/campaigns/{campaignId}/poster | O-150 |
-| POSTER-016 | POST /v1/owner/campaigns/{campaignId}/poster | O-150 |
-| POSTER-017 | poster:prepareUpload, poster | O-148, O-150 |
-| POSTER-018 | poster:prepareUpload, poster | O-148, O-150 |
-| POSTER-019 | POST /v1/owner/campaigns/{campaignId}/poster | O-150 |
+| POSTER-017 | poster:prepareUpload | O-148 |
+| POSTER-018 | poster:prepareUpload | O-148 |
 | POSTER-020 | GET /v1/owner/campaigns/{campaignId}/poster, :activate | O-155, O-176 |
 | BILLING-001 | POST /v1/owner/payments | O-203 |
 | BILLING-002 | POST /v1/owner/payments | O-203 |
@@ -482,7 +467,7 @@
 | BILLING-017 | POST /v1/owner/payments/{paymentId}:confirm | O-211 |
 | BILLING-023 | /v1/owner/payments/**, /v1/owner/point-policy, /v1/owner/points/** (인터셉터) | O-079, O-097, O-131, O-194, O-204, O-216, O-219, O-224, O-264 |
 | ANALYTICS-001 | GET /v1/owner/report (30일 초과) | O-234 |
-| COMMON-001 | 모든 endpoint | O-006, O-014, O-079, O-093, O-125, O-152, O-158, O-160, O-171, O-204, O-262 |
+| COMMON-001 | 모든 endpoint | O-006, O-014, O-079, O-093, O-125, O-158, O-160, O-171, O-204, O-262 |
 | COMMON-002 | 요청 본문/파라미터 검증, IllegalArgumentException | O-013, O-020, O-041, O-051, O-066, O-110, O-124, O-128, O-135, O-189, O-204, O-219, O-224, O-234, O-262 |
 | COMMON-003 | 본문 해석 실패, 경로 변수 형식 | O-013, O-020, O-113, O-124, O-177, O-234, O-262 |
 | COMMON-004, COMMON-005, COMMON-006, COMMON-007 | 경로 없음, 메서드, 크기, 콘텐츠 유형 | O-262 |
@@ -508,4 +493,4 @@
 | 플랫폼 설정 조회 (노출 단가, 최소 하루 예산) | api/platform.ts 가 mock 고정값, 서버 호출 없음 (영향은 O-129, O-134) |
 | 약관 본문과 버전 | mocks/terms.ts 고정 문구, 서버 조회 없음 (O-032) |
 | errors.txt 의 나머지 코드 (ADMIN-*, ADSERVING-*, ANALYTICS-002~005, AUTH-007, BILLING-005, 010~016, 018~022, CAMPAIGN-012, COUPON-*, MEMBER-*, OPS-*, POSTER-002~004, 006~014, 021~025, STORE-016) | 점주 앱이 부르는 endpoint 의 서비스 경로에서 던지지 않음 |
-| 01:30 PG 대사, 02:00/04:00 보존 정리, 03:00/11:00/14:00/5분 쿠폰 작업, 03:00 카카오 해제 재시도, 04:00 템플릿 버전 정리, 결제 재조회 워커 | 점주 화면 상태를 직접 바꾸지 않음 (재조회 워커 결과는 O-208, O-209 폴링으로만 관찰) |
+| 01:30 PG 대사, 02:00/04:00 보존 정리, 03:00/11:00/14:00/5분 쿠폰 작업, 03:00 카카오 해제 재시도, 결제 재조회 워커 | 점주 화면 상태를 직접 바꾸지 않음 (재조회 워커 결과는 O-208, O-209 폴링으로만 관찰) |
