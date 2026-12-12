@@ -110,3 +110,11 @@ Innodb_buffer_pool_wait_free	0
 Innodb_data_reads	1740
 Innodb_data_writes	402559
 
+== 1797046768394
+Innodb_buffer_pool_pages_dirty	0
+Innodb_buffer_pool_read_requests	15132335
+Innodb_buffer_pool_reads	1618
+Innodb_buffer_pool_wait_free	0
+Innodb_data_reads	1740
+Innodb_data_writes	402587
+

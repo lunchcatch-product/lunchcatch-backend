@@ -1,0 +1,21 @@
+funnel_recorded [({}, 0.0)]
+funnel_duplicate [({}, 0.0)]
+funnel_rejected [({}, 0.0)]
+funnel_failed [({}, 0.0)]
+relay_published_total [({}, 89902.105)]
+relay_published_per_s [({}, 299.674)]
+relay_delay_p99_s [({}, 1.423)]
+relay_backlog_max [({}, 81.0)]
+impression_dispatch_backlog_max [({}, 137.0)]
+impression_dropped_inc [({}, 0.0)]
+impression_requests [({}, 90002.105)]
+row_lock_waits [({}, 69.474)]
+row_lock_time_ms [({}, 1968.421)]
+loadgen_cpu_max_pct_same_sample [({}, 5.082)]
+loadgen_samples [({}, 20.0)]
+
+rds_EBSByteBalance% 97.0 
+rds_CPUCreditBalance 0.0 
+rds_CPUSurplusCreditBalance 1.12594805 
+rds_CPUUtilization 29.99950042463906 25.14045646266442 25.375297822356252 22.957269802104 22.508333333333333 
+rds_FreeableMemory 97857536.0 91205632.0 90304512.0 91717632.0 92008448.0 
