@@ -1,10 +1,10 @@
-# 원본은 lc-infra 의 docs/deploy/backend-deploy-workflow.yml 이다. 고칠 때는 둘을 함께 고친다.
+# 원본은 lunchcatch-infra 의 docs/deploy/backend-deploy-workflow.yml 이다. 고칠 때는 둘을 함께 고친다.
 #
 # 배포 절차가 인프라 결정에서 나오기 때문에 원본을 인프라가 갖는다.
 # ASG 이름, 대상 그룹 이름, SSM 경로가 전부 Terraform 이 정한 값이다.
 #
 # 필요한 설정
-#   변수   AWS_DEPLOY_ROLE_ARN   lc-infra bootstrap 의 terraform output github_role_arns 의 deploy 값
+#   변수   AWS_DEPLOY_ROLE_ARN   lunchcatch-infra bootstrap 의 terraform output github_role_arns 의 deploy 값
 #   시크릿 SLACK_WEBHOOK_DEPLOY  배포 알림 채널 웹훅. 없으면 알림만 건너뛴다
 
 name: 배포
@@ -20,7 +20,7 @@ name: 배포
 on:
   push:
     branches: [main]
-  # 인프라를 다시 세운 뒤 lc-infra 의 apply.sh 가 main 배포를 다시 건다. 다른 브랜치로 돌리면 STS 가 거부한다.
+  # 인프라를 다시 세운 뒤 lunchcatch-infra 의 apply.sh 가 main 배포를 다시 건다. 다른 브랜치로 돌리면 STS 가 거부한다.
   workflow_dispatch:
 
 # 배포는 중간에 끊으면 안 된다. 구 인스턴스를 지우는 도중에 취소되면 용량이 반이 된다.
@@ -45,11 +45,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # 배포 스크립트는 lc-infra 가 소유한다. llm-verify 가 형제 저장소를 받아 쓰는 것과 같은 방식이다.
+      # 배포 스크립트는 lunchcatch-infra 가 소유한다. llm-verify 가 형제 저장소를 받아 쓰는 것과 같은 방식이다.
       - name: 인프라 스크립트
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          repository: lunch-catch/lc-infra
+          repository: lunchcatch-product/lunchcatch-infra
           path: infra
           persist-credentials: false
 

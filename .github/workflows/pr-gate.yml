@@ -165,7 +165,7 @@ jobs:
         env:
           PR: ${{ github.event.pull_request.number }}
         run: |
-          KEY=lunch-catch_lc-backend
+          KEY=lunchcatch-product_lunchcatch-backend
 
           # 프로젝트 키가 틀리면 아래 이슈 검색이 오류 없이 total=0 을 돌려준다.
           # 그러면 Blocker 가 있어도 이 단계가 통과해 거짓 초록이 된다.
