@@ -144,6 +144,20 @@ class PosterGenerationProcessorTest {
     }
 
     @Test
+    @DisplayName("포스터 글자는 이미지를 만든 뒤 저장 직전에 계산해 생성 중에 바뀐 쿠폰 조건을 담는다")
+    void 글자는_이미지를_만든_뒤에_계산한다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.read(1024, 1536, 0, List.of()));
+
+        processor.run(GENERATION_ID);
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(imageGenerator, posterUploadService);
+        order.verify(imageGenerator).generate(any(), any(), any(), any());
+        order.verify(posterUploadService).textsFor(CAMPAIGN_ID);
+        order.verify(posterUploadService).saveGeneratedPoster(CAMPAIGN_ID, TEXTS, "campaigns/501/poster/generated/31-1.png");
+    }
+
+    @Test
     @DisplayName("PENDING 이 아닌 요청은 다시 처리하지 않는다")
     void PENDING_이_아니면_처리하지_않는다() {
         generation.start(NOW);

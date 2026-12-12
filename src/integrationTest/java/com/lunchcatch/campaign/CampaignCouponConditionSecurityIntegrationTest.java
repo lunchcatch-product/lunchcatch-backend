@@ -13,6 +13,7 @@ import com.lunchcatch.campaign.contract.DiscountTargetType;
 import com.lunchcatch.campaign.contract.DiscountType;
 import com.lunchcatch.campaign.contract.TargetGender;
 import com.lunchcatch.campaign.entity.Campaign;
+import com.lunchcatch.campaign.poster.service.PosterUploadService;
 import jakarta.servlet.http.Cookie;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -90,6 +91,7 @@ class CampaignCouponConditionSecurityIntegrationTest extends AbstractCampaignInt
     @Autowired private MockMvc mvc;
     @Autowired private JwtTokenProvider jwt;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private PosterUploadService posterUploadService;
 
     private final List<Long> createdStoreIds = new ArrayList<>();
     private final List<Long> createdOwnerIds = new ArrayList<>();
@@ -103,6 +105,8 @@ class CampaignCouponConditionSecurityIntegrationTest extends AbstractCampaignInt
     @AfterEach
     void tearDown() {
         createdStoreIds.forEach(storeId -> {
+            jdbc.update("delete from poster where campaign_id in "
+                    + "(select campaign_id from campaign where store_id = ?)", storeId);
             jdbc.update("delete from campaign where store_id = ?", storeId);
             jdbc.update("delete from store_menu where store_id = ?", storeId);
             jdbc.update("delete from store where store_id = ?", storeId);
@@ -139,6 +143,34 @@ class CampaignCouponConditionSecurityIntegrationTest extends AbstractCampaignInt
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
                 .andExpect(jsonPath("$.data.campaignId").value(existingId.intValue()));
+    }
+
+    /*
+     * 생성 포스터가 있는 DRAFT의 쿠폰 조건을 저장하면 포스터의 할인과 시간 글자가 새 조건으로 DB에 남는다(#49).
+     * 가게명과 이미지는 그대로다.
+     */
+    @Test
+    void DRAFT의_쿠폰_조건을_저장하면_생성_포스터의_할인과_시간_글자가_바뀐다() throws Exception {
+        Long ownerId = createActiveOwner();
+        long storeId = createFinalizedStore(ownerId);
+        Long campaignId = campaignRepository.saveAndFlush(draft(ownerId, storeId)).getId();
+        posterUploadService.saveGeneratedPoster(campaignId,
+                new PosterUploadService.PosterTexts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"),
+                "campaigns/" + campaignId + "/poster/generated/1-1.png");
+
+        mvc.perform(post(PATH)
+                        .cookie(ownerToken(ownerId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_BODY.formatted(storeId)))
+                .andExpect(status().isOk());
+
+        Map<String, Object> poster = jdbc.queryForMap(
+                "select html_content, image_object_key from poster where campaign_id = ?", campaignId);
+        org.jsoup.nodes.Document html = org.jsoup.Jsoup.parseBodyFragment((String) poster.get("html_content"));
+        assertThat(html.selectFirst("[data-slot=discount]").text()).isEqualTo("전체 메뉴 15원 할인");
+        assertThat(html.selectFirst("[data-slot=period]").text()).isEqualTo("매일 11:30 ~ 13:00");
+        assertThat(html.selectFirst("[data-slot=eventName]").text()).isEqualTo("분식집");
+        assertThat(poster.get("image_object_key")).isEqualTo("campaigns/" + campaignId + "/poster/generated/1-1.png");
     }
 
     /*

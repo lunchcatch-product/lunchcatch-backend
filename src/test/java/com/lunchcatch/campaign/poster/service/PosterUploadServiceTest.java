@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ch.qos.logback.classic.Logger;
@@ -619,6 +620,66 @@ class PosterUploadServiceTest {
     }
 
     @Test
+    @DisplayName("쿠폰 조건을 바꾸면 생성 포스터의 할인과 시간 글자만 새 조건으로 채우고 고친 글자와 이미지는 그대로 둔다")
+    void 쿠폰_조건으로_생성_포스터의_글자를_다시_채운다() {
+        String edited = "{\"eventName\":{\"type\":\"text\",\"value\":\"점심 특가\",\"baseText\":\"분식집\","
+                + "\"fontSizePx\":40},\"discount\":{\"type\":\"text\",\"value\":\"전체 메뉴 2000원 할인 음료 무료\","
+                + "\"baseText\":\"전체 메뉴 2000원 할인\",\"suffix\":\"음료 무료\",\"fontSizePx\":30},"
+                + "\"period\":{\"type\":\"text\",\"value\":\"매일 11:30 ~ 13:00\"}}";
+        Poster existing = Poster.create(CAMPAIGN_ID, null, "분식집", edited, "old html", "generated-key");
+        when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
+        Campaign campaign = draftCampaign(CampaignStatus.DRAFT);
+        setIdUnchecked(campaign, CAMPAIGN_ID);
+
+        service.refillCouponTexts(campaign, null);
+
+        org.jsoup.nodes.Document html = org.jsoup.Jsoup.parseBodyFragment(existing.getHtmlContent());
+        assertThat(html.selectFirst("[data-slot=discount]").text()).isEqualTo("전체 메뉴 10원 할인 음료 무료");
+        assertThat(html.selectFirst("[data-slot=discount]").attr("style")).contains("font-size:30px");
+        assertThat(html.selectFirst("[data-slot=period]").text()).isEqualTo("매일 12:00 ~ 13:30");
+        assertThat(html.selectFirst("[data-slot=eventName]").text()).isEqualTo("점심 특가");
+        assertThat(html.selectFirst("[data-slot=eventName]").attr("style")).contains("font-size:40px");
+        assertThat(html.selectFirst("[data-slot=image]").attr("src")).isEqualTo("https://cdn.example.com/generated-key");
+        assertThat(existing.getImageObjectKey()).isEqualTo("generated-key");
+        assertThat(existing.getTitle()).isEqualTo("분식집");
+        verifyNoInteractions(storeQueryService);
+    }
+
+    @Test
+    @DisplayName("메뉴 할인이면 부르는 쪽이 넘긴 메뉴 이름으로 할인 글자를 채우고 메뉴를 다시 조회하지 않는다")
+    void 메뉴_할인이면_넘겨받은_메뉴_이름으로_채운다() {
+        String slots = "{\"eventName\":{\"type\":\"text\",\"value\":\"분식집\",\"baseText\":\"분식집\"}}";
+        Poster existing = Poster.create(CAMPAIGN_ID, null, "분식집", slots, "old html", "generated-key");
+        when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
+        Campaign campaign = menuDiscountCampaign();
+        setIdUnchecked(campaign, CAMPAIGN_ID);
+
+        service.refillCouponTexts(campaign, "제육볶음");
+
+        assertThat(org.jsoup.Jsoup.parseBodyFragment(existing.getHtmlContent())
+                .selectFirst("[data-slot=discount]").text()).isEqualTo("제육볶음 3000원 할인");
+        verifyNoInteractions(storeQueryService);
+    }
+
+    @Test
+    @DisplayName("포스터가 없거나 템플릿으로 만든 옛 포스터면 쿠폰 조건이 바뀌어도 포스터를 바꾸지 않는다")
+    void 생성_포스터가_아니면_글자를_다시_채우지_않는다() {
+        Campaign campaign = draftCampaign(CampaignStatus.DRAFT);
+        setIdUnchecked(campaign, CAMPAIGN_ID);
+        when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.empty());
+
+        service.refillCouponTexts(campaign, null);
+
+        Poster templatePoster = Poster.create(CAMPAIGN_ID, TEMPLATE_ID, "분식집 - 가을", "{}", "old html", "old-key");
+        when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(templatePoster));
+
+        service.refillCouponTexts(campaign, null);
+
+        assertThat(templatePoster.getHtmlContent()).isEqualTo("old html");
+        verify(posterRepository, never()).save(any(Poster.class));
+    }
+
+    @Test
     @DisplayName("생성으로 만든 포스터가 있는 캠페인도 템플릿으로 다시 만들 수 있다")
     void 생성_포스터를_템플릿으로_덮을_수_있다() throws Exception {
         givenHappyPath(draftCampaign(CampaignStatus.DRAFT), publishedActiveTemplate());
@@ -717,6 +778,14 @@ class PosterUploadServiceTest {
             field.setAccessible(true);
             field.set(campaign, status);
         } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void setIdUnchecked(Object entity, Long id) {
+        try {
+            setId(entity, id);
+        } catch (Exception e) {
             throw new IllegalStateException(e);
         }
     }

@@ -113,12 +113,13 @@ public class PosterGenerationProcessor {
         PosterGenerationFailure failure;
         try {
             workDir = Files.createTempDirectory("poster-generation-");
-            PosterTexts texts = posterUploadService.textsFor(generation.getCampaignId());
             List<Path> foodPhotos = download(workDir, "food", generation.getFoodImageKeys());
             List<Path> venuePhotos = download(workDir, "venue", generation.getVenueImageKeys());
             Generated generated = generateWithoutText(generation, workDir, foodPhotos, venuePhotos);
             failure = generated.failure();
             if (failure == null) {
+                // 생성에 1분 넘게 걸리는 동안 쿠폰 조건이 바뀔 수 있어 글자는 이미지를 만든 뒤에 계산한다(#49).
+                PosterTexts texts = posterUploadService.textsFor(generation.getCampaignId());
                 transactionTemplate.executeWithoutResult(status -> save(generation, texts, generated.objectKey()));
             }
         } catch (IOException | RuntimeException e) {
