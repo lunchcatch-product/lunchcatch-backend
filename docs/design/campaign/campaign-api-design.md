@@ -179,7 +179,7 @@
   이 precondition이 무엇을 확인하는지 모른다. 포스터를 몰라도 되게 하려는 것이다
 - **점주 1명당 캠페인 활성화 요청을 분당 3회로 제한한다(`CampaignActivationRateLimiter`, `#561`).** 검수가 `FAIL`이어도 점주가 다시 요청하면 매번 새로
   Rekognition을 부르는데(아래 항목), 반복 요청을 막지 않으면 그 호출 비용과 쿼터를 그대로
-  소모한다. `TemplateGenerationRateLimiter`와 같은 고정 창 카운터(`auth_rate_limit.lua`
+  소모한다. 로그인 시도 제한과 같은 고정 창 카운터(`auth_rate_limit.lua`
   재사용)를 쓰고, 넘으면 `CAMPAIGN-011`(429)이다. 분당 3회는 근거 없는 예시값이고(`C` 등급),
   실제 값은 운영 쪽과 정한다("아직 정해지지 않은 것" 참고). Redis 장애 시에는 세지 못하는
   것뿐이지 막을 이유가 없어 통과시킨다(`장애_처리_설계_가이드.md`, 캐시 기본 처리)
@@ -307,8 +307,7 @@
 - **목록은 커서 페이지네이션을 쓴다.** `api-spec.md`의 공통 규약과
   [장애_처리_설계_가이드.md](../장애_처리_설계_가이드.md) "애플리케이션: 대용량 조회"(페이징
   없이 전체를 읽으면 OOM)를 따른다. 정렬·커서 키는 `campaignId desc` 하나로 충분하다.
-  `campaignId`는 auto-increment라 생성 순서와 일치해서,
-  `TemplateVersionRepository.findPage`(버전 번호 하나로 커서를 가르는 패턴)와 같은 단일
+  `campaignId`는 auto-increment라 생성 순서와 일치해서 단일
   커서를 쓴다. 목록 조회라도 실행 중 집행 데이터(예약액, 소진 카운터)는 담지 않는다. 그
   값은 billing이 소유하고, `campaign -> billing` 의존은 순환이 생겨 막혀 있다(설계 문서
   2.2, 281행)
@@ -351,4 +350,4 @@
 
 | 항목 | 요구사항 | 현재 스키마 또는 명세 |
 |---|---|---|
-| 캠페인 활성화 요청 빈도 제한의 정확한 횟수·창 | `#561` | `CampaignActivationRateLimiter`가 지금은 `TemplateGenerationRateLimiter`의 분당 3회를 그대로 가져와 썼다(근거 없는 예시값, `C` 등급). 실제 값은 운영 쪽과 정한다 |
+| 캠페인 활성화 요청 빈도 제한의 정확한 횟수·창 | `#561` | `CampaignActivationRateLimiter`의 분당 3회는 템플릿 생성의 호출 제한에서 가져온 값이다(근거 없는 예시값, `C` 등급). 실제 값은 운영 쪽과 정한다 |
