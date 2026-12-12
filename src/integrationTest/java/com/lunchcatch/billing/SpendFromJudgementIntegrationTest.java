@@ -114,7 +114,7 @@ class SpendFromJudgementIntegrationTest extends AbstractBillingIntegrationTest {
     }
 
     @Test
-    void 점주_소진_집계는_그날_기록된_BILLED_판정의_단가_합과_건수다() throws Exception {
+    void 점주_소진_집계는_그_영업일의_BILLED_판정의_단가_합과_건수다() throws Exception {
         mvc.perform(get("/v1/owner/points/spend-summary")
                         .with(user(new CustomUserDetails(OWNER, Role.OWNER)))
                         .param("groupBy", "DAY_CAMPAIGN")
@@ -150,6 +150,28 @@ class SpendFromJudgementIntegrationTest extends AbstractBillingIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items[0].spentPoint").value(3500))
                 .andExpect(jsonPath("$.data.items[0].impressionCount").value(4));
+    }
+
+    /*
+     * 전날 23:59 에 나가 오늘 00:00 뒤에 판정된 노출이다. 전날 예산에서 차감됐으므로 전날의 소진이다(#55).
+     * 기록 시각으로 세면 오늘로 들어가 같은 행의 예약(영업일 기준)과 날이 어긋난다.
+     */
+    @Test
+    void 자정_뒤에_판정된_전날_노출은_전날_소진에_든다() throws Exception {
+        judgement(PREV, "BILLED", 700, DAY.atTime(0, 0, 1).toString());
+
+        mvc.perform(get("/v1/owner/points/spend-summary")
+                        .with(user(new CustomUserDetails(OWNER, Role.OWNER)))
+                        .param("groupBy", "DAY_CAMPAIGN")
+                        .param("from", PREV.toString())
+                        .param("to", DAY.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].date").value(PREV.toString()))
+                .andExpect(jsonPath("$.data.items[0].spentPoint").value(2700))
+                .andExpect(jsonPath("$.data.items[0].impressionCount").value(2))
+                .andExpect(jsonPath("$.data.items[1].date").value(DAY.toString()))
+                .andExpect(jsonPath("$.data.items[1].spentPoint").value(3000))
+                .andExpect(jsonPath("$.data.items[1].impressionCount").value(3));
     }
 
     @Test

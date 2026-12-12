@@ -134,21 +134,20 @@ public interface DeductionResultRepository extends JpaRepository<DeductionResult
             """)
     long sumBilledRecordedBetween(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
-    // 점주의 기록 시각이 [from, to) 인 캠페인별 BILLED 단가 합과 건수다. campaignId 가 null 이면 캠페인을 거르지 않는다
+    // 점주의 서빙 영업일이 [from, to] 인 영업일과 캠페인별 BILLED 단가 합과 건수다. campaignId 가 null 이면 캠페인을 거르지 않는다
     @Query("""
             select new com.lunchcatch.billing.deduction.repository.CampaignBilledRow(
-                       d.campaignId, sum(d.unitPrice), count(d))
+                       d.businessDate, d.campaignId, sum(d.unitPrice), count(d))
               from DeductionResult d
              where d.ownerId = :ownerId
-               and d.createdAt >= :from
-               and d.createdAt < :to
                and d.billingStatus = com.lunchcatch.billing.contract.DeductionStatus.BILLED
+               and d.businessDate between :from and :to
                and (:campaignId is null or d.campaignId = :campaignId)
-             group by d.campaignId
+             group by d.businessDate, d.campaignId
             """)
-    List<CampaignBilledRow> sumBilledByCampaignRecordedBetween(@Param("ownerId") Long ownerId,
-                                                               @Param("from") LocalDateTime from,
-                                                               @Param("to") LocalDateTime to,
+    List<CampaignBilledRow> sumBilledByCampaignAndBusinessDate(@Param("ownerId") Long ownerId,
+                                                               @Param("from") LocalDate from,
+                                                               @Param("to") LocalDate to,
                                                                @Param("campaignId") Long campaignId);
 
     // 점주의 서빙 영업일이 [from, to] 인 영업일별 BILLED 단가 합이다. 자정 뒤에 기록된 전날 노출도 전날에 들어간다

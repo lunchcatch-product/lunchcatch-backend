@@ -3,8 +3,6 @@ package com.lunchcatch.billing.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -18,7 +16,6 @@ import com.lunchcatch.billing.repository.PointLedgerRepository;
 import com.lunchcatch.billing.repository.ReserveSumRow;
 import com.lunchcatch.global.exception.CommonErrorCode;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,12 +35,9 @@ class OwnerSpendSummaryServiceTest {
     @InjectMocks OwnerSpendSummaryService service;
 
     private void ledgerOfTwoDays() {
-        when(deductionRepository.sumBilledByCampaignRecordedBetween(eq(OWNER),
-                eq(LocalDateTime.of(2026, 9, 29, 0, 0)), eq(LocalDateTime.of(2026, 9, 30, 0, 0)), isNull()))
-                .thenReturn(List.of(new CampaignBilledRow(12L, 9800L, 980L), new CampaignBilledRow(13L, 200L, 20L)));
-        when(deductionRepository.sumBilledByCampaignRecordedBetween(eq(OWNER),
-                eq(LocalDateTime.of(2026, 9, 30, 0, 0)), eq(LocalDateTime.of(2026, 10, 1, 0, 0)), isNull()))
-                .thenReturn(List.of(new CampaignBilledRow(12L, 5000L, 500L)));
+        when(deductionRepository.sumBilledByCampaignAndBusinessDate(OWNER, D29, D30, null))
+                .thenReturn(List.of(new CampaignBilledRow(D29, 12L, 9800L, 980L),
+                        new CampaignBilledRow(D29, 13L, 200L, 20L), new CampaignBilledRow(D30, 12L, 5000L, 500L)));
         when(repository.sumReservedByBusinessDate(OWNER, D29, D30, null))
                 .thenReturn(List.of(new ReserveSumRow(D29, 12L, -10000L), new ReserveSumRow(D29, 13L, -1000L),
                         new ReserveSumRow(D30, 12L, -10000L)));
@@ -104,8 +98,7 @@ class OwnerSpendSummaryServiceTest {
     void 캠페인_필터를_저장소에_넘긴다() {
         service.summarize(OWNER, SpendGroupBy.DAY, D30, D30, 12L);
 
-        verify(deductionRepository).sumBilledByCampaignRecordedBetween(OWNER, LocalDateTime.of(2026, 9, 30, 0, 0),
-                LocalDateTime.of(2026, 10, 1, 0, 0), 12L);
+        verify(deductionRepository).sumBilledByCampaignAndBusinessDate(OWNER, D30, D30, 12L);
         verify(repository).sumReservedByBusinessDate(OWNER, D30, D30, 12L);
     }
 
@@ -126,6 +119,6 @@ class OwnerSpendSummaryServiceTest {
         assertThatThrownBy(() -> service.summarize(OWNER, SpendGroupBy.DAY, D30, D29, null))
                 .isInstanceOf(BillingException.class);
 
-        verify(deductionRepository, never()).sumBilledByCampaignRecordedBetween(any(), any(), any(), any());
+        verify(deductionRepository, never()).sumBilledByCampaignAndBusinessDate(any(), any(), any(), any());
     }
 }
