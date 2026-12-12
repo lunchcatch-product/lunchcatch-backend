@@ -61,6 +61,32 @@ class PosterGenerationTest {
         assertThat(generation.getFoodImageKeys()).containsExactly("a");
     }
 
+    @Test
+    @DisplayName("요청 식별자가 비었거나 64자를 넘으면 만들지 않는다")
+    void 잘못된_요청_식별자를_거부한다() {
+        assertThatThrownBy(() -> PosterGeneration.request(1L, " ", List.of("a"), List.of("b"), null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> PosterGeneration.request(1L, "r".repeat(65), List.of("a"), List.of("b"), null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(PosterGeneration.request(1L, "r".repeat(64), List.of("a"), List.of("b"), null).getRequestId())
+                .hasSize(64);
+    }
+
+    @Test
+    @DisplayName("음식 사진은 1장에서 3장, 매장 사진은 1장에서 2장이 아니면 만들지 않는다")
+    void 사진_장수가_틀리면_거부한다() {
+        assertThatThrownBy(() -> PosterGeneration.request(1L, "req", List.of(), List.of("b"), null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> PosterGeneration.request(1L, "req", List.of("a", "b", "c", "d"), List.of("b"), null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> PosterGeneration.request(1L, "req", List.of("a"), List.of(), null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> PosterGeneration.request(1L, "req", List.of("a"), List.of("b", "c", "d"), null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(PosterGeneration.request(1L, "req", List.of("a", "b", "c"), List.of("d", "e"), null)
+                .getVenueImageKeys()).hasSize(2);
+    }
+
     private PosterGeneration request() {
         return PosterGeneration.request(1L, "req", List.of("a"), List.of("b"), "문구");
     }

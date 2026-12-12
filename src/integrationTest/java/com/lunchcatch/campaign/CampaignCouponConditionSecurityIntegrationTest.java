@@ -155,7 +155,7 @@ class CampaignCouponConditionSecurityIntegrationTest extends AbstractCampaignInt
         long storeId = createFinalizedStore(ownerId);
         Long campaignId = campaignRepository.saveAndFlush(draft(ownerId, storeId)).getId();
         posterUploadService.saveGeneratedPoster(campaignId,
-                new PosterUploadService.PosterTexts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"),
+                new PosterUploadService.PosterTexts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30", null),
                 "campaigns/" + campaignId + "/poster/generated/1-1.png");
 
         mvc.perform(post(PATH)

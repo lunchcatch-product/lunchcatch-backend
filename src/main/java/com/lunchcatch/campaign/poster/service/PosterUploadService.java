@@ -28,6 +28,7 @@ import com.lunchcatch.store.contract.StoreMenuInfo;
 import com.lunchcatch.store.contract.StoreMenuQueryResult;
 import com.lunchcatch.store.contract.StoreQueryService;
 import java.time.Duration;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -141,7 +142,8 @@ public class PosterUploadService {
         Campaign campaign = campaignRepository.findById(campaignId)
                 .orElseThrow(() -> new CampaignException(CampaignErrorCode.CAMPAIGN_NOT_OWNED));
         String eventName = findStore(campaign.getId(), campaign.getStoreId()).storeName();
-        return new PosterTexts(eventName, formatDiscount(campaign), formatPeriod(campaign));
+        return new PosterTexts(eventName, formatDiscount(campaign), formatPeriod(campaign),
+                CouponCondition.of(campaign));
     }
 
     /*
@@ -176,8 +178,8 @@ public class PosterUploadService {
                 .ifPresent(poster -> {
                     String storeName = PosterSlots.read(poster.getSlotValues())
                             .get(TemplateSlotValidator.EVENT_NAME_SLOT).baseText();
-                    PosterTexts texts = new PosterTexts(
-                            storeName, formatDiscount(campaign, targetMenuName), formatPeriod(campaign));
+                    PosterTexts texts = new PosterTexts(storeName, formatDiscount(campaign, targetMenuName),
+                            formatPeriod(campaign), CouponCondition.of(campaign));
                     saveGeneratedPoster(campaign.getId(), texts, poster.getImageObjectKey());
                 });
     }
@@ -480,6 +482,22 @@ public class PosterUploadService {
     private record RenderedPoster(String html, String slotValuesJson) {
     }
 
-    public record PosterTexts(String eventName, String discount, String period) {
+    public record PosterTexts(String eventName, String discount, String period, CouponCondition couponCondition) {
+
+        // 잠근 캠페인의 쿠폰 조건이 이 글자를 만들 때와 같은지 본다.
+        public boolean madeFrom(Campaign campaign) {
+            return couponCondition.equals(CouponCondition.of(campaign));
+        }
+    }
+
+    // 할인과 기간 문구를 정하는 쿠폰 조건이다.
+    public record CouponCondition(DiscountTargetType discountTargetType, Long targetMenuId, DiscountType discountType,
+            int discountValue, LocalTime usableStartTime, LocalTime usableEndTime) {
+
+        static CouponCondition of(Campaign campaign) {
+            return new CouponCondition(campaign.getDiscountTargetType(), campaign.getTargetMenuId(),
+                    campaign.getDiscountType(), campaign.getDiscountValue(), campaign.getUsableStartTime(),
+                    campaign.getUsableEndTime());
+        }
     }
 }

@@ -123,6 +123,7 @@ class PosterGenerationServiceTest {
     @Test
     @DisplayName("같은 requestId 로 다시 보내면 검사와 호출 제한 없이 처음 요청을 지금 상태로 돌려준다")
     void 같은_requestId_면_처음_요청을_돌려준다() {
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(OWNER_ID)));
         PosterGeneration existing = generation(PosterGenerationStatus.RUNNING);
         when(generationRepository.findByCampaignIdAndRequestId(CAMPAIGN_ID, REQUEST_ID))
                 .thenReturn(Optional.of(existing));
@@ -131,6 +132,16 @@ class PosterGenerationServiceTest {
 
         assertThat(response.status()).isEqualTo(PosterGenerationStatus.RUNNING);
         verifyNoInteractions(ownerStatusQuery, rateLimiter, posterUploadService, processor);
+    }
+
+    @Test
+    @DisplayName("남의 캠페인에 같은 requestId 로 보내면 처음 요청을 돌려주지 않고 CAMPAIGN-005 이다")
+    void 남의_캠페인이면_같은_requestId_여도_돌려주지_않는다() {
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(OTHER_OWNER_ID)));
+
+        assertErrorCode(() -> service.request(OWNER_ID, CAMPAIGN_ID, request(null)),
+                CampaignErrorCode.CAMPAIGN_NOT_OWNED);
+        verify(generationRepository, never()).findByCampaignIdAndRequestId(any(), any());
     }
 
     @Test
@@ -149,8 +160,27 @@ class PosterGenerationServiceTest {
     }
 
     @Test
+    @DisplayName("잠금을 기다리는 사이 같은 requestId 가 저장되고 캠페인이 DRAFT 가 아니게 됐어도 그 요청을 돌려준다")
+    void 잠금_뒤에_같은_requestId_가_있으면_DRAFT_보다_먼저_돌려준다() {
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(OWNER_ID)));
+        Campaign scheduled = campaign(OWNER_ID);
+        setStatus(scheduled, CampaignStatus.SCHEDULED);
+        when(campaignRepository.findByIdForUpdate(CAMPAIGN_ID)).thenReturn(Optional.of(scheduled));
+        PosterGeneration existing = generation(PosterGenerationStatus.PENDING);
+        when(generationRepository.findByCampaignIdAndRequestId(CAMPAIGN_ID, REQUEST_ID))
+                .thenReturn(Optional.empty(), Optional.of(existing));
+
+        PosterGenerationResponse response = service.request(OWNER_ID, CAMPAIGN_ID, request(null));
+
+        assertThat(response.generationId()).isEqualTo(GENERATION_ID);
+        verify(generationRepository, never()).save(any());
+        verify(processor, never()).dispatch(anyLong());
+    }
+
+    @Test
     @DisplayName("점주가 ACTIVE 가 아니면 CAMPAIGN-001 이다")
     void 점주가_ACTIVE_가_아니면_거부한다() {
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(OWNER_ID)));
         when(ownerStatusQuery.findCurrentStatus(OWNER_ID)).thenReturn(Optional.of(OwnerAccountStatus.SUSPENDED));
 
         assertErrorCode(() -> service.request(OWNER_ID, CAMPAIGN_ID, request(null)),
@@ -280,6 +310,17 @@ class PosterGenerationServiceTest {
 
         assertErrorCode(() -> service.request(OWNER_ID, CAMPAIGN_ID, request(null)),
                 CampaignErrorCode.CAMPAIGN_STATE_NOT_ALLOWED);
+        verify(generationRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("사진을 확인하는 사이 캠페인이 사라지면 잠글 때 CAMPAIGN-005 로 거부한다")
+    void 잠글_때_캠페인이_없으면_거부한다() {
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(OWNER_ID)));
+        when(campaignRepository.findByIdForUpdate(CAMPAIGN_ID)).thenReturn(Optional.empty());
+
+        assertErrorCode(() -> service.request(OWNER_ID, CAMPAIGN_ID, request(null)),
+                CampaignErrorCode.CAMPAIGN_NOT_OWNED);
         verify(generationRepository, never()).save(any());
     }
 

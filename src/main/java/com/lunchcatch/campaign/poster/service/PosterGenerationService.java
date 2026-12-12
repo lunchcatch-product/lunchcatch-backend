@@ -37,8 +37,6 @@ public class PosterGenerationService {
 
     private static final List<PosterGenerationStatus> UNFINISHED =
             List.of(PosterGenerationStatus.PENDING, PosterGenerationStatus.RUNNING);
-    private static final int MAX_FOOD_PHOTOS = 3;
-    private static final int MAX_VENUE_PHOTOS = 2;
 
     private final PosterGenerationRepository generationRepository;
     private final CampaignRepository campaignRepository;
@@ -70,6 +68,8 @@ public class PosterGenerationService {
     }
 
     public PosterGenerationResponse request(Long ownerId, Long campaignId, PosterGenerationRequest request) {
+        // 같은 requestId 의 재요청도 남의 캠페인이면 처음 요청을 돌려주지 않게 소유부터 확인한다.
+        Campaign campaign = findOwned(ownerId, campaignId);
         Optional<PosterGeneration> replay =
                 generationRepository.findByCampaignIdAndRequestId(campaignId, request.requestId());
         if (replay.isPresent()) {
@@ -77,7 +77,7 @@ public class PosterGenerationService {
         }
 
         requireActiveOwner(ownerId);
-        requireDraft(findOwned(ownerId, campaignId));
+        requireDraft(campaign);
         rateLimiter.checkLimit(ownerId);
         validatePhotoCount(request);
         if (request.prompt() != null) {
@@ -115,17 +115,18 @@ public class PosterGenerationService {
     /*
      * 캠페인을 잠가 같은 캠페인의 요청 둘이 동시에 와도 하나만 저장되게 한다.
      * 잠금을 기다리는 사이 같은 requestId 가 먼저 저장됐을 수 있어 다시 본다.
+     * 이미 접수된 요청은 실행 순서와 상관없이 같은 응답을 받게 DRAFT 보다 먼저 본다.
      */
     private Saved save(Long ownerId, Long campaignId, PosterGenerationRequest request) {
         Campaign campaign = campaignRepository.findByIdForUpdate(campaignId)
                 .filter(found -> found.getOwnerId().equals(ownerId))
                 .orElseThrow(() -> new CampaignException(CampaignErrorCode.CAMPAIGN_NOT_OWNED));
-        requireDraft(campaign);
         Optional<PosterGeneration> replay =
                 generationRepository.findByCampaignIdAndRequestId(campaignId, request.requestId());
         if (replay.isPresent()) {
             return new Saved(replay.get(), false);
         }
+        requireDraft(campaign);
         if (generationRepository.existsByCampaignIdAndStatusIn(campaignId, UNFINISHED)) {
             throw new CampaignException(PosterErrorCode.GENERATION_IN_PROGRESS);
         }
@@ -137,7 +138,8 @@ public class PosterGenerationService {
     private void validatePhotoCount(PosterGenerationRequest request) {
         int food = request.foodImageKeys().size();
         int venue = request.venueImageKeys().size();
-        if (food < 1 || food > MAX_FOOD_PHOTOS || venue < 1 || venue > MAX_VENUE_PHOTOS) {
+        if (food < 1 || food > PosterGeneration.MAX_FOOD_PHOTOS
+                || venue < 1 || venue > PosterGeneration.MAX_VENUE_PHOTOS) {
             throw new CampaignException(PosterErrorCode.POSTER_PHOTO_COUNT_INVALID);
         }
     }

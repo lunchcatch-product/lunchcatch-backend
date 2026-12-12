@@ -24,6 +24,8 @@ import lombok.NoArgsConstructor;
 public class PosterGeneration extends BaseTimeEntity {
 
     public static final int REQUEST_ID_MAX_LENGTH = 64;
+    public static final int MAX_FOOD_PHOTOS = 3;
+    public static final int MAX_VENUE_PHOTOS = 2;
 
     @Column(name = "campaign_id", nullable = false)
     private Long campaignId;
@@ -58,9 +60,9 @@ public class PosterGeneration extends BaseTimeEntity {
     private PosterGeneration(Long campaignId, String requestId, List<String> foodImageKeys,
             List<String> venueImageKeys, String prompt) {
         this.campaignId = Objects.requireNonNull(campaignId, "campaignId");
-        this.requestId = Objects.requireNonNull(requestId, "requestId");
-        this.foodImageKeys = List.copyOf(foodImageKeys);
-        this.venueImageKeys = List.copyOf(venueImageKeys);
+        this.requestId = requireRequestId(requestId);
+        this.foodImageKeys = requirePhotos(foodImageKeys, MAX_FOOD_PHOTOS, "foodImageKeys");
+        this.venueImageKeys = requirePhotos(venueImageKeys, MAX_VENUE_PHOTOS, "venueImageKeys");
         this.prompt = prompt;
         this.status = PosterGenerationStatus.PENDING;
     }
@@ -68,6 +70,20 @@ public class PosterGeneration extends BaseTimeEntity {
     public static PosterGeneration request(Long campaignId, String requestId, List<String> foodImageKeys,
             List<String> venueImageKeys, String prompt) {
         return new PosterGeneration(campaignId, requestId, foodImageKeys, venueImageKeys, prompt);
+    }
+
+    private static String requireRequestId(String requestId) {
+        if (requestId == null || requestId.isBlank() || requestId.length() > REQUEST_ID_MAX_LENGTH) {
+            throw new IllegalArgumentException("requestId must be 1 to " + REQUEST_ID_MAX_LENGTH + " characters");
+        }
+        return requestId;
+    }
+
+    private static List<String> requirePhotos(List<String> objectKeys, int max, String name) {
+        if (objectKeys == null || objectKeys.isEmpty() || objectKeys.size() > max) {
+            throw new IllegalArgumentException(name + " must have 1 to " + max + " photos");
+        }
+        return List.copyOf(objectKeys);
     }
 
     public void start(LocalDateTime now) {
