@@ -321,6 +321,18 @@ campaign:
     max-text-ratio: "${CAMPAIGN_MODERATION_MAX_TEXT_RATIO:0.5}"
     min-image-width: "${CAMPAIGN_MODERATION_MIN_IMAGE_WIDTH:200}"
     min-image-height: "${CAMPAIGN_MODERATION_MIN_IMAGE_HEIGHT:200}"
+  # 포스터 생성(#46)의 설정이다. 각 값의 뜻은 PosterGenerationProperties 가 갖는다.
+  poster-generation:
+    rate-limit-per-minute: "${POSTER_GENERATION_RATE_LIMIT_PER_MINUTE:3}"
+    rate-limit-per-day: "${POSTER_GENERATION_RATE_LIMIT_PER_DAY:20}"
+    # API 서버(t3.small, 2 GiB)는 JVM 힙이 메모리의 60% 라 Codex 를 여럿 띄울 여유가 없다.
+    concurrency: "${POSTER_GENERATION_CONCURRENCY:1}"
+    codex-command: "${POSTER_GENERATION_CODEX_COMMAND:codex}"
+    codex-timeout: "${POSTER_GENERATION_CODEX_TIMEOUT:180s}"
+    text-retries: "${POSTER_GENERATION_TEXT_RETRIES:1}"
+    unfinished-timeout: "${POSTER_GENERATION_UNFINISHED_TIMEOUT:15m}"
+    # 정리 작업의 실행 간격이다. @Scheduled 가 읽으므로 ISO-8601 로 적는다.
+    cleanup-interval: "${POSTER_GENERATION_CLEANUP_INTERVAL:PT1M}"
 
 # 이미지 URL 앞에 붙는 주소다. 운영은 CloudFront 도메인이 들어온다.
 #

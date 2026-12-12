@@ -1,0 +1,256 @@
+package com.lunchcatch.campaign.poster.service;
+
+import com.lunchcatch.campaign.contract.CampaignStatus;
+import com.lunchcatch.campaign.entity.Campaign;
+import com.lunchcatch.campaign.poster.client.PosterImageGenerator;
+import com.lunchcatch.campaign.poster.client.PosterImageInspection;
+import com.lunchcatch.campaign.poster.client.PosterImageInspector;
+import com.lunchcatch.campaign.poster.config.PosterGenerationProperties;
+import com.lunchcatch.campaign.poster.entity.PosterGeneration;
+import com.lunchcatch.campaign.poster.entity.PosterGenerationFailure;
+import com.lunchcatch.campaign.poster.entity.PosterGenerationStatus;
+import com.lunchcatch.campaign.poster.repository.PosterGenerationRepository;
+import com.lunchcatch.campaign.poster.service.PosterUploadService.PosterTexts;
+import com.lunchcatch.campaign.repository.CampaignRepository;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
+import java.util.stream.Stream;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+
+/*
+ * 생성 요청 한 건을 처리한다(#46). 요청을 받은 API 서버가 커밋 뒤에 dispatch 로 넘긴다.
+ * 세마포어 자리를 얻은 스레드만 Codex 를 띄우고, 자리를 기다리는 동안 요청은 PENDING 이다.
+ * 외부 호출(S3, Codex, Rekognition)은 트랜잭션 밖에서 하고, 시작과 끝만 짧은 트랜잭션에서 행을 잠가 상태를 바꾼다.
+ */
+@Slf4j
+@Service
+public class PosterGenerationProcessor {
+
+    private static final String PNG = "image/png";
+
+    private final PosterGenerationRepository generationRepository;
+    private final CampaignRepository campaignRepository;
+    private final PosterUploadService posterUploadService;
+    private final PosterImageGenerator imageGenerator;
+    private final PosterImageInspector imageInspector;
+    private final S3Client s3Client;
+    private final TransactionTemplate transactionTemplate;
+    private final ExecutorService executor;
+    private final Clock clock;
+    private final Semaphore slots;
+    private final int textRetries;
+    private final String mediaBucket;
+
+    public PosterGenerationProcessor(
+            PosterGenerationRepository generationRepository, CampaignRepository campaignRepository,
+            PosterUploadService posterUploadService, PosterImageGenerator imageGenerator,
+            PosterImageInspector imageInspector, S3Client s3Client, TransactionTemplate transactionTemplate,
+            @Qualifier("posterGenerationExecutor") ExecutorService executor, Clock clock,
+            PosterGenerationProperties properties, @Value("${s3.media-bucket}") String mediaBucket) {
+        this.generationRepository = generationRepository;
+        this.campaignRepository = campaignRepository;
+        this.posterUploadService = posterUploadService;
+        this.imageGenerator = imageGenerator;
+        this.imageInspector = imageInspector;
+        this.s3Client = s3Client;
+        this.transactionTemplate = transactionTemplate;
+        this.executor = executor;
+        this.clock = clock;
+        this.slots = new Semaphore(properties.concurrency());
+        this.textRetries = properties.textRetries();
+        this.mediaBucket = mediaBucket;
+    }
+
+    // 넘기지 못하면 요청은 PENDING 으로 남고 배치 서버의 정리 작업이 실패로 끝낸다.
+    public void dispatch(Long generationId) {
+        try {
+            executor.execute(() -> process(generationId));
+        } catch (RejectedExecutionException e) {
+            log.warn("event=POSTER_GENERATION_DISPATCH_REJECTED generationId={}", generationId, e);
+        }
+    }
+
+    void process(Long generationId) {
+        try {
+            slots.acquire();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+        }
+        try {
+            run(generationId);
+        } finally {
+            slots.release();
+        }
+    }
+
+    // 세마포어 자리를 얻은 뒤의 처리이고, 테스트가 자리 없이 부를 수 있게 나눴다.
+    public void run(Long generationId) {
+        PosterGeneration generation = transactionTemplate.execute(status -> start(generationId));
+        if (generation == null) {
+            return;
+        }
+        Path workDir = null;
+        PosterGenerationFailure failure;
+        try {
+            workDir = Files.createTempDirectory("poster-generation-");
+            List<Path> foodPhotos = download(workDir, "food", generation.getFoodImageKeys());
+            List<Path> venuePhotos = download(workDir, "venue", generation.getVenueImageKeys());
+            Generated generated = generateWithoutText(generation, workDir, foodPhotos, venuePhotos);
+            failure = generated.failure();
+            if (failure == null) {
+                // 만드는 동안 쿠폰 조건이 바뀌어도 바뀐 문구가 들어가게 이미지를 만든 뒤에 읽는다.
+                PosterTexts texts = posterUploadService.textsFor(generation.getCampaignId());
+                transactionTemplate.executeWithoutResult(status -> save(generation, texts, generated.objectKey()));
+            }
+        } catch (IOException | RuntimeException e) {
+            log.error("event=POSTER_GENERATION_FAILED generationId={}", generationId, e);
+            failure = PosterGenerationFailure.GENERATION_FAILED;
+        } finally {
+            deleteQuietly(workDir);
+        }
+        if (failure != null) {
+            PosterGenerationFailure finalFailure = failure;
+            transactionTemplate.executeWithoutResult(status -> fail(generationId, finalFailure));
+        }
+    }
+
+    private PosterGeneration start(Long generationId) {
+        PosterGeneration generation = generationRepository.findByIdForUpdate(generationId).orElse(null);
+        if (generation == null || generation.getStatus() != PosterGenerationStatus.PENDING) {
+            return null;
+        }
+        generation.start(LocalDateTime.now(clock));
+        return generation;
+    }
+
+    private List<Path> download(Path workDir, String role, List<String> objectKeys) {
+        List<Path> paths = new ArrayList<>();
+        for (int index = 0; index < objectKeys.size(); index++) {
+            String objectKey = objectKeys.get(index);
+            Path path = workDir.resolve(role + "-" + index + extensionOf(objectKey));
+            s3Client.getObject(GetObjectRequest.builder().bucket(mediaBucket).key(objectKey).build(), path);
+            paths.add(path);
+        }
+        return paths;
+    }
+
+    /*
+     * 글자가 없는 이미지가 나올 때까지 정한 횟수만큼 다시 만든다. 만든 이미지는 매번 S3 에 올려 Rekognition 이 읽게 한다.
+     * Rekognition 이 실패하면 글자 검사를 건너뛰고 그 이미지를 쓴다. 활성화 때 자동 검수가 다시 본다.
+     */
+    private Generated generateWithoutText(PosterGeneration generation, Path workDir, List<Path> foodPhotos,
+            List<Path> venuePhotos) {
+        for (int attempt = 1; attempt <= textRetries + 1; attempt++) {
+            Optional<Path> image = imageGenerator.generate(workDir, foodPhotos, venuePhotos, generation.getPrompt());
+            if (image.isEmpty()) {
+                return Generated.failed(PosterGenerationFailure.GENERATION_FAILED);
+            }
+            String objectKey = generatedObjectKey(generation, attempt);
+            s3Client.putObject(PutObjectRequest.builder().bucket(mediaBucket).key(objectKey).contentType(PNG).build(),
+                    RequestBody.fromFile(image.get()));
+            PosterImageInspection inspection = imageInspector.inspect(objectKey);
+            switch (inspection.status()) {
+                case UNREADABLE -> {
+                    return Generated.failed(PosterGenerationFailure.GENERATION_FAILED);
+                }
+                case TOOL_FAILURE -> {
+                    log.warn("event=POSTER_GENERATION_TEXT_CHECK_SKIPPED generationId={}", generation.getId());
+                    return Generated.of(objectKey);
+                }
+                case READ -> {
+                    if (inspection.detectedTexts().isEmpty()) {
+                        return Generated.of(objectKey);
+                    }
+                    log.info("event=POSTER_GENERATION_TEXT_DETECTED generationId={} attempt={} lines={}",
+                            generation.getId(), attempt, inspection.detectedTexts().size());
+                }
+            }
+        }
+        return Generated.failed(PosterGenerationFailure.TEXT_NOT_REMOVED);
+    }
+
+    /*
+     * 캠페인을 먼저 잠가 요청 접수, 텍스트 수정, 활성화와 같은 순서로 잠근다.
+     * 정리 작업이 이미 끝낸 요청이면 포스터를 쓰지 않는다. DRAFT 가 아니면 검수받지 않은 포스터가 공개되지 않게 실패로 끝낸다.
+     * 문구를 읽은 뒤 잠그기 전에 쿠폰 조건이 바뀌었으면 옛 할인과 시간이 붙지 않게 실패로 끝낸다.
+     */
+    private void save(PosterGeneration generation, PosterTexts texts, String imageObjectKey) {
+        Campaign campaign = campaignRepository.findByIdForUpdate(generation.getCampaignId()).orElseThrow();
+        PosterGeneration locked = generationRepository.findByIdForUpdate(generation.getId()).orElseThrow();
+        if (locked.getStatus() != PosterGenerationStatus.RUNNING) {
+            log.warn("event=POSTER_GENERATION_ALREADY_FINISHED generationId={} status={}",
+                    locked.getId(), locked.getStatus());
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (campaign.getStatus() != CampaignStatus.DRAFT) {
+            locked.fail(PosterGenerationFailure.CAMPAIGN_NOT_DRAFT, now);
+            return;
+        }
+        if (!texts.madeFrom(campaign)) {
+            log.warn("event=POSTER_GENERATION_COUPON_CHANGED generationId={}", locked.getId());
+            locked.fail(PosterGenerationFailure.GENERATION_FAILED, now);
+            return;
+        }
+        posterUploadService.saveGeneratedPoster(campaign.getId(), texts, imageObjectKey);
+        locked.succeed(now);
+    }
+
+    private void fail(Long generationId, PosterGenerationFailure failure) {
+        generationRepository.findByIdForUpdate(generationId)
+                .filter(generation -> generation.getStatus() == PosterGenerationStatus.RUNNING)
+                .ifPresent(generation -> generation.fail(failure, LocalDateTime.now(clock)));
+    }
+
+    private String generatedObjectKey(PosterGeneration generation, int attempt) {
+        return "campaigns/" + generation.getCampaignId() + "/poster/generated/" + generation.getId() + "-" + attempt
+                + ".png";
+    }
+
+    private String extensionOf(String objectKey) {
+        int dot = objectKey.lastIndexOf('.');
+        return dot < 0 ? "" : objectKey.substring(dot);
+    }
+
+    private void deleteQuietly(Path workDir) {
+        if (workDir == null) {
+            return;
+        }
+        try (Stream<Path> paths = Files.walk(workDir)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+        } catch (IOException | UncheckedIOException e) {
+            log.warn("event=POSTER_GENERATION_WORKDIR_DELETE_FAILED workDir={}", workDir, e);
+        }
+    }
+
+    private record Generated(String objectKey, PosterGenerationFailure failure) {
+
+        static Generated of(String objectKey) {
+            return new Generated(objectKey, null);
+        }
+
+        static Generated failed(PosterGenerationFailure failure) {
+            return new Generated(null, failure);
+        }
+    }
+}

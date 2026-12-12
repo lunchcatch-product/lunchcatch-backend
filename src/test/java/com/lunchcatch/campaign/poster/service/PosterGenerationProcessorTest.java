@@ -1,0 +1,325 @@
+package com.lunchcatch.campaign.poster.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.lunchcatch.campaign.contract.AgeGroup;
+import com.lunchcatch.campaign.contract.CampaignStatus;
+import com.lunchcatch.campaign.contract.DiscountTargetType;
+import com.lunchcatch.campaign.contract.DiscountType;
+import com.lunchcatch.campaign.contract.TargetGender;
+import com.lunchcatch.campaign.entity.Campaign;
+import com.lunchcatch.campaign.poster.client.PosterImageGenerator;
+import com.lunchcatch.campaign.poster.client.PosterImageInspection;
+import com.lunchcatch.campaign.poster.client.PosterImageInspector;
+import com.lunchcatch.campaign.poster.config.PosterGenerationProperties;
+import com.lunchcatch.campaign.poster.entity.PosterGeneration;
+import com.lunchcatch.campaign.poster.entity.PosterGenerationFailure;
+import com.lunchcatch.campaign.poster.entity.PosterGenerationStatus;
+import com.lunchcatch.campaign.poster.repository.PosterGenerationRepository;
+import com.lunchcatch.campaign.poster.service.PosterUploadService.PosterTexts;
+import com.lunchcatch.campaign.repository.CampaignRepository;
+import com.lunchcatch.global.config.ClockConfig;
+import com.lunchcatch.global.entity.BaseTimeEntity;
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Exception;
+
+@ExtendWith(MockitoExtension.class)
+class PosterGenerationProcessorTest {
+
+    private static final Long CAMPAIGN_ID = 501L;
+    private static final Long GENERATION_ID = 31L;
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 12, 11, 0);
+    private static final Clock CLOCK = Clock.fixed(NOW.atZone(ClockConfig.ZONE).toInstant(), ClockConfig.ZONE);
+
+    @Mock private PosterGenerationRepository generationRepository;
+    @Mock private CampaignRepository campaignRepository;
+    @Mock private PosterUploadService posterUploadService;
+    @Mock private PosterImageGenerator imageGenerator;
+    @Mock private PosterImageInspector imageInspector;
+    @Mock private S3Client s3Client;
+    @Mock private TransactionTemplate transactionTemplate;
+    @Mock private ExecutorService executor;
+
+    private PosterGenerationProcessor processor;
+    private PosterGeneration generation;
+    private Campaign campaign;
+    private PosterTexts texts;
+    private Path result;
+
+    @TempDir
+    Path tempDir;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        // 처리기가 S3 에 올리려고 파일을 연다
+        result = Files.write(tempDir.resolve("result.png"), new byte[] {1});
+        PosterGenerationProperties properties = new PosterGenerationProperties(3, 20, 1, "codex",
+                Duration.ofSeconds(180), 1, Duration.ofMinutes(15), Duration.ofMinutes(1));
+        processor = new PosterGenerationProcessor(generationRepository, campaignRepository, posterUploadService,
+                imageGenerator, imageInspector, s3Client, transactionTemplate, executor, CLOCK, properties, "bucket");
+        lenient().when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
+            TransactionCallback<?> callback = invocation.getArgument(0);
+            return callback.doInTransaction(null);
+        });
+        lenient().doAnswer(invocation -> {
+            Consumer<TransactionStatus> callback = invocation.getArgument(0);
+            callback.accept(null);
+            return null;
+        }).when(transactionTemplate).executeWithoutResult(any());
+
+        generation = PosterGeneration.request(CAMPAIGN_ID, "req-1",
+                List.of("campaigns/501/poster/food.jpg"), List.of("campaigns/501/poster/venue.png"), "가을 느낌");
+        setField(BaseTimeEntity.class, generation, "id", GENERATION_ID);
+        campaign = Campaign.create(
+                7L, 20L,
+                DiscountTargetType.ALL, DiscountType.AMOUNT, 1000, null,
+                50, LocalTime.of(11, 30), LocalTime.of(15, 0),
+                null, null,
+                1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
+                10000L, LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 31),
+                NOW);
+        setField(BaseTimeEntity.class, campaign, "id", CAMPAIGN_ID);
+        lenient().when(generationRepository.findByIdForUpdate(GENERATION_ID)).thenReturn(Optional.of(generation));
+        lenient().when(campaignRepository.findByIdForUpdate(CAMPAIGN_ID)).thenReturn(Optional.of(campaign));
+        texts = new PosterTexts("분식집", "전체 메뉴 1000원 할인", "매일 11:30 ~ 15:00",
+                PosterUploadService.CouponCondition.of(campaign));
+        lenient().when(posterUploadService.textsFor(CAMPAIGN_ID)).thenReturn(texts);
+    }
+
+    @Test
+    @DisplayName("글자 없는 이미지를 만들면 생성 이미지로 포스터를 저장하고 SUCCEEDED 로 끝낸다")
+    void 생성에_성공하면_포스터를_저장한다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.read(1024, 1536, 0, List.of()));
+
+        processor.run(GENERATION_ID);
+
+        assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.SUCCEEDED);
+        assertThat(generation.getStartedAt()).isEqualTo(NOW);
+        assertThat(generation.getFinishedAt()).isEqualTo(NOW);
+        verify(posterUploadService).saveGeneratedPoster(CAMPAIGN_ID, texts, "campaigns/501/poster/generated/31-1.png");
+        InOrder order = inOrder(imageGenerator, posterUploadService);
+        order.verify(imageGenerator).generate(any(), any(), any(), any());
+        order.verify(posterUploadService).textsFor(CAMPAIGN_ID);
+        verify(s3Client, times(2)).getObject(any(GetObjectRequest.class), any(Path.class));
+        ArgumentCaptor<PutObjectRequest> put = ArgumentCaptor.forClass(PutObjectRequest.class);
+        verify(s3Client).putObject(put.capture(), any(RequestBody.class));
+        assertThat(put.getValue().contentType()).isEqualTo("image/png");
+    }
+
+    @Test
+    @DisplayName("문구를 읽은 뒤 잠그기 전에 쿠폰 조건이 바뀌면 옛 문구로 저장하지 않고 POSTER-032 로 끝낸다")
+    void 문구를_읽은_뒤_쿠폰_조건이_바뀌면_실패로_끝낸다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.read(1024, 1536, 0, List.of()));
+        setField(Campaign.class, campaign, "discountValue", 2000);
+
+        processor.run(GENERATION_ID);
+
+        assertFailed(PosterGenerationFailure.GENERATION_FAILED.code());
+        verify(posterUploadService, never()).saveGeneratedPoster(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("PENDING 이 아닌 요청은 다시 처리하지 않는다")
+    void PENDING_이_아니면_처리하지_않는다() {
+        generation.start(NOW);
+
+        processor.run(GENERATION_ID);
+
+        verifyNoInteractions(imageGenerator, s3Client, posterUploadService);
+    }
+
+    @Test
+    @DisplayName("Codex 가 실패하거나 시간을 넘기면 POSTER-032 로 끝내고 포스터를 건드리지 않는다")
+    void Codex_가_실패하면_실패로_끝낸다() {
+        givenGenerated(Optional.empty());
+
+        processor.run(GENERATION_ID);
+
+        assertFailed("POSTER-032");
+        verify(posterUploadService, never()).saveGeneratedPoster(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("글자가 검출되면 정한 횟수만큼 다시 만들고 그래도 있으면 POSTER-034 로 끝낸다")
+    void 글자가_계속_검출되면_실패로_끝낸다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.read(1024, 1536, 0.1, List.of("SALE")));
+
+        processor.run(GENERATION_ID);
+
+        verify(imageGenerator, times(2)).generate(any(), any(), any(), eq("가을 느낌"));
+        assertFailed("POSTER-034");
+    }
+
+    @Test
+    @DisplayName("다시 만든 이미지에 글자가 없으면 그 시도의 이미지로 저장한다")
+    void 다시_만든_이미지에_글자가_없으면_저장한다() {
+        givenGenerated(Optional.of(result));
+        when(imageInspector.inspect(anyString())).thenReturn(
+                PosterImageInspection.read(1024, 1536, 0.1, List.of("SALE")),
+                PosterImageInspection.read(1024, 1536, 0, List.of()));
+
+        processor.run(GENERATION_ID);
+
+        verify(posterUploadService).saveGeneratedPoster(CAMPAIGN_ID, texts, "campaigns/501/poster/generated/31-2.png");
+        assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.SUCCEEDED);
+    }
+
+    @Test
+    @DisplayName("Rekognition 이 실패하면 글자 검사를 건너뛰고 저장한다")
+    void 글자_검사_도구가_실패하면_건너뛴다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.toolFailure());
+
+        processor.run(GENERATION_ID);
+
+        verify(imageGenerator, times(1)).generate(any(), any(), any(), any());
+        assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.SUCCEEDED);
+    }
+
+    @Test
+    @DisplayName("생성 이미지를 읽지 못하면 POSTER-032 로 끝낸다")
+    void 생성_이미지를_읽지_못하면_실패로_끝낸다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.unreadable());
+
+        processor.run(GENERATION_ID);
+
+        assertFailed("POSTER-032");
+    }
+
+    @Test
+    @DisplayName("생성하는 동안 캠페인이 DRAFT 가 아니게 되면 CAMPAIGN-006 으로 끝내고 포스터를 쓰지 않는다")
+    void 저장_직전에_DRAFT_가_아니면_실패로_끝낸다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.read(1024, 1536, 0, List.of()));
+        setField(Campaign.class, campaign, "status", CampaignStatus.SCHEDULED);
+
+        processor.run(GENERATION_ID);
+
+        assertFailed("CAMPAIGN-006");
+        verify(posterUploadService, never()).saveGeneratedPoster(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("정리 작업이 먼저 실패로 끝낸 요청이면 포스터를 쓰지 않고 상태도 바꾸지 않는다")
+    void 정리_작업이_먼저_끝냈으면_저장하지_않는다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.read(1024, 1536, 0, List.of()));
+        PosterGeneration cleanedUp = PosterGeneration.request(CAMPAIGN_ID, "req-1", List.of("a"), List.of("b"), null);
+        cleanedUp.start(NOW);
+        cleanedUp.fail(PosterGenerationFailure.GENERATION_FAILED, NOW);
+        when(generationRepository.findByIdForUpdate(GENERATION_ID))
+                .thenReturn(Optional.of(generation), Optional.of(cleanedUp), Optional.of(cleanedUp));
+
+        processor.run(GENERATION_ID);
+
+        verify(posterUploadService, never()).saveGeneratedPoster(any(), any(), any());
+        assertThat(cleanedUp.getErrorCode()).isEqualTo("POSTER-032");
+    }
+
+    @Test
+    @DisplayName("사진을 S3 에서 받지 못하면 POSTER-032 로 끝낸다")
+    void 사진을_받지_못하면_실패로_끝낸다() {
+        doThrow(S3Exception.builder().statusCode(500).build())
+                .when(s3Client).getObject(any(GetObjectRequest.class), any(Path.class));
+
+        processor.run(GENERATION_ID);
+
+        assertFailed("POSTER-032");
+        verifyNoInteractions(imageGenerator);
+    }
+
+    @Test
+    @DisplayName("실행기가 받지 않으면 예외를 올리지 않는다. 요청은 PENDING 으로 남아 정리 작업이 끝낸다")
+    void 실행기가_받지_않으면_예외를_올리지_않는다() {
+        doThrow(new RejectedExecutionException("shutdown")).when(executor).execute(any(Runnable.class));
+
+        assertThatCode(() -> processor.dispatch(GENERATION_ID)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("넘긴 요청은 실행기에서 처리한다")
+    void 넘긴_요청은_실행기에서_처리한다() {
+        doAnswer(invocation -> {
+            Runnable task = invocation.getArgument(0);
+            task.run();
+            return null;
+        }).when(executor).execute(any(Runnable.class));
+        givenGenerated(Optional.empty());
+
+        processor.dispatch(GENERATION_ID);
+
+        verify(executor).execute(any(Runnable.class));
+        assertFailed(PosterGenerationFailure.GENERATION_FAILED.code());
+    }
+
+    private void givenGenerated(Optional<Path> result) {
+        when(imageGenerator.generate(any(), any(), any(), any())).thenReturn(result);
+    }
+
+    private void givenInspection(PosterImageInspection inspection) {
+        when(imageInspector.inspect(anyString())).thenReturn(inspection);
+    }
+
+    private void assertFailed(String errorCode) {
+        assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.FAILED);
+        assertThat(generation.getErrorCode()).isEqualTo(errorCode);
+        assertThat(generation.getFinishedAt()).isEqualTo(NOW);
+    }
+
+    private void setField(Class<?> type, Object target, String name, Object value) {
+        try {
+            Field field = type.getDeclaredField(name);
+            field.setAccessible(true);
+            field.set(target, value);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}
