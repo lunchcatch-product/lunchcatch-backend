@@ -436,8 +436,10 @@ public class PosterUploadService {
     // UUID 부분은 추측할 수 없어, 이 접두어 검사만으로 이 캠페인의 prepareUpload가 실제로
     // 발급한 키인지가 보장된다(셀프 리뷰로 찾음 — 다른 캠페인·다른 객체의 키를 그대로 가져다
     // 쓸 수 있는 문제였다).
+    // prepareUpload 는 접두어 바로 아래에만 키를 만들어, 그 아래 폴더(서버가 만든 generated/ 등)의 키는 점주가 올린 사진이 아니라 거부한다(#57).
     private void validateObjectKey(Long campaignId, String objectKey) {
-        if (!objectKey.startsWith(objectKeyPrefix(campaignId))) {
+        String prefix = objectKeyPrefix(campaignId);
+        if (!objectKey.startsWith(prefix) || objectKey.indexOf('/', prefix.length()) >= 0) {
             throw new CampaignException(PosterErrorCode.POSTER_IMAGE_OBJECT_KEY_INVALID);
         }
     }
