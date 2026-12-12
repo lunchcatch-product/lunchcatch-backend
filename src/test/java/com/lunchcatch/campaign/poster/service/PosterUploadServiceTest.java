@@ -528,6 +528,109 @@ class PosterUploadServiceTest {
         assertThat(response.slots().eventName().text()).isEqualTo("분식집");
     }
 
+    @Test
+    @DisplayName("생성 요청의 사진이 다른 캠페인의 키면 headObject 를 부르지 않고 POSTER-019 로 거부한다")
+    void 생성_요청의_사진이_다른_캠페인의_키면_거부한다() {
+        assertThatThrownBy(() -> service.verifyUploadedPhoto(CAMPAIGN_ID, "campaigns/999/poster/a.jpg"))
+                .isInstanceOfSatisfying(CampaignException.class, e ->
+                        assertThat(e.getErrorCode()).isEqualTo(PosterErrorCode.POSTER_IMAGE_OBJECT_KEY_INVALID));
+        verify(s3Client, never()).headObject(any(HeadObjectRequest.class));
+    }
+
+    @Test
+    @DisplayName("생성 요청의 사진이 올라가 있지 않으면 POSTER-016 으로 거부한다")
+    void 생성_요청의_사진이_없으면_거부한다() {
+        when(s3Client.headObject(any(HeadObjectRequest.class)))
+                .thenThrow(S3Exception.builder().statusCode(404).build());
+
+        assertThatThrownBy(() -> service.verifyUploadedPhoto(CAMPAIGN_ID, OBJECT_KEY))
+                .isInstanceOfSatisfying(CampaignException.class, e ->
+                        assertThat(e.getErrorCode()).isEqualTo(PosterErrorCode.POSTER_IMAGE_NOT_UPLOADED));
+    }
+
+    @Test
+    @DisplayName("생성 포스터의 글자는 가게 이름, 쿠폰 조건의 할인, 쿠폰 사용 시간이다")
+    void 생성_포스터의_글자를_만든다() {
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(draftCampaign(CampaignStatus.DRAFT)));
+        when(storeQueryService.findAllById(List.of(STORE_ID)))
+                .thenReturn(List.of(new StoreInfo(STORE_ID, "분식집", "store.jpg", 37.5, 127.0)));
+
+        PosterUploadService.PosterTexts texts = service.textsFor(CAMPAIGN_ID);
+
+        assertThat(texts).isEqualTo(new PosterUploadService.PosterTexts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"));
+    }
+
+    @Test
+    @DisplayName("생성 이미지로 처음 만든 포스터는 템플릿 없이 서버 레이아웃에 글자와 이미지를 채운다")
+    void 생성_이미지로_포스터를_만든다() {
+        when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.empty());
+        when(posterRepository.save(any(Poster.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        String generatedKey = "campaigns/501/poster/generated/7-1.png";
+
+        service.saveGeneratedPoster(CAMPAIGN_ID,
+                new PosterUploadService.PosterTexts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"), generatedKey);
+
+        org.mockito.ArgumentCaptor<Poster> saved = org.mockito.ArgumentCaptor.forClass(Poster.class);
+        verify(posterRepository).save(saved.capture());
+        Poster poster = saved.getValue();
+        assertThat(poster.getTemplateId()).isNull();
+        assertThat(poster.getTitle()).isEqualTo("분식집");
+        assertThat(poster.getImageObjectKey()).isEqualTo(generatedKey);
+        org.jsoup.nodes.Document html = org.jsoup.Jsoup.parseBodyFragment(poster.getHtmlContent());
+        assertThat(html.selectFirst("[data-slot=eventName]").text()).isEqualTo("분식집");
+        assertThat(html.selectFirst("[data-slot=discount]").text()).isEqualTo("전체 메뉴 10원 할인");
+        assertThat(html.selectFirst("[data-slot=period]").text()).isEqualTo("매일 12:00 ~ 13:30");
+        assertThat(html.selectFirst("[data-slot=image]").attr("src"))
+                .isEqualTo("https://cdn.example.com/" + generatedKey);
+    }
+
+    @Test
+    @DisplayName("앞 포스터도 생성으로 만든 것이면 점주가 고친 가게명과 글자 크기를 이어받는다")
+    void 생성_포스터를_다시_만들면_고친_텍스트를_이어받는다() {
+        String edited = "{\"eventName\":{\"type\":\"text\",\"value\":\"점심 특가\",\"baseText\":\"분식집\","
+                + "\"fontSizePx\":40},\"discount\":{\"type\":\"text\",\"value\":\"x\",\"baseText\":\"x\"}}";
+        Poster existing = Poster.create(CAMPAIGN_ID, null, "분식집", edited, "old html", "old-key");
+        when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
+
+        service.saveGeneratedPoster(CAMPAIGN_ID,
+                new PosterUploadService.PosterTexts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"), "new-key");
+
+        org.jsoup.nodes.Element eventName = org.jsoup.Jsoup.parseBodyFragment(existing.getHtmlContent())
+                .selectFirst("[data-slot=eventName]");
+        assertThat(eventName.text()).isEqualTo("점심 특가");
+        assertThat(eventName.attr("style")).contains("font-size:40px");
+        assertThat(existing.getImageObjectKey()).isEqualTo("new-key");
+        verify(posterRepository, never()).save(any(Poster.class));
+    }
+
+    @Test
+    @DisplayName("앞 포스터가 템플릿으로 만든 것이면 글자 칸 크기가 달라 고친 텍스트를 이어받지 않는다")
+    void 템플릿_포스터를_생성으로_덮으면_초기화한다() {
+        String edited = "{\"eventName\":{\"type\":\"text\",\"value\":\"점심 특가\",\"baseText\":\"분식집\"}}";
+        Poster existing = Poster.create(CAMPAIGN_ID, TEMPLATE_ID, "분식집 - 가을", edited, "old html", "old-key");
+        when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
+
+        service.saveGeneratedPoster(CAMPAIGN_ID,
+                new PosterUploadService.PosterTexts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"), "new-key");
+
+        assertThat(existing.getTemplateId()).isNull();
+        assertThat(org.jsoup.Jsoup.parseBodyFragment(existing.getHtmlContent())
+                .selectFirst("[data-slot=eventName]").text()).isEqualTo("분식집");
+    }
+
+    @Test
+    @DisplayName("생성으로 만든 포스터가 있는 캠페인도 템플릿으로 다시 만들 수 있다")
+    void 생성_포스터를_템플릿으로_덮을_수_있다() throws Exception {
+        givenHappyPath(draftCampaign(CampaignStatus.DRAFT), publishedActiveTemplate());
+        Poster existing = Poster.create(CAMPAIGN_ID, null, "분식집", "{}", "old html", "old-key");
+        setId(existing, 10L);
+        when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
+
+        PosterCreateResponse response = service.createOrOverwritePoster(OWNER_ID, CAMPAIGN_ID, TEMPLATE_ID, OBJECT_KEY);
+
+        assertThat(response.templateId()).isEqualTo(TEMPLATE_ID);
+    }
+
     private void givenHappyPath(Campaign campaign, Template template) {
         when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign));
         when(campaignRepository.findByIdForUpdate(CAMPAIGN_ID)).thenReturn(Optional.of(campaign));

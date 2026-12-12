@@ -1,0 +1,35 @@
+package com.lunchcatch.campaign.poster.config;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
+import java.time.Duration;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
+
+/**
+ * 포스터 생성(#46)의 설정이다. 키는 {@code campaign.poster-generation.*} 이다.
+ *
+ * @param rateLimitPerMinute 점주 한 명이 1분에 보낼 수 있는 생성 요청 수
+ * @param rateLimitPerDay    점주 한 명이 하루(한국 시간 자정에 초기화)에 보낼 수 있는 생성 요청 수
+ * @param concurrency        서버 한 대가 동시에 띄우는 Codex 수. 넘는 요청은 PENDING 으로 기다린다
+ * @param codexCommand       Codex CLI 실행 파일
+ * @param codexTimeout       Codex 실행 한 번의 시간 제한
+ * @param textRetries        생성 이미지에서 글자가 검출됐을 때 다시 생성하는 횟수
+ * @param unfinishedTimeout  요청 시각부터 이만큼 지나도 끝나지 않은 요청을 정리 작업이 실패로 끝낸다
+ * @param cleanupInterval    정리 작업이 앞 실행이 끝난 뒤 다시 도는 간격
+ */
+@Validated
+@ConfigurationProperties(prefix = "campaign.poster-generation")
+public record PosterGenerationProperties(
+        @Positive int rateLimitPerMinute,
+        @Positive int rateLimitPerDay,
+        @Positive int concurrency,
+        @NotBlank String codexCommand,
+        @NotNull Duration codexTimeout,
+        @PositiveOrZero int textRetries,
+        @NotNull Duration unfinishedTimeout,
+        @NotNull Duration cleanupInterval
+) {
+}

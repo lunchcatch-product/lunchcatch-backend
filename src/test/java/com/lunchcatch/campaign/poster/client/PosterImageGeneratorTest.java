@@ -1,0 +1,102 @@
+package com.lunchcatch.campaign.poster.client;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.lunchcatch.campaign.poster.config.PosterGenerationProperties;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
+import org.junit.jupiter.api.io.TempDir;
+
+// 실제 Codex 대신 같은 인자를 받는 셸 스크립트를 띄워 프로세스 다루기만 본다.
+@DisabledOnOs(OS.WINDOWS)
+class PosterImageGeneratorTest {
+
+    @TempDir
+    Path tempDir;
+
+    @Test
+    @DisplayName("Codex 가 result.png 를 남기고 끝나면 그 파일을 돌려주고, 지시와 점주 문구를 표준 입력으로 넘긴다")
+    void 결과_파일을_돌려준다() throws IOException {
+        Path codex = script("cat > stdin.txt\nprintf png > result.png\n");
+        Path workDir = Files.createDirectory(tempDir.resolve("work"));
+
+        Optional<Path> result = generator(codex, Duration.ofSeconds(10)).generate(workDir,
+                List.of(workDir.resolve("food-0.jpg")), List.of(workDir.resolve("venue-0.png")), "따뜻한 가을 느낌");
+
+        assertThat(result).contains(workDir.resolve("result.png"));
+        String stdin = Files.readString(workDir.resolve("stdin.txt"));
+        assertThat(stdin).contains("no text at all").contains("The first 1 attached images are food photos")
+                .endsWith("따뜻한 가을 느낌");
+    }
+
+    @Test
+    @DisplayName("사진을 음식, 매장 순서로 --image 로 넘기고 표준 입력을 뜻하는 - 로 끝낸다")
+    void 사진을_순서대로_넘긴다() throws IOException {
+        Path codex = script("echo \"$@\" > args.txt\nprintf png > result.png\n");
+        Path workDir = Files.createDirectory(tempDir.resolve("work"));
+
+        generator(codex, Duration.ofSeconds(10)).generate(workDir,
+                List.of(workDir.resolve("food-0.jpg")), List.of(workDir.resolve("venue-0.png")), null);
+
+        String args = Files.readString(workDir.resolve("args.txt")).trim();
+        assertThat(args).startsWith("exec --json --skip-git-repo-check --ephemeral --sandbox workspace-write --cd")
+                .endsWith("--image " + workDir.resolve("food-0.jpg") + " --image " + workDir.resolve("venue-0.png") + " -");
+    }
+
+    @Test
+    @DisplayName("Codex 가 0 이 아닌 코드로 끝나면 빈 값이다")
+    void 실패하면_빈_값이다() throws IOException {
+        Path codex = script("printf png > result.png\necho boom >&2\nexit 3\n");
+
+        assertThat(generator(codex, Duration.ofSeconds(10)).generate(tempDir, List.of(), List.of(), null)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Codex 가 결과 파일을 남기지 않으면 빈 값이다")
+    void 결과_파일이_없으면_빈_값이다() throws IOException {
+        Path codex = script("exit 0\n");
+
+        assertThat(generator(codex, Duration.ofSeconds(10)).generate(tempDir, List.of(), List.of(), null)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("시간 제한을 넘기면 프로세스를 끝내고 빈 값이다")
+    void 시간을_넘기면_빈_값이다() throws IOException {
+        Path codex = script("sleep 5\nprintf png > result.png\n");
+
+        long started = System.nanoTime();
+        Optional<Path> result = generator(codex, Duration.ofMillis(300)).generate(tempDir, List.of(), List.of(), null);
+
+        assertThat(result).isEmpty();
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(4));
+    }
+
+    @Test
+    @DisplayName("실행 파일이 없으면 빈 값이다")
+    void 실행_파일이_없으면_빈_값이다() {
+        Path missing = tempDir.resolve("missing-codex");
+
+        assertThat(generator(missing, Duration.ofSeconds(10)).generate(tempDir, List.of(), List.of(), null)).isEmpty();
+    }
+
+    private PosterImageGenerator generator(Path codex, Duration timeout) {
+        return new PosterImageGenerator(new PosterGenerationProperties(3, 20, 1, codex.toString(), timeout, 1,
+                Duration.ofMinutes(15), Duration.ofMinutes(1)));
+    }
+
+    private Path script(String body) throws IOException {
+        Path path = tempDir.resolve("codex.sh");
+        Files.writeString(path, "#!/bin/sh\n" + body);
+        Files.setPosixFilePermissions(path, PosixFilePermissions.fromString("rwx------"));
+        return path;
+    }
+}

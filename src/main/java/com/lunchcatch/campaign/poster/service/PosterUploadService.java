@@ -8,6 +8,7 @@ import com.lunchcatch.campaign.exception.CampaignErrorCode;
 import com.lunchcatch.campaign.exception.CampaignException;
 import com.lunchcatch.campaign.exception.PosterErrorCode;
 import com.lunchcatch.campaign.poster.PosterImageUrlResolver;
+import com.lunchcatch.campaign.poster.PosterLayout;
 import com.lunchcatch.campaign.poster.PosterSlotValue;
 import com.lunchcatch.campaign.poster.PosterSlots;
 import com.lunchcatch.campaign.poster.dto.PosterCreateResponse;
@@ -122,9 +123,50 @@ public class PosterUploadService {
         String discount = formatDiscount(campaign);
         String period = formatPeriod(campaign);
 
+        // headObject는 응답이 지연될 수 있어 DB 트랜잭션 밖에서 부른다(#389와 같은 근거).
+        verifyUploaded(objectKey);
+
+        return transactionTemplate.execute(
+                status -> save(ownerId, campaignId, templateId, template, eventName, discount, period, objectKey));
+    }
+
+    // 포스터 생성 요청(#46)이 사진마다 트랜잭션 밖에서 부른다.
+    public void verifyUploadedPhoto(Long campaignId, String objectKey) {
+        validateObjectKey(campaignId, objectKey);
+        verifyUploaded(objectKey);
+    }
+
+    // 생성한 포스터에 얹을 글자를 만들고, 다른 도메인을 읽으므로 캠페인 잠금을 잡기 전에 부른다.
+    public PosterTexts textsFor(Long campaignId) {
+        Campaign campaign = campaignRepository.findById(campaignId)
+                .orElseThrow(() -> new CampaignException(CampaignErrorCode.CAMPAIGN_NOT_OWNED));
+        String eventName = findStore(campaign.getId(), campaign.getStoreId()).storeName();
+        return new PosterTexts(eventName, formatDiscount(campaign), formatPeriod(campaign));
+    }
+
+    /*
+     * 생성 이미지로 포스터를 만들거나 덮어쓴다(#46). 부르는 쪽이 트랜잭션 안에서 캠페인을 잠그고 DRAFT 를 확인한 뒤 부른다.
+     * 서버 레이아웃이 하나라 앞 포스터도 생성으로 만든 것이면 점주가 고친 텍스트와 글자 크기를 이어받는다.
+     * 템플릿으로 만든 옛 포스터는 글자 칸 크기가 달라 이어받지 않는다.
+     */
+    public void saveGeneratedPoster(Long campaignId, PosterTexts texts, String imageObjectKey) {
+        Optional<Poster> existingPoster = posterRepository.findByCampaignId(campaignId);
+        PosterSlots.Edits edits = existingPoster
+                .filter(found -> found.getTemplateId() == null)
+                .map(found -> PosterSlots.editsOf(found.getSlotValues()))
+                .orElse(PosterSlots.Edits.NONE);
+        RenderedPoster rendered = render(PosterLayout.HTML, texts.eventName(), texts.discount(), texts.period(),
+                imageUrlResolver.resolve(imageObjectKey), edits);
+        String title = truncateTitle(texts.eventName());
+        existingPoster.ifPresentOrElse(
+                existing -> existing.overwrite(null, title, rendered.slotValuesJson(), rendered.html(), imageObjectKey),
+                () -> posterRepository.save(Poster.create(campaignId, null, title, rendered.slotValuesJson(),
+                        rendered.html(), imageObjectKey)));
+    }
+
+    private void verifyUploaded(String objectKey) {
         HeadObjectResponse headObject;
         try {
-            // headObject는 응답이 지연될 수 있어 DB 트랜잭션 밖에서 부른다(#389와 같은 근거).
             headObject = s3Client.headObject(HeadObjectRequest.builder()
                     .bucket(mediaBucket)
                     .key(objectKey)
@@ -142,9 +184,6 @@ public class PosterUploadService {
         if (headObject.contentLength() == null || headObject.contentLength() > MAX_FILE_SIZE) {
             throw new CampaignException(PosterErrorCode.POSTER_IMAGE_FILE_TOO_LARGE);
         }
-
-        return transactionTemplate.execute(
-                status -> save(ownerId, campaignId, templateId, template, eventName, discount, period, objectKey));
     }
 
     /*
@@ -166,7 +205,7 @@ public class PosterUploadService {
          * 템플릿으로 만들면 레이아웃이 달라 글자 크기가 맞지 않으므로 모두 초기화한다.
          */
         PosterSlots.Edits edits = existingPoster
-                .filter(found -> found.getTemplateId().equals(templateId))
+                .filter(found -> templateId.equals(found.getTemplateId()))
                 .map(found -> PosterSlots.editsOf(found.getSlotValues()))
                 .orElse(PosterSlots.Edits.NONE);
         RenderedPoster rendered = render(template.getHtmlContent(), eventName, discount, period, imageUrl, edits);
@@ -416,5 +455,8 @@ public class PosterUploadService {
     }
 
     private record RenderedPoster(String html, String slotValuesJson) {
+    }
+
+    public record PosterTexts(String eventName, String discount, String period) {
     }
 }

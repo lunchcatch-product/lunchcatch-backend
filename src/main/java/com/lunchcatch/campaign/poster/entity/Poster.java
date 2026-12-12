@@ -23,7 +23,8 @@ public class Poster extends BaseTimeEntity {
     @Column(name = "campaign_id", nullable = false, unique = true)
     private Long campaignId;
 
-    @Column(name = "template_id", nullable = false)
+    // 템플릿으로 만든 옛 포스터만 값이 있고 이미지 생성으로 만든 포스터는 null 이다(#46).
+    @Column(name = "template_id")
     private Long templateId;
 
     @Column(nullable = false, length = TITLE_MAX_LENGTH)
@@ -43,7 +44,7 @@ public class Poster extends BaseTimeEntity {
             Long campaignId, Long templateId, String title, String slotValues, String htmlContent,
             String imageObjectKey) {
         this.campaignId = Objects.requireNonNull(campaignId, "campaignId");
-        this.templateId = Objects.requireNonNull(templateId, "templateId");
+        this.templateId = templateId;
         this.title = requiredTitle(title);
         this.slotValues = Objects.requireNonNull(slotValues, "slotValues");
         this.htmlContent = Objects.requireNonNull(htmlContent, "htmlContent");
@@ -59,7 +60,7 @@ public class Poster extends BaseTimeEntity {
     // 캠페인당 포스터는 1건이라 다시 생성을 요청하면 새로 만들지 않고 이 필드들을 덮어쓴다.
     public void overwrite(Long templateId, String title, String slotValues, String htmlContent,
             String imageObjectKey) {
-        this.templateId = Objects.requireNonNull(templateId, "templateId");
+        this.templateId = templateId;
         this.title = requiredTitle(title);
         this.slotValues = Objects.requireNonNull(slotValues, "slotValues");
         this.htmlContent = Objects.requireNonNull(htmlContent, "htmlContent");
