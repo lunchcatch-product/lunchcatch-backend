@@ -8,7 +8,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -33,6 +35,8 @@ public class PosterImageGenerator {
     private static final String OUTPUT_FILE = "codex-output.jsonl";
     private static final String ERROR_FILE = "codex-error.log";
     private static final int ERROR_TAIL_CHARACTERS = 2000;
+    // 실행 파일을 찾을 PATH 와 Codex 홈을 정하는 HOME 만 물려준다. CODEX_HOME 은 서버가 읽은 홈으로 따로 넣는다
+    private static final List<String> INHERITED_ENVIRONMENT = List.of("PATH", "HOME");
     // 스레드 ID 를 폴더 이름으로 쓰므로 경로를 벗어나는 글자가 섞이지 않게 영숫자와 - 만 받는다
     private static final Pattern THREAD_ID = Pattern.compile(
             "\"type\"\\s*:\\s*\"thread\\.started\"\\s*,\\s*\"thread_id\"\\s*:\\s*\"([0-9A-Za-z-]+)\"");
@@ -63,7 +67,10 @@ public class PosterImageGenerator {
         Process process = null;
         try {
             Files.deleteIfExists(result);
-            process = new ProcessBuilder(command(workDir, foodPhotos, venuePhotos))
+            ProcessBuilder builder = new ProcessBuilder(command(workDir, foodPhotos, venuePhotos));
+            builder.environment().clear();
+            builder.environment().putAll(codexEnvironment(System.getenv(), codexHome));
+            process = builder
                     .directory(workDir.toFile())
                     .redirectOutput(workDir.resolve(OUTPUT_FILE).toFile())
                     .redirectError(workDir.resolve(ERROR_FILE).toFile())
@@ -100,6 +107,23 @@ public class PosterImageGenerator {
                 process.destroyForcibly();
             }
         }
+    }
+
+    /*
+     * Codex 는 점주 사진과 문구를 받아 모델이 고른 도구를 돌리므로, API 서버의 AWS, DB, JWT 자격증명을 물려주지 않는다(#56).
+     * 프롬프트로 명령을 막는 것은 모델의 판단에 기대므로, 읽을 값 자체를 넘기지 않는다.
+     * 인증은 Codex 홈의 auth.json 이 갖고 환경 변수로 받지 않는다.
+     */
+    static Map<String, String> codexEnvironment(Map<String, String> parent, Path codexHome) {
+        Map<String, String> environment = new HashMap<>();
+        for (String name : INHERITED_ENVIRONMENT) {
+            String value = parent.get(name);
+            if (value != null) {
+                environment.put(name, value);
+            }
+        }
+        environment.put("CODEX_HOME", codexHome.toString());
+        return environment;
     }
 
     private Optional<String> threadId(Path workDir) throws IOException {
