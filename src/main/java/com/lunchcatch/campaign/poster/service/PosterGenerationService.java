@@ -37,8 +37,6 @@ public class PosterGenerationService {
 
     private static final List<PosterGenerationStatus> UNFINISHED =
             List.of(PosterGenerationStatus.PENDING, PosterGenerationStatus.RUNNING);
-    private static final int MAX_FOOD_PHOTOS = 3;
-    private static final int MAX_VENUE_PHOTOS = 2;
 
     private final PosterGenerationRepository generationRepository;
     private final CampaignRepository campaignRepository;
@@ -70,6 +68,8 @@ public class PosterGenerationService {
     }
 
     public PosterGenerationResponse request(Long ownerId, Long campaignId, PosterGenerationRequest request) {
+        // 같은 requestId 의 재요청도 남의 캠페인이면 처음 요청을 돌려주지 않게 소유부터 확인한다.
+        Campaign campaign = findOwned(ownerId, campaignId);
         Optional<PosterGeneration> replay =
                 generationRepository.findByCampaignIdAndRequestId(campaignId, request.requestId());
         if (replay.isPresent()) {
@@ -77,7 +77,7 @@ public class PosterGenerationService {
         }
 
         requireActiveOwner(ownerId);
-        requireDraft(findOwned(ownerId, campaignId));
+        requireDraft(campaign);
         rateLimiter.checkLimit(ownerId);
         validatePhotoCount(request);
         if (request.prompt() != null) {
@@ -137,7 +137,8 @@ public class PosterGenerationService {
     private void validatePhotoCount(PosterGenerationRequest request) {
         int food = request.foodImageKeys().size();
         int venue = request.venueImageKeys().size();
-        if (food < 1 || food > MAX_FOOD_PHOTOS || venue < 1 || venue > MAX_VENUE_PHOTOS) {
+        if (food < 1 || food > PosterGeneration.MAX_FOOD_PHOTOS
+                || venue < 1 || venue > PosterGeneration.MAX_VENUE_PHOTOS) {
             throw new CampaignException(PosterErrorCode.POSTER_PHOTO_COUNT_INVALID);
         }
     }

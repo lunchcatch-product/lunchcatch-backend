@@ -123,6 +123,7 @@ class PosterGenerationServiceTest {
     @Test
     @DisplayName("같은 requestId 로 다시 보내면 검사와 호출 제한 없이 처음 요청을 지금 상태로 돌려준다")
     void 같은_requestId_면_처음_요청을_돌려준다() {
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(OWNER_ID)));
         PosterGeneration existing = generation(PosterGenerationStatus.RUNNING);
         when(generationRepository.findByCampaignIdAndRequestId(CAMPAIGN_ID, REQUEST_ID))
                 .thenReturn(Optional.of(existing));
@@ -131,6 +132,16 @@ class PosterGenerationServiceTest {
 
         assertThat(response.status()).isEqualTo(PosterGenerationStatus.RUNNING);
         verifyNoInteractions(ownerStatusQuery, rateLimiter, posterUploadService, processor);
+    }
+
+    @Test
+    @DisplayName("남의 캠페인에 같은 requestId 로 보내면 처음 요청을 돌려주지 않고 CAMPAIGN-005 이다")
+    void 남의_캠페인이면_같은_requestId_여도_돌려주지_않는다() {
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(OTHER_OWNER_ID)));
+
+        assertErrorCode(() -> service.request(OWNER_ID, CAMPAIGN_ID, request(null)),
+                CampaignErrorCode.CAMPAIGN_NOT_OWNED);
+        verify(generationRepository, never()).findByCampaignIdAndRequestId(any(), any());
     }
 
     @Test
@@ -151,6 +162,7 @@ class PosterGenerationServiceTest {
     @Test
     @DisplayName("점주가 ACTIVE 가 아니면 CAMPAIGN-001 이다")
     void 점주가_ACTIVE_가_아니면_거부한다() {
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(OWNER_ID)));
         when(ownerStatusQuery.findCurrentStatus(OWNER_ID)).thenReturn(Optional.of(OwnerAccountStatus.SUSPENDED));
 
         assertErrorCode(() -> service.request(OWNER_ID, CAMPAIGN_ID, request(null)),

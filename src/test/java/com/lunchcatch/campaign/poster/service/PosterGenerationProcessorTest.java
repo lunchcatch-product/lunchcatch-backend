@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -53,6 +54,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.TransactionStatus;
@@ -71,7 +73,6 @@ class PosterGenerationProcessorTest {
     private static final Long GENERATION_ID = 31L;
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 12, 11, 0);
     private static final Clock CLOCK = Clock.fixed(NOW.atZone(ClockConfig.ZONE).toInstant(), ClockConfig.ZONE);
-    private static final PosterTexts TEXTS = new PosterTexts("분식집", "전체 메뉴 1000원 할인", "매일 11:30 ~ 15:00");
 
     @Mock private PosterGenerationRepository generationRepository;
     @Mock private CampaignRepository campaignRepository;
@@ -85,6 +86,7 @@ class PosterGenerationProcessorTest {
     private PosterGenerationProcessor processor;
     private PosterGeneration generation;
     private Campaign campaign;
+    private PosterTexts texts;
     private Path result;
 
     @TempDir
@@ -122,7 +124,9 @@ class PosterGenerationProcessorTest {
         setField(BaseTimeEntity.class, campaign, "id", CAMPAIGN_ID);
         lenient().when(generationRepository.findByIdForUpdate(GENERATION_ID)).thenReturn(Optional.of(generation));
         lenient().when(campaignRepository.findByIdForUpdate(CAMPAIGN_ID)).thenReturn(Optional.of(campaign));
-        lenient().when(posterUploadService.textsFor(CAMPAIGN_ID)).thenReturn(TEXTS);
+        texts = new PosterTexts("분식집", "전체 메뉴 1000원 할인", "매일 11:30 ~ 15:00",
+                PosterUploadService.CouponCondition.of(campaign));
+        lenient().when(posterUploadService.textsFor(CAMPAIGN_ID)).thenReturn(texts);
     }
 
     @Test
@@ -136,11 +140,27 @@ class PosterGenerationProcessorTest {
         assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.SUCCEEDED);
         assertThat(generation.getStartedAt()).isEqualTo(NOW);
         assertThat(generation.getFinishedAt()).isEqualTo(NOW);
-        verify(posterUploadService).saveGeneratedPoster(CAMPAIGN_ID, TEXTS, "campaigns/501/poster/generated/31-1.png");
+        verify(posterUploadService).saveGeneratedPoster(CAMPAIGN_ID, texts, "campaigns/501/poster/generated/31-1.png");
+        InOrder order = inOrder(imageGenerator, posterUploadService);
+        order.verify(imageGenerator).generate(any(), any(), any(), any());
+        order.verify(posterUploadService).textsFor(CAMPAIGN_ID);
         verify(s3Client, times(2)).getObject(any(GetObjectRequest.class), any(Path.class));
         ArgumentCaptor<PutObjectRequest> put = ArgumentCaptor.forClass(PutObjectRequest.class);
         verify(s3Client).putObject(put.capture(), any(RequestBody.class));
         assertThat(put.getValue().contentType()).isEqualTo("image/png");
+    }
+
+    @Test
+    @DisplayName("문구를 읽은 뒤 잠그기 전에 쿠폰 조건이 바뀌면 옛 문구로 저장하지 않고 POSTER-032 로 끝낸다")
+    void 문구를_읽은_뒤_쿠폰_조건이_바뀌면_실패로_끝낸다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.read(1024, 1536, 0, List.of()));
+        setField(Campaign.class, campaign, "discountValue", 2000);
+
+        processor.run(GENERATION_ID);
+
+        assertFailed(PosterGenerationFailure.GENERATION_FAILED.code());
+        verify(posterUploadService, never()).saveGeneratedPoster(any(), any(), any());
     }
 
     @Test
@@ -186,7 +206,7 @@ class PosterGenerationProcessorTest {
 
         processor.run(GENERATION_ID);
 
-        verify(posterUploadService).saveGeneratedPoster(CAMPAIGN_ID, TEXTS, "campaigns/501/poster/generated/31-2.png");
+        verify(posterUploadService).saveGeneratedPoster(CAMPAIGN_ID, texts, "campaigns/501/poster/generated/31-2.png");
         assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.SUCCEEDED);
     }
 

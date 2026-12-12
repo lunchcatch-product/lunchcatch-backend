@@ -113,12 +113,13 @@ public class PosterGenerationProcessor {
         PosterGenerationFailure failure;
         try {
             workDir = Files.createTempDirectory("poster-generation-");
-            PosterTexts texts = posterUploadService.textsFor(generation.getCampaignId());
             List<Path> foodPhotos = download(workDir, "food", generation.getFoodImageKeys());
             List<Path> venuePhotos = download(workDir, "venue", generation.getVenueImageKeys());
             Generated generated = generateWithoutText(generation, workDir, foodPhotos, venuePhotos);
             failure = generated.failure();
             if (failure == null) {
+                // 만드는 동안 쿠폰 조건이 바뀌어도 바뀐 문구가 들어가게 이미지를 만든 뒤에 읽는다.
+                PosterTexts texts = posterUploadService.textsFor(generation.getCampaignId());
                 transactionTemplate.executeWithoutResult(status -> save(generation, texts, generated.objectKey()));
             }
         } catch (IOException | RuntimeException e) {
@@ -191,6 +192,7 @@ public class PosterGenerationProcessor {
     /*
      * 캠페인을 먼저 잠가 요청 접수, 텍스트 수정, 활성화와 같은 순서로 잠근다.
      * 정리 작업이 이미 끝낸 요청이면 포스터를 쓰지 않는다. DRAFT 가 아니면 검수받지 않은 포스터가 공개되지 않게 실패로 끝낸다.
+     * 문구를 읽은 뒤 잠그기 전에 쿠폰 조건이 바뀌었으면 옛 할인과 시간이 붙지 않게 실패로 끝낸다.
      */
     private void save(PosterGeneration generation, PosterTexts texts, String imageObjectKey) {
         Campaign campaign = campaignRepository.findByIdForUpdate(generation.getCampaignId()).orElseThrow();
@@ -203,6 +205,11 @@ public class PosterGenerationProcessor {
         LocalDateTime now = LocalDateTime.now(clock);
         if (campaign.getStatus() != CampaignStatus.DRAFT) {
             locked.fail(PosterGenerationFailure.CAMPAIGN_NOT_DRAFT, now);
+            return;
+        }
+        if (!texts.madeFrom(campaign)) {
+            log.warn("event=POSTER_GENERATION_COUPON_CHANGED generationId={}", locked.getId());
+            locked.fail(PosterGenerationFailure.GENERATION_FAILED, now);
             return;
         }
         posterUploadService.saveGeneratedPoster(campaign.getId(), texts, imageObjectKey);

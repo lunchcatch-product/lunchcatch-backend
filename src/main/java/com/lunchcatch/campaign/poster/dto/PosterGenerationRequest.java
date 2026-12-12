@@ -17,7 +17,7 @@ public record PosterGenerationRequest(
         @NotNull List<@NotBlank @Size(max = 1024) String> venueImageKeys,
 
         @Schema(description = "원하는 분위기나 색을 적는 문구입니다. 가게명, 할인, 시간은 서버가 넣습니다.",
-                example = "따뜻한 가을 느낌, 주황색 위주")
-        String prompt
+                example = "따뜻한 가을 느낌, 주황색 위주", maxLength = 100)
+        @Size(max = 100) String prompt
 ) {
 }

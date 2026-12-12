@@ -551,13 +551,27 @@ class PosterUploadServiceTest {
     @Test
     @DisplayName("생성 포스터의 글자는 가게 이름, 쿠폰 조건의 할인, 쿠폰 사용 시간이다")
     void 생성_포스터의_글자를_만든다() {
-        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(draftCampaign(CampaignStatus.DRAFT)));
+        Campaign campaign = draftCampaign(CampaignStatus.DRAFT);
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign));
         when(storeQueryService.findAllById(List.of(STORE_ID)))
                 .thenReturn(List.of(new StoreInfo(STORE_ID, "분식집", "store.jpg", 37.5, 127.0)));
 
         PosterUploadService.PosterTexts texts = service.textsFor(CAMPAIGN_ID);
 
-        assertThat(texts).isEqualTo(new PosterUploadService.PosterTexts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"));
+        assertThat(texts).isEqualTo(texts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"));
+        assertThat(texts.madeFrom(campaign)).isTrue();
+    }
+
+    @Test
+    @DisplayName("글자를 만든 뒤 할인, 대상 메뉴, 사용 시간 중 하나라도 바뀐 캠페인과는 맞지 않는다")
+    void 쿠폰_조건이_바뀌면_글자와_맞지_않는다() throws Exception {
+        PosterUploadService.PosterTexts texts = texts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30");
+        Campaign changed = draftCampaign(CampaignStatus.DRAFT);
+        Field discountValue = Campaign.class.getDeclaredField("discountValue");
+        discountValue.setAccessible(true);
+        discountValue.set(changed, 20);
+
+        assertThat(texts.madeFrom(changed)).isFalse();
     }
 
     @Test
@@ -578,7 +592,7 @@ class PosterUploadServiceTest {
         String generatedKey = "campaigns/501/poster/generated/7-1.png";
 
         service.saveGeneratedPoster(CAMPAIGN_ID,
-                new PosterUploadService.PosterTexts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"), generatedKey);
+                texts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"), generatedKey);
 
         org.mockito.ArgumentCaptor<Poster> saved = org.mockito.ArgumentCaptor.forClass(Poster.class);
         verify(posterRepository).save(saved.capture());
@@ -603,7 +617,7 @@ class PosterUploadServiceTest {
         when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
 
         service.saveGeneratedPoster(CAMPAIGN_ID,
-                new PosterUploadService.PosterTexts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"), "new-key");
+                texts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"), "new-key");
 
         org.jsoup.nodes.Element eventName = org.jsoup.Jsoup.parseBodyFragment(existing.getHtmlContent())
                 .selectFirst("[data-slot=eventName]");
@@ -621,7 +635,7 @@ class PosterUploadServiceTest {
         when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
 
         service.saveGeneratedPoster(CAMPAIGN_ID,
-                new PosterUploadService.PosterTexts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"), "new-key");
+                texts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"), "new-key");
 
         assertThat(existing.getTemplateId()).isNull();
         assertThat(org.jsoup.Jsoup.parseBodyFragment(existing.getHtmlContent())
@@ -667,6 +681,11 @@ class PosterUploadServiceTest {
         template.publish(html, LocalDateTime.now(), 1);
         template.changeActive(true, 1L, LocalDateTime.now());
         return template;
+    }
+
+    private PosterUploadService.PosterTexts texts(String eventName, String discount, String period) {
+        return new PosterUploadService.PosterTexts(eventName, discount, period,
+                PosterUploadService.CouponCondition.of(draftCampaign(CampaignStatus.DRAFT)));
     }
 
     private Campaign draftCampaign(CampaignStatus status) {
