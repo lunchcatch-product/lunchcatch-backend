@@ -1,0 +1,112 @@
+== 1797045902819
+Innodb_buffer_pool_pages_dirty	0
+Innodb_buffer_pool_read_requests	4495163
+Innodb_buffer_pool_reads	1072
+Innodb_buffer_pool_wait_free	0
+Innodb_data_reads	1130
+Innodb_data_writes	73920
+
+== 1797045963482
+Innodb_buffer_pool_pages_dirty	556
+Innodb_buffer_pool_read_requests	4797378
+Innodb_buffer_pool_reads	1072
+Innodb_buffer_pool_wait_free	0
+Innodb_data_reads	1130
+Innodb_data_writes	82070
+
+== 1797046025201
+Innodb_buffer_pool_pages_dirty	657
+Innodb_buffer_pool_read_requests	5420381
+Innodb_buffer_pool_reads	1072
+Innodb_buffer_pool_wait_free	0
+Innodb_data_reads	1130
+Innodb_data_writes	96968
+
+== 1797046086977
+Innodb_buffer_pool_pages_dirty	774
+Innodb_buffer_pool_read_requests	6033970
+Innodb_buffer_pool_reads	1073
+Innodb_buffer_pool_wait_free	0
+Innodb_data_reads	1131
+Innodb_data_writes	112631
+
+== 1797046148745
+Innodb_buffer_pool_pages_dirty	727
+Innodb_buffer_pool_read_requests	6669986
+Innodb_buffer_pool_reads	1073
+Innodb_buffer_pool_wait_free	0
+Innodb_data_reads	1131
+Innodb_data_writes	130787
+
+== 1797046210627
+Innodb_buffer_pool_pages_dirty	669
+Innodb_buffer_pool_read_requests	7526303
+Innodb_buffer_pool_reads	1073
+Innodb_buffer_pool_wait_free	0
+Innodb_data_reads	1131
+Innodb_data_writes	159309
+
+== 1797046272335
+Innodb_buffer_pool_pages_dirty	648
+Innodb_buffer_pool_read_requests	8929826
+Innodb_buffer_pool_reads	1085
+Innodb_buffer_pool_wait_free	0
+Innodb_data_reads	1143
+Innodb_data_writes	203285
+
+== 1797046334220
+Innodb_buffer_pool_pages_dirty	411
+Innodb_buffer_pool_read_requests	10441541
+Innodb_buffer_pool_reads	1111
+Innodb_buffer_pool_wait_free	0
+Innodb_data_reads	1169
+Innodb_data_writes	252420
+
+== 1797046395950
+Innodb_buffer_pool_pages_dirty	822
+Innodb_buffer_pool_read_requests	11964515
+Innodb_buffer_pool_reads	1158
+Innodb_buffer_pool_wait_free	0
+Innodb_data_reads	1280
+Innodb_data_writes	304186
+
+== 1797046457810
+Innodb_buffer_pool_pages_dirty	817
+Innodb_buffer_pool_read_requests	13502635
+Innodb_buffer_pool_reads	1306
+Innodb_buffer_pool_wait_free	0
+Innodb_data_reads	1428
+Innodb_data_writes	352382
+
+== 1797046519567
+Innodb_buffer_pool_pages_dirty	698
+Innodb_buffer_pool_read_requests	15114459
+Innodb_buffer_pool_reads	1616
+Innodb_buffer_pool_wait_free	0
+Innodb_data_reads	1738
+Innodb_data_writes	401657
+
+== 1797046581982
+Innodb_buffer_pool_pages_dirty	0
+Innodb_buffer_pool_read_requests	15124101
+Innodb_buffer_pool_reads	1618
+Innodb_buffer_pool_wait_free	0
+Innodb_data_reads	1740
+Innodb_data_writes	402500
+
+== 1797046644169
+Innodb_buffer_pool_pages_dirty	0
+Innodb_buffer_pool_read_requests	15127079
+Innodb_buffer_pool_reads	1618
+Innodb_buffer_pool_wait_free	0
+Innodb_data_reads	1740
+Innodb_data_writes	402534
+
+== 1797046706152
+Innodb_buffer_pool_pages_dirty	1
+Innodb_buffer_pool_read_requests	15129747
+Innodb_buffer_pool_reads	1618
+Innodb_buffer_pool_wait_free	0
+Innodb_data_reads	1740
+Innodb_data_writes	402559
+
