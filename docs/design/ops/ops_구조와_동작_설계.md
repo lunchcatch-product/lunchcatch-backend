@@ -35,6 +35,8 @@
 | 점유, 생존, 돌다 만 실행 내놓기, 이어받기, 재실행 상한의 판정 | `BatchExecutionService` |
 | 00:00 묶음의 단계 순서와 앞 단계가 실패하면 멈추는 규칙, 자동 재실행 | `BatchJobRunner` |
 | 00:00 묶음의 단계가 실패해도 뒤 단계를 돌지 | 그 단계의 `DailyJob.continueOnFailure`. 뒤 단계가 결과를 읽는지는 그 작업을 가진 도메인이 안다 |
+| 단계가 대상 일부만 처리하지 못했을 때 뒤 단계를 돌지 | 그 단계가 던지는 예외. `PartialStepFailureException`이면 이어가고 그 밖의 예외면 멈춘다. 뒤 단계가 실패한 대상을 거르는지는 그 작업을 가진 도메인이 안다 |
+| 앞 단계를 다시 돌릴 때 성공한 뒤 단계도 다시 돌지 | 그 단계의 `DailyJob.rerunAfterEarlierStep`. 낮에 다시 돌려도 되는지는 그 작업을 가진 도메인이 안다 |
 | 작업 이름이 묶음, 단계, 묶음 밖 작업 중 무엇인지 | `BatchJobRegistry` |
 | 오늘 묶음이 실패했거나 마감까지 끝나지 못한 채 있는지를 지표로 내는 규칙 | `DailyBundleMetrics` |
 | 묶음 밖 작업의 가장 최근 실행이 실패로 남아 있는지를 지표로 내는 규칙 | `BatchExecutionMetrics` |

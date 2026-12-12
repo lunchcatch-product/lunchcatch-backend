@@ -29,4 +29,13 @@ public class CampaignPendingBudgetJob implements DailyJob {
     public void run(LocalDate businessDate) {
         transitions.applyPendingDailyBudgets(businessDate);
     }
+
+    /*
+     * 예약 값은 다음 영업일부터 적용한다. 적용한 뒤 낮에 다시 돌면 점주가 그날 바꾼 예산이 그날의 재예약에 쓰인다(#1544).
+     * 앞 단계가 늦게 시작한 캠페인에는 예약 값이 없어 다시 돌 까닭도 없다.
+     */
+    @Override
+    public boolean rerunAfterEarlierStep() {
+        return false;
+    }
 }

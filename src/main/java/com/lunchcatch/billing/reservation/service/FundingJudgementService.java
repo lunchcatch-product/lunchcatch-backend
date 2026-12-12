@@ -12,6 +12,8 @@ import com.lunchcatch.campaign.contract.Cause;
 import com.lunchcatch.campaign.contract.FundingJudgement;
 import com.lunchcatch.campaign.contract.Judgement;
 import com.lunchcatch.campaign.contract.PauseReason;
+import com.lunchcatch.ops.scheduler.PartialStepFailureException;
+import com.lunchcatch.ops.scheduler.TargetFailures;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -26,6 +28,10 @@ import org.springframework.stereotype.Service;
  *
  * 대상은 ACTIVE 와 PAUSED(NO_POINTS) 다. PAUSED(OWNER) 는 점주가 재개할 때 따로 판단한다(48행).
  * 예약액이 단가보다 작으면 NO_POINTS 다. 아니면 ACTIVE 는 OK, PAUSED(NO_POINTS) 는 RESUME 이다.
+ *
+ * 한 캠페인의 통보가 실패하면 나머지를 마저 통보하고 일부 실패로 끝낸다(#1544). 묶음은 이어간다. NO_POINTS 를 통보하지
+ * 못한 캠페인은 예약액이 단가보다 작아 과금되지 않고, 피드의 노출 상한에 걸려 거의 나가지 않는다. RESUME 을 통보하지 못한
+ * 캠페인은 멈춘 채로 남는다.
  *
  * 트랜잭션을 걸지 않는다. 캠페인 구현이 캠페인마다 자기 트랜잭션을 열고, 거기서 발행한 상태 변경 이벤트를 정산의
  * 리스너(I-07)가 같은 트랜잭션에서 받아 계획 행의 중단 표시를 바꾼다. 여기서 하나로 묶으면 캠페인 하나의 실패가
@@ -60,6 +66,7 @@ public class FundingJudgementService {
         }
 
         int noPoints = 0;
+        TargetFailures failed = new TargetFailures();
         for (CampaignInfo campaign : targets) {
             BudgetDailyPlan plan = plans.get(campaign.campaignId());
             if (plan == null) {
@@ -69,13 +76,24 @@ public class FundingJudgementService {
                 continue;
             }
             Judgement judgement = judgementOf(campaign, plan);
+            try {
+                fundingUpdater.applyFundingJudgement(new FundingJudgement(
+                        campaign.campaignId(), plan.getOwnerId(), businessDate, judgement, Cause.DAILY,
+                        plan.getDailyBudget(), plan.getUnitPrice(), campaign.dailyBudget(),
+                        spends.getOrDefault(campaign.campaignId(), 0L)));
+            } catch (RuntimeException e) {
+                log.error("event=BILLING_FUNDING_JUDGE_FAILED businessDate={} campaignId={} judgement={}",
+                        businessDate, campaign.campaignId(), judgement, e);
+                failed.add(campaign.campaignId(), e);
+                continue;
+            }
             if (judgement == Judgement.NO_POINTS) {
                 noPoints++;
             }
-            fundingUpdater.applyFundingJudgement(new FundingJudgement(
-                    campaign.campaignId(), plan.getOwnerId(), businessDate, judgement, Cause.DAILY,
-                    plan.getDailyBudget(), plan.getUnitPrice(), campaign.dailyBudget(),
-                    spends.getOrDefault(campaign.campaignId(), 0L)));
+        }
+        if (!failed.isEmpty()) {
+            throw new PartialStepFailureException("잔액 부족 판정을 통보하지 못한 캠페인이 있다. businessDate=" + businessDate
+                    + " failedCount=" + failed.targetIds().size() + " campaignIds=" + failed.targetIds(), failed.cause());
         }
         log.info("event=BILLING_FUNDING_JUDGE_DONE businessDate={} judgedCount={} noPointsCount={}", businessDate, targets.size(), noPoints);
         return noPoints;

@@ -1,7 +1,10 @@
 package com.lunchcatch.billing.reservation.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -19,6 +22,7 @@ import com.lunchcatch.campaign.contract.Cause;
 import com.lunchcatch.campaign.contract.FundingJudgement;
 import com.lunchcatch.campaign.contract.Judgement;
 import com.lunchcatch.campaign.contract.PauseReason;
+import com.lunchcatch.ops.scheduler.PartialStepFailureException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -28,6 +32,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.CannotAcquireLockException;
 
 @ExtendWith(MockitoExtension.class)
 class FundingJudgementServiceTest {
@@ -122,5 +127,24 @@ class FundingJudgementServiceTest {
 
         assertThat(service.judge(DAY)).isEqualTo(1);
         assertThat(judgements(1)).extracting(FundingJudgement::campaignId).containsExactly(2L);
+    }
+
+    @Test
+    void 한_캠페인의_통보가_실패해도_나머지를_통보하고_일부_실패로_끝낸다() {
+        when(campaignQuery.findServableOn(DAY)).thenReturn(List.of(
+                campaign(1L, CampaignStatus.ACTIVE, null),
+                campaign(2L, CampaignStatus.ACTIVE, null)));
+        when(planRepository.findByBusinessDateAndCampaignIdIn(DAY, List.of(1L, 2L)))
+                .thenReturn(List.of(plan(1L, 5L), plan(2L, 5L)));
+        when(deductionRepository.sumBilledForCampaignsOn(List.of(1L, 2L), DAY)).thenReturn(List.of());
+        doThrow(new CannotAcquireLockException("lock wait")).doNothing()
+                .when(fundingUpdater).applyFundingJudgement(any());
+
+        assertThatThrownBy(() -> service.judge(DAY))
+                .isInstanceOf(PartialStepFailureException.class)
+                .hasMessageContaining("campaignIds=[1]")
+                .hasCauseInstanceOf(CannotAcquireLockException.class);
+
+        assertThat(judgements(2)).extracting(FundingJudgement::campaignId).containsExactly(1L, 2L);
     }
 }

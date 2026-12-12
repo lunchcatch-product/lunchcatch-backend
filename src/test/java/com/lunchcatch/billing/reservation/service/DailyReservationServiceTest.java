@@ -28,6 +28,7 @@ import com.lunchcatch.campaign.contract.CampaignInfo;
 import com.lunchcatch.campaign.contract.CampaignQueryService;
 import com.lunchcatch.campaign.contract.CampaignStatus;
 import com.lunchcatch.ops.contract.PlatformSettingQueryService;
+import com.lunchcatch.ops.scheduler.PartialStepFailureException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -40,6 +41,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.QueryTimeoutException;
 
 @ExtendWith(MockitoExtension.class)
@@ -156,7 +158,7 @@ class DailyReservationServiceTest {
         when(planRepository.findByBusinessDate(PREV)).thenReturn(List.of(prevPlan(2L, 7L, 1000L)));
         lenient().doThrow(new IllegalStateException("해제 실패")).when(recorder).releaseForOwner(7L, PREV, List.of(2L));
 
-        assertThatThrownBy(() -> service.reserve(DAY)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> service.reserve(DAY)).isInstanceOf(PartialStepFailureException.class);
 
         verify(releaseMarker).mark(older);
         verify(releaseMarker, never()).mark(PREV);
@@ -210,17 +212,6 @@ class DailyReservationServiceTest {
     }
 
     @Test
-    void release는_그날_계획의_남은_몫을_해제한다() {
-        // 00:00 예약이 해제하지 않은 날짜마다 부르는 해제를 그 영업일로 직접 부른다
-        when(planRepository.findByBusinessDate(DAY))
-                .thenReturn(List.of(BudgetDailyPlan.create(1L, 7L, DAY, 5000L, 10L, false, CHANGED_AT)));
-
-        service.release(DAY);
-
-        verify(recorder).releaseForOwner(7L, DAY, List.of(1L));
-    }
-
-    @Test
     void 전일_계획이_없으면_원장을_읽지_않는다() {
         when(platformSetting.getImpressionUnitPrice()).thenReturn(10);
         when(planRepository.findByBusinessDate(PREV)).thenReturn(List.of());
@@ -232,16 +223,44 @@ class DailyReservationServiceTest {
         verify(recorder, never()).releaseForOwner(any(), anyList());
     }
 
+    // 해제하지 못한 점주는 잔액이 모자라게 읽혀 그날 예약액이 작게 굳는다(#1544)
     @Test
-    void 보정_해제가_실패하면_예약하지_않는다() {
+    void 보정_해제가_실패한_점주는_예약하지_않고_나머지_점주는_예약한다() {
         when(platformSetting.getImpressionUnitPrice()).thenReturn(10);
-        when(planRepository.findByBusinessDate(PREV)).thenReturn(List.of(prevPlan(1L, 7L, 5000L)));
-        doThrow(new QueryTimeoutException("lock wait")).when(recorder)
-                .releaseForOwner(eq(7L), eq(PREV), anyList());
+        when(planRepository.findByBusinessDate(PREV)).thenReturn(List.of(prevPlan(1L, 7L, 5000L), prevPlan(2L, 8L, 5000L)));
+        CampaignInfo c1 = campaign(1L, 7L);
+        CampaignInfo c2 = campaign(2L, 8L);
+        when(campaignQuery.findServableOn(DAY)).thenReturn(List.of(c1, c2));
+        doThrow(new CannotAcquireLockException("lock wait")).when(recorder).releaseForOwner(7L, PREV, List.of(1L));
 
-        assertThatThrownBy(() -> service.reserve(DAY)).isInstanceOf(QueryTimeoutException.class);
-        verifyNoInteractions(campaignQuery);
-        verify(recorder, never()).reserveForOwner(any(), any(), any(), anyLong());
+        assertThatThrownBy(() -> service.reserve(DAY))
+                .isInstanceOf(PartialStepFailureException.class)
+                .hasMessageContaining("ownerIds=[7]")
+                .hasCauseInstanceOf(CannotAcquireLockException.class);
+
+        verify(recorder).releaseForOwner(8L, PREV, List.of(2L));
+        verify(recorder, never()).reserveForOwner(eq(7L), any(), any(), anyLong());
+        verify(recorder).reserveForOwner(8L, List.of(c2), DAY, 10L);
+        verify(releaseMarker, never()).mark(any());
+    }
+
+    @Test
+    void 한_점주의_예약이_실패해도_나머지_점주를_예약하고_계획이_있는_캠페인만_확인하고_해시를_만든다() {
+        when(platformSetting.getImpressionUnitPrice()).thenReturn(10);
+        when(planRepository.findByBusinessDate(PREV)).thenReturn(List.of());
+        CampaignInfo c1 = campaign(1L, 7L);
+        CampaignInfo c2 = campaign(2L, 8L);
+        when(campaignQuery.findServableOn(DAY)).thenReturn(List.of(c1, c2));
+        when(planRepository.findByBusinessDate(DAY)).thenReturn(List.of(todayPlan(2L, 8L)));
+        doThrow(new IllegalStateException("하루 예산이 없다")).when(recorder).reserveForOwner(7L, List.of(c1), DAY, 10L);
+
+        assertThatThrownBy(() -> service.reserve(DAY))
+                .isInstanceOf(PartialStepFailureException.class).hasMessageContaining("ownerIds=[7]");
+
+        verify(recorder).reserveForOwner(8L, List.of(c2), DAY, 10L);
+        verify(recorder).confirmStatus(List.of(2L), DAY);
+        // 계획이 없는 캠페인을 넘기면 해시 만들기가 예외로 끝나 같은 묶음의 해시도 만들지 못한다
+        verify(hashRebuild).rebuildAllIfAbsent(DAY, List.of(2L));
     }
 
     @Test

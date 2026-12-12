@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import com.lunchcatch.ops.scheduler.BatchJobRegistry;
 import com.lunchcatch.ops.scheduler.DailyJob;
+import com.lunchcatch.ops.scheduler.PartialStepFailureException;
 import com.lunchcatch.ops.scheduler.RetryBackoff;
 import com.lunchcatch.ops.scheduler.StandaloneJob;
 import com.lunchcatch.ops.scheduler.StepOutcome;
@@ -278,6 +279,129 @@ class BatchJobRunnerTest {
     }
 
     /*
+     * 대상 일부만 실패한 단계는 실패한 대상만 빼고 묶음을 이어간다(#1544).
+     * 묶음은 FAILED 로 닫아 관리자가 실패한 대상을 다시 돌릴 수 있게 한다.
+     */
+    @Test
+    @DisplayName("대상 일부만 실패한 단계면 뒤 단계를 끝까지 돌고 묶음은 실패로 닫는다")
+    void 일부만_실패한_단계면_끝까지_돌고_실패로_닫는다() {
+        stubRenew();
+        when(executions.begin(FIRST, DATE)).thenReturn(StepOutcome.STARTED);
+        when(executions.begin(SECOND, DATE)).thenReturn(StepOutcome.STARTED);
+
+        runner(failingTimes(FIRST, 9, partial(new IllegalStateException("원본이 어긋났다"))), job(SECOND)).runBundle(DATE);
+
+        InOrder order = inOrder(executions);
+        order.verify(executions).fail(FIRST, DATE, "PartialStepFailureException: 캠페인 1건이 실패했다");
+        order.verify(executions).succeed(SECOND, DATE);
+        order.verify(executions).fail(BatchJobRegistry.BUNDLE, DATE, FIRST + " 단계가 실패했다");
+        verifyNoInteractions(backoff);
+    }
+
+    @Test
+    @DisplayName("대상 일부의 실패가 일시적 오류면 이어가기 전에 그 단계를 다시 돌린다")
+    void 일부의_실패가_일시적이면_먼저_다시_돌린다() {
+        stubRenew();
+        when(executions.begin(FIRST, DATE)).thenReturn(StepOutcome.STARTED);
+        when(executions.recordRetry(eq(FIRST), eq(DATE), anyString())).thenReturn(true);
+        when(backoff.pause(anyInt())).thenReturn(true);
+        when(executions.renew(FIRST, DATE)).thenReturn(true);
+
+        runner(failingTimes(FIRST, 1, partial(new QueryTimeoutException("락 대기")))).runBundle(DATE);
+
+        verify(executions).succeed(FIRST, DATE);
+        verify(executions).succeed(BatchJobRegistry.BUNDLE, DATE);
+    }
+
+    /*
+     * 다시 돌려 늦게 처리한 대상은 뒤 단계도 거쳐야 한다(#1544). 시작이 늦은 캠페인은 예약과 후보 적재가 있어야 광고가 나간다.
+     * 실패한 단계를 되돌리기 전에 표시한다. 그 사이 서버가 죽어도 이어받은 서버가 뒤 단계를 건너뛰지 않는다.
+     */
+    @Test
+    @DisplayName("실패한 단계를 다시 돌리기 전에 그 뒤의 단계를 모두 다시 돌 것으로 표시한다")
+    void 실패한_단계를_다시_돌리면_뒤_단계도_다시_돈다() {
+        String third = "LOAD_AFTER_FAILURE";
+        stubRenew();
+        when(executions.begin(FIRST, DATE)).thenReturn(StepOutcome.ALREADY_DONE);
+        when(executions.begin(SECOND, DATE)).thenReturn(StepOutcome.BLOCKED);
+        when(executions.begin(third, DATE)).thenReturn(StepOutcome.STARTED);
+        when(executions.requireRerun(List.of(third), DATE)).thenReturn(true);
+        when(executions.retry(SECOND, DATE)).thenReturn(true);
+
+        runner(job(FIRST), job(SECOND), job(third)).runBundle(DATE);
+
+        InOrder order = inOrder(executions);
+        order.verify(executions).requireRerun(List.of(third), DATE);
+        order.verify(executions).retry(SECOND, DATE);
+        order.verify(executions).succeed(third, DATE);
+    }
+
+    @Test
+    @DisplayName("뒤 단계를 표시하기 전에 묶음 점유를 잃었으면 실패한 단계를 다시 돌리지 않고 멈춘다")
+    void 표시하기_전에_점유를_잃으면_멈춘다() {
+        stubRenew();
+        when(executions.begin(FIRST, DATE)).thenReturn(StepOutcome.BLOCKED);
+        when(executions.requireRerun(List.of(SECOND), DATE)).thenReturn(false);
+
+        runner(job(FIRST), job(SECOND)).runBundle(DATE);
+
+        verify(executions, never()).retry(any(), any());
+        verify(executions, never()).fail(any(), any(), any());
+        verify(executions, never()).succeed(BatchJobRegistry.BUNDLE, DATE);
+    }
+
+    @Test
+    @DisplayName("앞 단계를 따라 다시 돌지 않는 단계는 다시 돌 것으로 표시하지 않는다")
+    void 따라_돌지_않는_단계는_표시하지_않는다() {
+        String third = "LOAD_AFTER_FAILURE";
+        stubRenew();
+        when(executions.begin(FIRST, DATE)).thenReturn(StepOutcome.BLOCKED);
+        when(executions.begin(SECOND, DATE)).thenReturn(StepOutcome.ALREADY_DONE);
+        when(executions.begin(third, DATE)).thenReturn(StepOutcome.STARTED);
+        when(executions.requireRerun(List.of(third), DATE)).thenReturn(true);
+        when(executions.retry(FIRST, DATE)).thenReturn(true);
+        DailyJob once = new DailyJob() {
+            @Override
+            public String jobName() {
+                return SECOND;
+            }
+
+            @Override
+            public void run(LocalDate businessDate) {
+                throw new AssertionError("성공한 단계라 다시 돌지 않는다");
+            }
+
+            @Override
+            public boolean rerunAfterEarlierStep() {
+                return false;
+            }
+        };
+
+        runner(job(FIRST), once, job(third)).runBundle(DATE);
+
+        verify(executions).requireRerun(List.of(third), DATE);
+        verify(executions).succeed(BatchJobRegistry.BUNDLE, DATE);
+    }
+
+    @Test
+    @DisplayName("뒤 단계가 결과를 읽지 않는 단계는 다시 돌려도 뒤 단계를 다시 돌리지 않는다")
+    void 이어가는_단계를_다시_돌리면_그_단계만_돈다() {
+        stubRenew();
+        when(executions.begin(FIRST, DATE)).thenReturn(StepOutcome.BLOCKED);
+        when(executions.begin(SECOND, DATE)).thenReturn(StepOutcome.ALREADY_DONE);
+        when(executions.retry(FIRST, DATE)).thenReturn(true);
+
+        runner(continuing(job(FIRST)), job(SECOND)).runBundle(DATE);
+
+        verify(executions, never()).requireRerun(any(), any());
+        verify(executions).succeed(BatchJobRegistry.BUNDLE, DATE);
+    }
+
+    private PartialStepFailureException partial(RuntimeException cause) {
+        return new PartialStepFailureException("캠페인 1건이 실패했다", cause);
+    }
+
+    /*
      * 점유를 잃으면 멈춘다.
      * 이어받은 서버가 이미 같은 단계를 돌고 있어서, 여기서 계속 가면 둘이 겹친다.
      */
@@ -310,6 +434,7 @@ class BatchJobRunnerTest {
     void 막힌_단계를_되돌리지_못하면_묶음을_닫는다() {
         stubRenew();
         when(executions.begin(FIRST, DATE)).thenReturn(StepOutcome.BLOCKED);
+        when(executions.requireRerun(List.of(SECOND), DATE)).thenReturn(true);
         when(executions.retry(FIRST, DATE)).thenReturn(false);
 
         runner(job(FIRST), job(SECOND)).runBundle(DATE);
@@ -329,6 +454,7 @@ class BatchJobRunnerTest {
     void 막힌_단계를_되돌리면_다시_돌아_묶음을_마친다() {
         stubRenew();
         when(executions.begin(FIRST, DATE)).thenReturn(StepOutcome.BLOCKED);
+        when(executions.requireRerun(List.of(SECOND), DATE)).thenReturn(true);
         when(executions.retry(FIRST, DATE)).thenReturn(true);
         when(executions.begin(SECOND, DATE)).thenReturn(StepOutcome.STARTED);
 

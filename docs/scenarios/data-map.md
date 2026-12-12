@@ -947,6 +947,8 @@
 | B-103 | 단계 사이 묶음 점유 상실 | `NONE:장애` |
 | B-104 | 앞 단계 실패 시 뒤 단계 미실행 | `OPS.UNIT_PRICE_ZERO`, `CMP.ACTIVE` |
 | B-434 | 전일 소진 대사 실패 시 뒤 단계 계속 | `NONE:장애` |
+| B-435 | 대상 일부만 실패한 단계 뒤 계속 | `NONE:장애` |
+| B-436 | 일부 실패한 묶음 재실행 | `NONE:장애` |
 | B-105 | 전일 소진 대사 일치 | `BIL.PLAN_D1`, `CACHE.SPEND_HASH_D1_MATCH` |
 | B-106 | 전일 계획 없음 | `NONE:없음` |
 | B-107 | 카운터와 판정 불일치 | `BIL.PLAN_D1`, `CACHE.SPEND_HASH_D1_MISMATCH` |
@@ -972,6 +974,7 @@
 | B-127 | 해제 완료 표시 | `CMP.ACTIVE`, `BIL.BALANCE_ENOUGH` |
 | B-128 | 해제 표시 막힘 | `OPS.BILLING_RELEASE_FAILED_D1` |
 | B-129 | 예약 중간 실패 후 재실행 | `BIL.PLAN_D_PARTIAL` |
+| B-437 | 한 점주의 해제나 예약 실패 | `NONE:장애` |
 | B-130 | 판정 OK | `CMP.ACTIVE`, `BIL.PLAN_D` |
 | B-131 | 판정 NO_POINTS 중단 | `CMP.ACTIVE`, `BIL.PLAN_D_INSUFFICIENT` |
 | B-132 | 판정 RESUME | `CMP.PAUSED_NO_POINTS`, `BIL.PLAN_D` |

@@ -3,8 +3,9 @@ package com.lunchcatch.campaign.service;
 import com.lunchcatch.campaign.entity.ActorType;
 import com.lunchcatch.campaign.entity.Campaign;
 import com.lunchcatch.campaign.repository.CampaignRepository;
+import com.lunchcatch.ops.scheduler.PartialStepFailureException;
+import com.lunchcatch.ops.scheduler.TargetFailures;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -15,8 +16,12 @@ import org.springframework.stereotype.Service;
  *
  * 캠페인마다 CampaignStatusService 의 전이를 따로 부른다. 전이 하나가 자기 트랜잭션과 행 잠금을 가지므로 여기는
  * 트랜잭션을 열지 않는다. 한 캠페인이 실패해도 나머지는 계속 처리하고, 끝에서 실패가 하나라도 있으면 예외를 던져 단계를
- * 실패시킨다. 그러면 뒤 단계(정산)가 돌지 않고, 이어받기나 수동 재실행이 같은 영업일로 다시 돌 때 이미 끝난 캠페인은
- * 대상에서 빠져 결과가 같다(멱등).
+ * 실패시킨다. 수동 재실행이 같은 영업일로 다시 돌 때 이미 끝난 캠페인은 대상에서 빠져 결과가 같다(멱등).
+ *
+ * 종료와 시작의 일부 실패는 묶음을 멈추지 않는다(PartialStepFailureException, #1544). 종료하지 못한 캠페인은 집행 기간으로,
+ * 시작하지 못한 캠페인은 상태로 예약과 후보 적재에서 빠진다. 예산 변경의 실패는 묶음을 멈춘다. 이어가면 점주가 낮춘
+ * 예산이 적용되지 않은 채 예전의 큰 예산으로 예약되고 과금된다.
+ * 실패의 원인을 예외에 담아, 일시적 오류면 실행기가 단계를 먼저 다시 돌린다.
  *
  * 다만 StoreSummaryRejectedException 은 캠페인 하나의 데이터 오류로 보고(예: 할인 대상 메뉴가 그 가게 메뉴가 아니라 가게
  * 요약 갱신이 거부됨, #842) 그 캠페인만 건너뛰고 ERROR 로그를 남긴다. 단계는 실패시키지 않는다. 캠페인 하나의 데이터
@@ -38,7 +43,7 @@ public class CampaignDailyTransitionService {
      * 단계에서 함께 처리한다. 목록을 읽은 뒤 취소되거나 다시 예약돼 실제로 바뀌지 않은 SCHEDULED 는 개수에 세지 않는다.
      */
     public int endExpired(LocalDate businessDate) {
-        List<Long> failed = new ArrayList<>();
+        TargetFailures failed = new TargetFailures();
         int ended = 0;
         for (Long campaignId : campaignRepository.findIdsToEnd(businessDate)) {
             try {
@@ -48,8 +53,8 @@ public class CampaignDailyTransitionService {
                 log.error("event=CAMPAIGN_DAILY_END_SKIPPED reason=DATA_ERROR campaignId={} businessDate={} detail={}",
                         campaignId, businessDate, e.getMessage());
             } catch (RuntimeException e) {
-                failed.add(campaignId);
                 log.error("event=CAMPAIGN_DAILY_END_FAILED campaignId={} businessDate={}", campaignId, businessDate, e);
+                failed.add(campaignId, e);
             }
         }
         for (Long campaignId : campaignRepository.findScheduledIdsToEnd(businessDate)) {
@@ -61,11 +66,11 @@ public class CampaignDailyTransitionService {
                 log.error("event=CAMPAIGN_DAILY_END_SKIPPED reason=DATA_ERROR campaignId={} businessDate={} detail={}",
                         campaignId, businessDate, e.getMessage());
             } catch (RuntimeException e) {
-                failed.add(campaignId);
                 log.error("event=CAMPAIGN_DAILY_END_FAILED campaignId={} businessDate={}", campaignId, businessDate, e);
+                failed.add(campaignId, e);
             }
         }
-        failIfAny("END_EXPIRED", failed, businessDate);
+        failPartiallyIfAny("END_EXPIRED", failed, businessDate);
         return ended;
     }
 
@@ -76,7 +81,7 @@ public class CampaignDailyTransitionService {
      */
     public int startScheduled(LocalDate businessDate) {
         List<Campaign> campaigns = campaignRepository.findToStart(businessDate);
-        List<Long> failed = new ArrayList<>();
+        TargetFailures failed = new TargetFailures();
         int started = 0;
         for (Campaign campaign : campaigns) {
             try {
@@ -89,12 +94,12 @@ public class CampaignDailyTransitionService {
                 log.error("event=CAMPAIGN_DAILY_START_SKIPPED reason=DATA_ERROR campaignId={} businessDate={} detail={}",
                         campaign.getId(), businessDate, e.getMessage());
             } catch (RuntimeException e) {
-                failed.add(campaign.getId());
                 log.error("event=CAMPAIGN_DAILY_START_FAILED campaignId={} businessDate={}",
                         campaign.getId(), businessDate, e);
+                failed.add(campaign.getId(), e);
             }
         }
-        failIfAny("START_SCHEDULED", failed, businessDate);
+        failPartiallyIfAny("START_SCHEDULED", failed, businessDate);
         return started;
     }
 
@@ -104,7 +109,7 @@ public class CampaignDailyTransitionService {
      */
     public int applyPendingDailyBudgets(LocalDate businessDate) {
         List<Long> campaignIds = campaignRepository.findIdsWithPendingDailyBudget();
-        List<Long> failed = new ArrayList<>();
+        TargetFailures failed = new TargetFailures();
         int applied = 0;
         for (Long campaignId : campaignIds) {
             try {
@@ -112,19 +117,25 @@ public class CampaignDailyTransitionService {
                     applied++;
                 }
             } catch (RuntimeException e) {
-                failed.add(campaignId);
                 log.error("event=CAMPAIGN_DAILY_BUDGET_APPLY_FAILED campaignId={} businessDate={}",
                         campaignId, businessDate, e);
+                failed.add(campaignId, e);
             }
         }
-        failIfAny("APPLY_PENDING_BUDGET", failed, businessDate);
+        if (!failed.isEmpty()) {
+            throw new IllegalStateException(describe("APPLY_PENDING_BUDGET", failed, businessDate), failed.cause());
+        }
         return applied;
     }
 
-    private void failIfAny(String step, List<Long> failed, LocalDate businessDate) {
+    private static void failPartiallyIfAny(String step, TargetFailures failed, LocalDate businessDate) {
         if (!failed.isEmpty()) {
-            throw new IllegalStateException("campaign daily transition failed: step=" + step
-                    + " businessDate=" + businessDate + " failedCount=" + failed.size() + " campaignIds=" + failed);
+            throw new PartialStepFailureException(describe(step, failed, businessDate), failed.cause());
         }
+    }
+
+    private static String describe(String step, TargetFailures failed, LocalDate businessDate) {
+        return "campaign daily transition failed: step=" + step + " businessDate=" + businessDate
+                + " failedCount=" + failed.targetIds().size() + " campaignIds=" + failed.targetIds();
     }
 }

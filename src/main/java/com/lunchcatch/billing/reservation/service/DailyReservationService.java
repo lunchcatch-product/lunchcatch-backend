@@ -9,6 +9,8 @@ import com.lunchcatch.billing.reservation.repository.BudgetDailyPlanRepository;
 import com.lunchcatch.campaign.contract.CampaignInfo;
 import com.lunchcatch.campaign.contract.CampaignQueryService;
 import com.lunchcatch.ops.contract.PlatformSettingQueryService;
+import com.lunchcatch.ops.scheduler.PartialStepFailureException;
+import com.lunchcatch.ops.scheduler.TargetFailures;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -32,6 +34,10 @@ import org.springframework.stereotype.Service;
  *
  * 같은 영업일로 다시 불려도 결과가 같다. 이미 해제된 캠페인은 다시 해제하지 않고, 이미 계획이 있는 캠페인은 다시
  * 배분하지 않는다. 중간에 실패하면 끝난 점주의 결과는 남고 다음 실행이 나머지를 채운다.
+ *
+ * 한 점주의 해제나 예약이 실패하면 그 점주만 빼고 나머지 점주를 마저 예약한 뒤 일부 실패로 끝낸다(#1544). 묶음은 이어간다.
+ * 예약하지 못한 캠페인은 계획이 없어 과금되지 않고, 후보의 예약액이 0 이라 피드에 나가지 않는다.
+ * 단가 오류, 캠페인 조회 실패, 상태 확인 실패는 모든 캠페인에 걸려 단계를 실패시키고 묶음을 멈춘다.
  *
  * 계획은 중단으로 만들어지고, 모든 점주의 예약이 끝난 뒤 그날 계획 전부의 상태를 캠페인에 맞춰 확인한다. 대상은 이번 실행이
  * 예약한 캠페인이 아니라 그날 계획이 있는 캠페인 전부다. 앞선 실행이 확인 전에 실패했고 그 사이 캠페인이 관리자 중단이나
@@ -58,20 +64,22 @@ public class DailyReservationService {
      *
      * 단가를 먼저 정한다(unitPriceOf). 키가 없거나 0 이하이면 아무것도 쓰지 않고 예외로 단계를 실패시킨다. 0 으로 진행하면
      * 계획 행을 만들 수 없고, 잘못된 값으로 진행하면 모든 캠페인이 NO_POINTS 로 판정될 수 있다.
-     * 보정 RELEASE 가 실패하면 예약을 진행하지 않는다. RESERVE 가 쓰는 잔액은 보정 뒤의 잔액이어야 한다.
+     * 보정 RELEASE 가 실패한 점주는 예약하지 않는다. RESERVE 가 쓰는 잔액은 보정 뒤의 잔액이어야 한다.
      * 해제가 끝난 날짜는 오늘 예약 결과를 기다리지 않고 바로 해제 완료로 표시한다(BILLING_DAILY_RELEASE).
+     * 한 점주라도 해제하지 못한 날짜는 표시하지 않는다. 분석이 확정되지 않은 원천을 집계하게 된다.
      */
     public int reserve(LocalDate businessDate) {
         long unitPrice = unitPriceOf(businessDate);
         LocalDate yesterday = businessDate.minusDays(1);
-        boolean yesterdayMarked = false;
-        for (LocalDate unreleasedDate : planRepository.findUnreleasedBusinessDatesBefore(businessDate)) {
-            release(unreleasedDate);
-            releaseMarker.mark(unreleasedDate);
-            yesterdayMarked |= unreleasedDate.equals(yesterday);
+        TargetFailures failedOwners = new TargetFailures();
+        List<LocalDate> unreleasedDates = planRepository.findUnreleasedBusinessDatesBefore(businessDate);
+        for (LocalDate unreleasedDate : unreleasedDates) {
+            if (release(unreleasedDate, failedOwners)) {
+                releaseMarker.mark(unreleasedDate);
+            }
         }
         // 전날은 남은 해제액이 0 이라 위 목록에 없을 수 있다. 오늘 예약의 성공과 무관하게 해제가 끝난 시점에 표시한다
-        if (!yesterdayMarked) {
+        if (!unreleasedDates.contains(yesterday)) {
             releaseMarker.mark(yesterday);
         }
 
@@ -81,13 +89,28 @@ public class DailyReservationService {
             byOwner.computeIfAbsent(campaign.ownerId(), ownerId -> new ArrayList<>()).add(campaign);
         }
         byOwner.forEach((ownerId, owned) -> {
+            if (failedOwners.contains(ownerId)) {
+                return;
+            }
             owned.sort(Comparator.comparing(CampaignInfo::campaignId));
-            recorder.reserveForOwner(ownerId, owned, businessDate, unitPrice);
+            try {
+                recorder.reserveForOwner(ownerId, owned, businessDate, unitPrice);
+            } catch (RuntimeException e) {
+                log.error("event=BILLING_DAILY_RESERVE_OWNER_FAILED businessDate={} ownerId={} campaignCount={}",
+                        businessDate, ownerId, owned.size(), e);
+                failedOwners.add(ownerId, e);
+            }
         });
 
         // 예약이 모두 커밋된 뒤에 확인해야 캠페인을 읽은 뒤 계획을 만들기 전에 커밋된 중단을 놓치지 않는다
         confirmPlans(businessDate);
-        mirror(businessDate, campaigns.stream().map(CampaignInfo::campaignId).toList());
+        mirror(businessDate, campaigns.stream().filter(campaign -> !failedOwners.contains(campaign.ownerId()))
+                .map(CampaignInfo::campaignId).toList());
+        if (!failedOwners.isEmpty()) {
+            throw new PartialStepFailureException("예약하지 못한 점주가 있다. businessDate=" + businessDate
+                    + " failedCount=" + failedOwners.targetIds().size() + " ownerIds=" + failedOwners.targetIds(),
+                    failedOwners.cause());
+        }
         log.info("event=BILLING_DAILY_RESERVE_DONE businessDate={} campaignCount={} ownerCount={} unitPrice={}",
                 businessDate, campaigns.size(), byOwner.size(), unitPrice);
         return campaigns.size();
@@ -122,14 +145,15 @@ public class DailyReservationService {
      * 없는 캠페인만 대상이다. 음수(예약액을 넘은 과금, 알려진 한계 L-2와 L-4)는 기록하지 않고 대사가 불일치로 남긴다.
      *
      * 00:00 예약(reserve)이 전날을 해제할 때 쓴다. 서빙이 하루 종일이라 이 해제가 전날의 정식 해제다.
+     * 해제하지 못한 점주는 failedOwners 에 담고 나머지를 이어간다. 모든 점주를 해제했는지 돌려준다.
      *
      * 예약액은 원장 RESERVE 합이 아니라 계획 행의 daily_budget 에서 읽는다. 예약과 충전 직후 재예약이 둘을 같은
      * 트랜잭션에서 함께 쓰므로 값이 같고, 원장에는 영업일만으로 찾는 인덱스가 없다.
      */
-    public void release(LocalDate businessDate) {
+    private boolean release(LocalDate businessDate, TargetFailures failedOwners) {
         List<BudgetDailyPlan> plans = planRepository.findByBusinessDate(businessDate);
         if (plans.isEmpty()) {
-            return;
+            return true;
         }
         // 점주 ID 순으로 묶되 해제액은 여기서 계산하지 않는다. 충전 재예약과 경합해도 최신 계획을
         // 기준으로 계산하려면 계정 행 잠금 뒤에 읽어야 한다.
@@ -138,15 +162,25 @@ public class DailyReservationService {
             campaignsByOwner.computeIfAbsent(plan.getOwnerId(), ownerId -> new ArrayList<>())
                     .add(plan.getCampaignId());
         }
+        int owners = 0;
         int campaigns = 0;
         for (Map.Entry<Long, List<Long>> entry : campaignsByOwner.entrySet()) {
-            recorder.releaseForOwner(entry.getKey(), businessDate, entry.getValue());
+            try {
+                recorder.releaseForOwner(entry.getKey(), businessDate, entry.getValue());
+            } catch (RuntimeException e) {
+                log.error("event=BILLING_RESERVE_RELEASE_OWNER_FAILED businessDate={} ownerId={} campaignCount={}",
+                        businessDate, entry.getKey(), entry.getValue().size(), e);
+                failedOwners.add(entry.getKey(), e);
+                continue;
+            }
+            owners++;
             campaigns += entry.getValue().size();
         }
         if (campaigns > 0) {
             log.info("event=BILLING_RESERVE_LEFTOVER_RELEASED businessDate={} ownerCount={} campaignCount={}",
-                    businessDate, campaignsByOwner.size(), campaigns);
+                    businessDate, owners, campaigns);
         }
+        return owners == campaignsByOwner.size();
     }
 
     /*

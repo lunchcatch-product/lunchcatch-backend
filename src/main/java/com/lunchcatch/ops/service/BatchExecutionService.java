@@ -4,6 +4,7 @@ import com.lunchcatch.ops.entity.BatchExecutionLog;
 import com.lunchcatch.ops.entity.BatchStatus;
 import com.lunchcatch.ops.repository.BatchExecutionLogRepository;
 import com.lunchcatch.ops.scheduler.BatchAlert;
+import com.lunchcatch.ops.scheduler.BatchJobRegistry;
 import com.lunchcatch.ops.scheduler.BatchServerId;
 import com.lunchcatch.ops.scheduler.StepOutcome;
 import com.lunchcatch.ops.scheduler.TransientFailures;
@@ -411,6 +412,26 @@ public class BatchExecutionService {
     public boolean retry(String jobName, LocalDate businessDate) {
         forgetAbandoned(List.of(new ExecutionKey(jobName, businessDate)));
         return logs.restartFailed(jobName, businessDate, ownerId, now()) == 1;
+    }
+
+    /*
+     * 이미 성공한 묶음 단계를 다시 돌게 FAILED 로 되돌린다(#1544). 앞 단계를 다시 돌리기 전에 실행기가 부른다.
+     * 실행 중으로 바꾸지 않는다. 앞 단계가 다시 실패해 묶음이 멈추면 아무도 돌지 않는 행이 생존 신호로 살아 있게 된다.
+     * 성공하지 않은 단계와 아직 돌지 않은 단계는 건드리지 않는다.
+     *
+     * 묶음이 내 것이 아니면 아무것도 바꾸지 않고 false 다. 점유 확인과 되돌리기를 한 트랜잭션에 두어,
+     * 확인한 뒤 멈췄다 깨어난 서버가 이어받은 서버가 이미 끝낸 단계를 실패로 되돌리지 않게 한다.
+     */
+    @Transactional
+    public boolean requireRerun(List<String> jobNames, LocalDate businessDate) {
+        if (!renew(BatchJobRegistry.BUNDLE, businessDate)) {
+            return false;
+        }
+        int reopened = logs.reopenSucceeded(jobNames, businessDate, "앞 단계를 다시 돌려 이 단계도 다시 돌린다", now());
+        if (reopened > 0) {
+            log.info("event=BATCH_STEPS_REOPENED businessDate={} rowCount={}", businessDate, reopened);
+        }
+        return true;
     }
 
     /*

@@ -352,4 +352,23 @@ public interface BatchExecutionLogRepository extends JpaRepository<BatchExecutio
                         @Param("businessDate") LocalDate businessDate,
                         @Param("ownerId") String ownerId,
                         @Param("now") LocalDateTime now);
+
+    /*
+     * 성공한 묶음 단계를 다시 돌 대상으로 되돌린다(#1544). FAILED 로 바꿔 두면 실행기가 그 단계에 이르렀을 때 restartFailed 로 돌린다.
+     * 성공하지 않은 행은 조건에 걸리지 않는다. 소유자와 세대는 restartFailed 가 바꾼다.
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE BatchExecutionLog l
+               SET l.status = com.lunchcatch.ops.entity.BatchStatus.FAILED,
+                   l.failureReason = :reason, l.updatedAt = :now
+             WHERE l.jobName IN :jobNames
+               AND l.businessDate = :businessDate
+               AND l.status = com.lunchcatch.ops.entity.BatchStatus.SUCCESS
+            """)
+    int reopenSucceeded(@Param("jobNames") Collection<String> jobNames,
+                        @Param("businessDate") LocalDate businessDate,
+                        @Param("reason") String reason,
+                        @Param("now") LocalDateTime now);
 }

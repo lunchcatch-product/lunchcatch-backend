@@ -2,6 +2,7 @@ package com.lunchcatch.ops.service;
 
 import com.lunchcatch.ops.scheduler.BatchJobRegistry;
 import com.lunchcatch.ops.scheduler.DailyJob;
+import com.lunchcatch.ops.scheduler.PartialStepFailureException;
 import com.lunchcatch.ops.scheduler.RetryBackoff;
 import com.lunchcatch.ops.scheduler.StandaloneJob;
 import com.lunchcatch.ops.scheduler.StepOutcome;
@@ -9,6 +10,8 @@ import com.lunchcatch.ops.scheduler.TransientFailures;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
@@ -46,7 +49,8 @@ public class BatchJobRunner {
 
     /*
      * 단계를 차례로 돈다. 앞 단계가 실패하면 뒤 단계는 돌지 않는다 (규칙 6).
-     * continueOnFailure 를 켠 단계가 실패하면 뒤 단계를 끝까지 돌고 묶음을 FAILED 로 닫는다(#1507).
+     * continueOnFailure 를 켠 단계가 실패하거나(#1507) 단계가 대상 일부만 처리하지 못하면(PartialStepFailureException, #1544)
+     * 뒤 단계를 끝까지 돌고 묶음을 FAILED 로 닫는다.
      *
      * 단계마다 먼저 묶음 점유를 갱신한다. 0건이면 이미 다른 서버가 이어받은 것이라 멈춘다.
      * 그대로 진행하면 두 서버가 같은 단계를 겹쳐 돈다.
@@ -71,7 +75,7 @@ public class BatchJobRunner {
         List<String> failedSteps = new ArrayList<>();
         for (DailyJob job : jobs) {
             if (!executions.renew(BUNDLE, businessDate)) {
-                log.warn("event=BATCH_BUNDLE_STOPPED reason=OWNERSHIP_LOST businessDate={} stoppedJob={}", businessDate, job.jobName());
+                stopBundle(job, businessDate);
                 return;
             }
             if (!runStep(job, businessDate, failedSteps)) {
@@ -107,7 +111,7 @@ public class BatchJobRunner {
         StandaloneJob job = registry.standaloneJob(jobName);
         try {
             attempt(attemptLease(job.jobName(), businessDate, attemptNo),
-                    () -> job.runCounting(businessDate, attemptNo), 1, () -> { });
+                    () -> job.runCounting(businessDate, attemptNo), 1, failure -> { });
         } catch (RuntimeException e) {
             executions.abandon(List.of(jobName), businessDate);
             throw e;
@@ -122,8 +126,12 @@ public class BatchJobRunner {
      * FAILED다(#362). 그 행을 여기서 retry로 한 번 더 되돌려야 그 단계가 다시 실행된다.
      * 되돌리지 못하면(다른 실행이 진행 중이거나 FAILED가 아닌 경우) 그대로 묶음을 실패시킨다.
      *
+     * 실패했던 단계를 다시 돌리면 그 뒤의 단계도 다시 돈다(#1544). 늦게 처리한 대상이 뒤 단계도 거쳐야 한다.
+     * 되돌리기 전에 표시해, 그 사이 서버가 죽어도 이어받은 서버가 뒤 단계를 건너뛰지 않게 한다.
+     * rerunAfterEarlierStep 을 끈 단계는 빼고, continueOnFailure 를 켠 단계는 뒤 단계가 결과를 읽지 않아 그 단계만 다시 돈다.
+     *
      * 실패가 확정된 단계는 failedSteps 에 담는다. attempt 는 임대를 잃었을 때도 false 를 돌려주므로,
-     * 이어갈지는 반환값이 아니라 이 목록으로 가른다.
+     * 이어갈지는 반환값이 아니라 확정된 실패로 가른다.
      */
     private boolean runStep(DailyJob job, LocalDate businessDate, List<String> failedSteps) {
         StepOutcome outcome = executions.begin(job.jobName(), businessDate);
@@ -132,27 +140,47 @@ public class BatchJobRunner {
             return true;
         }
         if (outcome == StepOutcome.BLOCKED) {
+            if (!job.continueOnFailure() && !executions.requireRerun(stepsToRerunAfter(job), businessDate)) {
+                stopBundle(job, businessDate);
+                return false;
+            }
             if (!executions.retry(job.jobName(), businessDate)) {
                 executions.fail(BUNDLE, businessDate, job.jobName() + " 단계를 시작할 수 없다");
                 return false;
             }
         }
+        AtomicReference<RuntimeException> failure = new AtomicReference<>();
         boolean succeeded = attempt(ownerLease(job.jobName(), businessDate), () -> {
             job.run(businessDate);
             return null;
-        }, 1, () -> failedSteps.add(job.jobName()));
+        }, 1, failure::set);
         if (succeeded) {
             return true;
         }
-        if (!failedSteps.contains(job.jobName())) {
+        if (failure.get() == null) {
             return false;
         }
-        if (job.continueOnFailure()) {
-            log.warn("event=BATCH_BUNDLE_CONTINUED reason=STEP_FAILED job={} businessDate={}", job.jobName(), businessDate);
+        failedSteps.add(job.jobName());
+        boolean partial = failure.get() instanceof PartialStepFailureException;
+        if (partial || job.continueOnFailure()) {
+            log.warn("event=BATCH_BUNDLE_CONTINUED reason={} job={} businessDate={}",
+                    partial ? "STEP_PARTIALLY_FAILED" : "STEP_FAILED", job.jobName(), businessDate);
             return true;
         }
         failBundle(businessDate, failedSteps);
         return false;
+    }
+
+    private List<String> stepsToRerunAfter(DailyJob job) {
+        return jobs.subList(jobs.indexOf(job) + 1, jobs.size()).stream()
+                .filter(DailyJob::rerunAfterEarlierStep)
+                .map(DailyJob::jobName)
+                .toList();
+    }
+
+    // 이어받은 서버가 돌고 있어 묶음 행을 닫지 않는다
+    private void stopBundle(DailyJob job, LocalDate businessDate) {
+        log.warn("event=BATCH_BUNDLE_STOPPED reason=OWNERSHIP_LOST businessDate={} stoppedJob={}", businessDate, job.jobName());
     }
 
     private void failBundle(LocalDate businessDate, List<String> failedSteps) {
@@ -163,12 +191,12 @@ public class BatchJobRunner {
      * 한 번 돌려 보고, 일시적 오류면 기다렸다가 다시 돌린다.
      *
      * 묶음 단계와 묶음 밖 작업이 같은 재실행 규칙을 쓴다(#360). 다른 것은 실패했을 때 묶음까지
-     * 실패시킬지뿐이라 onFailure 로 받는다. 다시 도는 것은 이 작업뿐이다. 묶음을 처음부터
+     * 실패시킬지뿐이라 확정된 실패를 onFailure 로 넘긴다. 다시 도는 것은 이 작업뿐이다. 묶음을 처음부터
      * 돌리면 이미 성공한 단계가 다시 돌아, 멱등이라도 집계가 두 번 더해질 여지가 생긴다.
      *
      * action 은 처리 건수를 돌려준다. null 이면 건수 없이 닫는다(#559, 묶음 단계는 늘 null 이다).
      */
-    private boolean attempt(Lease lease, Supplier<Integer> action, int attempt, Runnable onFailure) {
+    private boolean attempt(Lease lease, Supplier<Integer> action, int attempt, Consumer<RuntimeException> onFailure) {
         try {
             lease.succeed(action.get());
             return true;
@@ -185,13 +213,13 @@ public class BatchJobRunner {
      * 내 것이 아니어서 실패로 가는 경우에도 close 가 소유자(와 세대)를 보므로 남의 행을 닫지 않는다.
      */
     private boolean retryOrFail(Lease lease, Supplier<Integer> action, int attempt, RuntimeException e,
-                                 Runnable onFailure) {
+                                 Consumer<RuntimeException> onFailure) {
         String reason = describe(e);
         if (!TransientFailures.isTransient(e)
                 || !lease.recordRetry(reason)
                 || !backoff.pause(attempt)) {
             lease.fail(reason);
-            onFailure.run();
+            onFailure.accept(e);
             return false;
         }
         /*

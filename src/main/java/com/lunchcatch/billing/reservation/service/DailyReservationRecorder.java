@@ -130,7 +130,7 @@ public class DailyReservationRecorder {
      * 같이 먼저 만든다.
      *
      * 모든 점주를 한 트랜잭션에 묶지 않는다. 그러면 RELEASE 가 있는 점주 전원의 계정 행을 커밋까지 쥐어 그동안 충전과
-     * 환불이 모두 멈춘다. 한 점주가 실패하면 예외가 올라가 그날 예약은 시작하지 않고, 재실행은 끝난 점주를 건너뛴다.
+     * 환불이 모두 멈춘다. 한 점주가 실패하면 부른 쪽이 그 점주만 예약에서 빼고, 재실행은 끝난 점주를 건너뛴다(#1544).
      *
      * 이미 RELEASE 가 있는 캠페인은 그대로 둔다(무변경 upsert). 부른 쪽이 RELEASE 가 없는 캠페인만 골라 넘기지만, 그 조회와
      * 이 쓰기 사이에 이어받은 다른 실행이 먼저 쓸 수 있다.
@@ -196,7 +196,7 @@ public class DailyReservationRecorder {
         return balance;
     }
 
-    // 서빙 대상 캠페인은 하루 예산이 정해져 있다. 비어 있으면 캠페인 쪽 데이터가 어긋난 것이라 단계를 멈춘다
+    // 서빙 대상 캠페인은 하루 예산이 정해져 있다. 비어 있으면 캠페인 쪽 데이터가 어긋난 것이라 그 점주의 예약을 실패시킨다
     private long dailyBudgetOf(CampaignInfo campaign) {
         if (campaign.dailyBudget() == null) {
             throw new IllegalStateException("하루 예산이 없는 서빙 대상 캠페인입니다. campaignId=" + campaign.campaignId());

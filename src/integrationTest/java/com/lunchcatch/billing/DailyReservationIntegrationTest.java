@@ -16,6 +16,7 @@ import com.lunchcatch.billing.reservation.repository.BudgetDailyPlanRepository;
 import com.lunchcatch.billing.reservation.service.DailyReservationRecorder;
 import com.lunchcatch.campaign.contract.CampaignInfo;
 import com.lunchcatch.campaign.contract.CampaignQueryService;
+import com.lunchcatch.ops.scheduler.PartialStepFailureException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -198,6 +199,41 @@ class DailyReservationIntegrationTest extends AbstractBillingIntegrationTest {
                 .isEqualTo("ACTIVE");
 
         assertThat(redis.opsForHash().get("billing:day:" + DAY + ":" + a1, "reserved")).isEqualTo("10000");
+    }
+
+    /*
+     * 한 점주의 예약이 실패해도 나머지 점주는 예약되고, 고친 뒤 다시 돌리면 실패한 점주만 채워진다(#1544).
+     * 실패한 캠페인은 계획이 없어 판정 대상에서도 빠진다.
+     */
+    @Test
+    void 한_점주의_예약이_실패해도_나머지를_예약하고_다시_돌리면_실패한_점주만_예약한다() {
+        long broken = BASE_ID + 11;
+        long healthy = BASE_ID + 12;
+        charge(broken, 10000L);
+        charge(healthy, 10000L);
+        long brokenCampaign = campaign(broken, BASE_ID + 1101, "ACTIVE", null, 3000L);
+        long healthyCampaign = campaign(healthy, BASE_ID + 1201, "ACTIVE", null, 4000L);
+        jdbc.update("update campaign set daily_budget = null where campaign_id = ?", brokenCampaign);
+
+        assertThatThrownBy(() -> reservationJob.run(DAY))
+                .isInstanceOf(PartialStepFailureException.class).hasMessageContaining("ownerIds=[" + broken + "]");
+        judgementJob.run(DAY);
+
+        assertThat(reserves(healthyCampaign)).containsExactly(-4000L);
+        assertThat(plan(healthyCampaign)).containsEntry("daily_budget", 4000L).containsEntry("paused", false);
+        assertThat(redis.opsForHash().get("billing:day:" + DAY + ":" + healthyCampaign, "reserved")).isEqualTo("4000");
+        assertThat(reserves(brokenCampaign)).isEmpty();
+        assertThat(planRepository.findByBusinessDateAndCampaignIdIn(DAY, List.of(brokenCampaign))).isEmpty();
+        assertThat(jdbc.queryForObject("select status from campaign where campaign_id = ?", String.class, brokenCampaign))
+                .isEqualTo("ACTIVE");
+
+        jdbc.update("update campaign set daily_budget = 3000 where campaign_id = ?", brokenCampaign);
+        runAllSteps();
+
+        assertThat(reserves(brokenCampaign)).containsExactly(-3000L);
+        assertThat(plan(brokenCampaign)).containsEntry("daily_budget", 3000L).containsEntry("paused", false);
+        assertThat(reserves(healthyCampaign)).containsExactly(-4000L);
+        assertThat(balance(healthy)).isEqualTo(6000L);
     }
 
     // 00:00 묶음 30 은 ACTIVE 만 요약을 만들어, 60 이 다시 켠 캠페인은 여기서 만들지 않으면 그날 가게 상세에 할인이 없다
