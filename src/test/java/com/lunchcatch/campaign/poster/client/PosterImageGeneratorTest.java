@@ -8,8 +8,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
@@ -66,6 +70,39 @@ class PosterImageGeneratorTest {
         String args = Files.readString(workDir.resolve("args.txt")).trim();
         assertThat(args).startsWith("exec --json --skip-git-repo-check --ephemeral --sandbox workspace-write --cd")
                 .endsWith("--image " + workDir.resolve("food-0.jpg") + " --image " + workDir.resolve("venue-0.png") + " -");
+    }
+
+    @Test
+    @DisplayName("Codex 에는 PATH, HOME, CODEX_HOME 만 넘기고 API 서버의 자격증명은 넘기지 않는다")
+    void 허용한_환경_변수만_넘긴다() {
+        Map<String, String> parent = Map.of("PATH", "/usr/bin", "HOME", "/home/app",
+                "AWS_SECRET_ACCESS_KEY", "aws-secret", "SPRING_DATASOURCE_PASSWORD", "db-secret",
+                "JWT_SECRET", "jwt-secret");
+
+        Map<String, String> environment = PosterImageGenerator.codexEnvironment(parent, codexHome());
+
+        assertThat(environment).containsOnly(Map.entry("PATH", "/usr/bin"), Map.entry("HOME", "/home/app"),
+                Map.entry("CODEX_HOME", codexHome().toString()));
+    }
+
+    // 셸이 스스로 만드는 변수는 API 서버에서 물려받은 것이 아니라 빼고 본다
+    @Test
+    @DisplayName("띄운 Codex 프로세스의 환경에 API 서버의 변수가 남지 않는다")
+    void 띄운_프로세스가_서버의_환경을_물려받지_않는다() throws IOException {
+        Path codex = script("env > env.txt\n");
+        Path workDir = Files.createDirectory(tempDir.resolve("work"));
+
+        generator(codex, Duration.ofSeconds(10)).generate(workDir, List.of(), List.of(), null);
+
+        Map<String, String> child = Arrays.stream(Files.readString(workDir.resolve("env.txt")).split("\n"))
+                .filter(line -> line.contains("="))
+                .collect(Collectors.toMap(line -> line.substring(0, line.indexOf('=')),
+                        line -> line.substring(line.indexOf('=') + 1), (a, b) -> a));
+        Set<String> inherited = child.keySet().stream()
+                .filter(name -> !Set.of("PWD", "OLDPWD", "SHLVL", "_").contains(name))
+                .collect(Collectors.toSet());
+        assertThat(inherited).isSubsetOf("PATH", "HOME", "CODEX_HOME");
+        assertThat(child).containsEntry("CODEX_HOME", codexHome().toString());
     }
 
     @Test
