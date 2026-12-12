@@ -82,7 +82,7 @@ campaign/poster/
 | 사유 형식 | `ModerationFailReason` 이름을 쉼표로 이어 `reason`(200자)에 넣는다. 예: `FORBIDDEN_EXPRESSION,TEXT_RATIO_EXCEEDED`. 코드 5개를 모두 이어도 200자를 넘지 않는다. 화면 문구는 코드를 받는 캠페인 활성화가 붙인다 |
 | 기준값 | 숫자 기준(텍스트 비율 0.5, 최소 가로·세로 200px)은 `application.yml` 의 `campaign.moderation.*` 에 두고 환경 변수로 바꾼다. 금지 표현은 `src/main/resources/campaign/moderation/forbidden-expressions.txt` 에 둔다. 29행의 기준 관리가 생기면 둘 다 DB 로 옮긴다 |
 | 생성 요청 표 | `poster_generation` 은 `campaign_id`, `request_id`(64자), `status`, `food_image_keys`와 `venue_image_keys`(JSON 배열), `prompt`, `error_code`, `started_at`, `finished_at`, `created_at`, `updated_at` 을 갖는다. 유일 제약 `uk_poster_generation_request (campaign_id, request_id)`, 정리 작업이 오래된 끝나지 않은 요청을 찾는 `(status, created_at)` 인덱스, 캠페인의 끝나지 않은 요청을 찾는 `(campaign_id, status)` 인덱스를 둔다 |
-| 생성 이미지 | Codex 가 만든 PNG 를 `campaigns/{campaignId}/poster/generated/{generationId}-{시도 번호}.png` 에 그대로 저장하고, 포스터의 `image_object_key` 에 그 키를 넣는다. 사진을 끼우던 칸의 키가 생성 이미지의 키로 바뀌므로 검수와 조회는 그대로다. 크기 상한은 아직 정하지 않았다 |
+| 생성 이미지 | Codex 가 만든 PNG 를 `campaigns/{campaignId}/poster/generated/{generationId}-{시도 번호}.png` 에 그대로 저장하고, 포스터의 `image_object_key` 에 그 키를 넣는다. 사진을 끼우던 칸의 키가 생성 이미지의 키로 바뀌므로 검수와 조회는 그대로다. 포스터가 가리키지 않는 생성 이미지는 그 요청을 처리한 서버가 처리를 끝낼 때 바로 지운다. 글자가 나와 다시 만든 앞 시도와 실패로 끝난 요청의 이미지다. 저장 트랜잭션이 예외로 끝나면 커밋됐는지 알 수 없어 그 이미지는 지우지 않는다. 크기 상한은 아직 정하지 않았다 |
 | 템플릿 표 | `poster.template_id` 는 NULL 을 허용하고 `fk_poster_template` 은 남긴다. 생성으로 만든 포스터는 NULL 이고, 템플릿으로 만든 옛 포스터만 값을 갖는다. 컬럼과 템플릿 표를 지울지는 템플릿 제거 이슈(#47)가 정한다 |
 
 ## 4. 판정 규칙
@@ -273,5 +273,6 @@ API 요금이 들고, ChatGPT 로그인은 구독 플랜의 사용 한도 안에
 | 형식과 크기 | DetectText 는 JPEG, PNG 와 S3 15MB 까지만 받는다. 업로드가 같은 두 형식과 10MB 상한을 이미 지킨다. 생성 이미지의 형식과 크기 상한은 아직 정하지 않았고, 정할 때 이 제약을 지킨다 |
 | 한글 검출 | DetectText 가 한글을 얼마나 읽는지 확인하지 않았다. 못 읽으면 이미지 모델이 그린 한글을 놓쳐 생성 직후 검사와 검수의 글자 비율이 모두 낮게 나온다 |
 | Codex 인증 | 실제 Codex 생성은 로컬에서 ChatGPT 로그인으로만 확인했다. API 서버마다 따로 로그인한 인증 파일로 도는지와 재배포 뒤에도 갱신된 파일이 남는지는 확인하지 않았다 |
+| 생성 파일이 남는 경우 | 처리하던 서버가 내려가면 그 요청의 생성 이미지와 Codex 홈의 파일이 남는다. 정리 작업은 요청을 실패로 끝내기만 하고 파일은 지우지 않는다. 남은 이미지는 공개되지 않는다. 주기적으로 지우는 작업은 남는 양이 문제가 되면 둔다 |
 | 생성 중 쿠폰 변경 | 생성 처리가 글자를 계산한 뒤 캠페인을 잠그기까지 수 밀리초 사이에 쿠폰 조건이 저장되면, 생성은 `POSTER-032` 로 끝나고 점주가 새 `requestId` 로 다시 요청해야 한다. 잠금 안에서 계산하면 실패 없이 새 조건을 담을 수 있지만, 잠금을 잡은 채 store 를 읽게 되어 그렇게 하지 않았다 |
 | 생성 품질 | 이미지 모델이 사진을 얼마나 그대로 살리는지, 글자 자리를 비워 두라는 지시를 따르는지는 서버가 검증하지 못한다. 점주가 미리보기를 보고 다시 생성한다 |

@@ -110,6 +110,17 @@ class PosterImageGeneratorTest {
     }
 
     @Test
+    @DisplayName("시간 제한을 넘겨 끝낸 실행이 Codex 홈에 남긴 이미지도 지운다")
+    void 시간을_넘겨도_남긴_이미지를_지운다() throws IOException {
+        Path codex = script(generatesImage("thread-1") + "sleep 5\n");
+
+        Optional<Path> result = generator(codex, Duration.ofMillis(500)).generate(tempDir, List.of(), List.of(), null);
+
+        assertThat(result).isEmpty();
+        assertThat(codexHome().resolve("generated_images").resolve("thread-1")).doesNotExist();
+    }
+
+    @Test
     @DisplayName("실행 파일이 없으면 빈 값이다")
     void 실행_파일이_없으면_빈_값이다() {
         Path missing = tempDir.resolve("missing-codex");

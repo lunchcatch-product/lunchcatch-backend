@@ -62,6 +62,7 @@ import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
@@ -148,6 +149,7 @@ class PosterGenerationProcessorTest {
         ArgumentCaptor<PutObjectRequest> put = ArgumentCaptor.forClass(PutObjectRequest.class);
         verify(s3Client).putObject(put.capture(), any(RequestBody.class));
         assertThat(put.getValue().contentType()).isEqualTo("image/png");
+        verify(s3Client, never()).deleteObject(any(DeleteObjectRequest.class));
     }
 
     @Test
@@ -208,6 +210,56 @@ class PosterGenerationProcessorTest {
 
         verify(posterUploadService).saveGeneratedPoster(CAMPAIGN_ID, texts, "campaigns/501/poster/generated/31-2.png");
         assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.SUCCEEDED);
+    }
+
+    @Test
+    @DisplayName("POSTER-034 로 끝나면 시도마다 올린 생성 이미지를 모두 지운다")
+    void 글자를_지우지_못하면_올린_이미지를_지운다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.read(1024, 1536, 0.1, List.of("SALE")));
+
+        processor.run(GENERATION_ID);
+
+        assertThat(deletedKeys()).containsExactly(
+                "campaigns/501/poster/generated/31-1.png", "campaigns/501/poster/generated/31-2.png");
+    }
+
+    @Test
+    @DisplayName("다시 만들어 저장하면 포스터가 쓰지 않는 앞 시도의 이미지만 지운다")
+    void 쓰지_않은_시도의_이미지만_지운다() {
+        givenGenerated(Optional.of(result));
+        when(imageInspector.inspect(anyString())).thenReturn(
+                PosterImageInspection.read(1024, 1536, 0.1, List.of("SALE")),
+                PosterImageInspection.read(1024, 1536, 0, List.of()));
+
+        processor.run(GENERATION_ID);
+
+        assertThat(deletedKeys()).containsExactly("campaigns/501/poster/generated/31-1.png");
+    }
+
+    @Test
+    @DisplayName("저장 직전에 실패로 끝나면 포스터에 쓰지 않은 생성 이미지를 지운다")
+    void 저장하지_못하면_올린_이미지를_지운다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.read(1024, 1536, 0, List.of()));
+        setField(Campaign.class, campaign, "status", CampaignStatus.SCHEDULED);
+
+        processor.run(GENERATION_ID);
+
+        assertThat(deletedKeys()).containsExactly("campaigns/501/poster/generated/31-1.png");
+    }
+
+    @Test
+    @DisplayName("생성 이미지를 지우지 못해도 요청의 결과는 그대로다")
+    void 이미지를_지우지_못해도_결과는_그대로다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.read(1024, 1536, 0.1, List.of("SALE")));
+        when(s3Client.deleteObject(any(DeleteObjectRequest.class)))
+                .thenThrow(S3Exception.builder().statusCode(500).build());
+
+        processor.run(GENERATION_ID);
+
+        assertFailed("POSTER-034");
     }
 
     @Test
@@ -297,6 +349,12 @@ class PosterGenerationProcessorTest {
 
         verify(executor).execute(any(Runnable.class));
         assertFailed(PosterGenerationFailure.GENERATION_FAILED.code());
+    }
+
+    private List<String> deletedKeys() {
+        ArgumentCaptor<DeleteObjectRequest> delete = ArgumentCaptor.forClass(DeleteObjectRequest.class);
+        verify(s3Client, org.mockito.Mockito.atLeast(0)).deleteObject(delete.capture());
+        return delete.getAllValues().stream().map(DeleteObjectRequest::key).toList();
     }
 
     private void givenGenerated(Optional<Path> result) {

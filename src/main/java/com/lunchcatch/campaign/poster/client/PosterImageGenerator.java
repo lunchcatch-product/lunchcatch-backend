@@ -73,6 +73,8 @@ public class PosterImageGenerator {
             }
             if (!process.waitFor(properties.codexTimeout().toMillis(), TimeUnit.MILLISECONDS)) {
                 log.warn("event=POSTER_CODEX_TIMEOUT timeout={}", properties.codexTimeout());
+                process.destroyForcibly();
+                deleteLeftImages(workDir);
                 return Optional.empty();
             }
             Optional<Path> imageDir = threadId(workDir).map(id -> codexHome.resolve("generated_images").resolve(id));
@@ -93,6 +95,8 @@ public class PosterImageGenerator {
             log.warn("event=POSTER_CODEX_FAILED reason=IO", e);
             return Optional.empty();
         } catch (InterruptedException e) {
+            process.destroyForcibly();
+            deleteLeftImages(workDir);
             Thread.currentThread().interrupt();
             return Optional.empty();
         } finally {
@@ -119,6 +123,17 @@ public class PosterImageGenerator {
                     .max(Comparator.comparingLong(file -> file.toFile().lastModified()));
         } catch (IOException e) {
             return Optional.empty();
+        }
+    }
+
+    // 시간을 넘기거나 인터럽트로 끝낸 실행도 그때까지 만든 이미지를 Codex 홈에 남기므로 지운다(#58)
+    private void deleteLeftImages(Path workDir) {
+        try {
+            threadId(workDir).map(id -> codexHome.resolve("generated_images").resolve(id))
+                    .filter(Files::isDirectory)
+                    .ifPresent(PosterImageGenerator::deleteQuietly);
+        } catch (IOException e) {
+            log.warn("event=POSTER_CODEX_IMAGE_CLEANUP_FAILED reason=THREAD_ID_UNREADABLE");
         }
     }
 
