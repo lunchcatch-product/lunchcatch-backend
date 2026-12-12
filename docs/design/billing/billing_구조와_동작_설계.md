@@ -170,8 +170,10 @@ B 를 골랐다. 묶음 차감 한 번이 0.430초에서 0.260초로 약 40% 줄
 
 | 인덱스 | 쓰는 조회 |
 |---|---|
-| `idx_deduction_result_owner_date (owner_id, business_date, billing_status, unit_price)` | 점주 잔액 화면의 예약 중 포인트, 관리자 기간별 합계 |
-| `idx_deduction_result_created (created_at, billing_status, unit_price)` | 점주의 캠페인별 소진, 분석의 미소진 변동. 기록 시각으로 센다 |
+| `idx_deduction_result_owner_status_date (owner_id, billing_status, business_date, campaign_id, unit_price)` | 점주 잔액 화면의 예약 중 포인트, 관리자 기간별 합계, 점주의 영업일과 캠페인별 소진 |
+| `idx_deduction_result_created (created_at, billing_status, unit_price)` | 분석의 미소진 변동. 기록 시각으로 센다 |
+
+점주 인덱스를 쓰는 조회는 모두 `BILLED` 만 읽어 상태를 영업일 앞에 둔다. 그래서 세 조회 모두 그 점주의 `BILLED` 판정만 범위로 읽고 표 본문을 읽지 않는다. 점주의 소진 집계는 기록 시각이 아니라 영업일로 세어 같은 행의 예약과 같은 날의 예산을 가리킨다. 기록 시각으로 세던 때는 점주와 기록 시각을 함께 가진 인덱스가 없어, 30일 조회 한 번이 하루마다 그 점주의 전체 기간 판정을 표 본문까지 읽었다(#55).
 
 ### 노출부터 과금까지 사용하는 Valkey 키
 
