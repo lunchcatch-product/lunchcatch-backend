@@ -18,6 +18,7 @@ import com.lunchcatch.campaign.dto.CampaignCouponConditionRequest;
 import com.lunchcatch.campaign.entity.Campaign;
 import com.lunchcatch.campaign.exception.CampaignErrorCode;
 import com.lunchcatch.campaign.exception.CampaignException;
+import com.lunchcatch.campaign.poster.service.PosterUploadService;
 import com.lunchcatch.campaign.repository.CampaignRepository;
 import com.lunchcatch.global.entity.BaseTimeEntity;
 import com.lunchcatch.owner.contract.OwnerAccountStatus;
@@ -61,13 +62,16 @@ class CampaignCouponConditionServiceTest {
     private StoreQueryService storeQueryService;
     @Mock
     private TransactionTemplate transactionTemplate;
+    @Mock
+    private PosterUploadService posterUploadService;
 
     private CampaignCouponConditionService service;
 
     @BeforeEach
     void setUp() {
         service = new CampaignCouponConditionService(
-                campaignRepository, ownerStatusQuery, storeQueryService, transactionTemplate, FIXED_CLOCK);
+                campaignRepository, ownerStatusQuery, storeQueryService, posterUploadService, transactionTemplate,
+                FIXED_CLOCK);
         lenient().when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
             TransactionCallback<?> callback = invocation.getArgument(0);
             return callback.doInTransaction(null);
@@ -337,6 +341,61 @@ class CampaignCouponConditionServiceTest {
         verify(campaignRepository, never()).saveAndFlush(any());
         // 이어 쓰기는 새 캠페인을 만드는 게 아니라 "진행 중 1개" 제한을 볼 이유가 없다(#525).
         verify(campaignRepository, never()).existsByOwnerIdAndStatusNotIn(any(), any());
+    }
+
+    @Test
+    @DisplayName("DRAFT의 쿠폰 조건을 덮어쓰면 같은 트랜잭션에서 포스터의 할인과 시간 글자를 새 조건으로 다시 채운다(#49)")
+    void DRAFT를_덮어쓰면_포스터_글자를_다시_채운다() throws Exception {
+        Campaign existing = existingDraft();
+        setId(existing, 501L);
+        when(campaignRepository.findByStoreIdAndStatus(STORE_ID, CampaignStatus.DRAFT))
+                .thenReturn(Optional.of(existing));
+
+        service.handle(OWNER_ID, request());
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(transactionTemplate, posterUploadService);
+        order.verify(transactionTemplate).execute(any());
+        order.verify(posterUploadService).refillCouponTexts(existing, null);
+    }
+
+    @Test
+    @DisplayName("메뉴 할인이면 트랜잭션 전에 확인한 메뉴의 이름을 포스터 글자에 넘긴다(#49)")
+    void 메뉴_할인이면_확인한_메뉴_이름을_넘긴다() throws Exception {
+        Campaign existing = existingDraft();
+        setId(existing, 501L);
+        when(campaignRepository.findByStoreIdAndStatus(STORE_ID, CampaignStatus.DRAFT))
+                .thenReturn(Optional.of(existing));
+
+        service.handle(OWNER_ID, request(DiscountTargetType.MENU, DiscountType.AMOUNT, 3000, 42L));
+
+        verify(posterUploadService).refillCouponTexts(existing, "제육볶음");
+        verify(storeQueryService).findMenusByIdIn(List.of(42L));
+    }
+
+    @Test
+    @DisplayName("새로 만든 캠페인에는 포스터가 없어 포스터 글자를 다시 채우지 않는다(#49)")
+    void 새로_만들면_포스터_글자를_건드리지_않는다() throws Exception {
+        when(campaignRepository.findByStoreIdAndStatus(STORE_ID, CampaignStatus.DRAFT)).thenReturn(Optional.empty());
+        when(campaignRepository.saveAndFlush(any(Campaign.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.handle(OWNER_ID, request());
+
+        verifyNoInteractions(posterUploadService);
+    }
+
+    @Test
+    @DisplayName("DRAFT 제약 위반 뒤 재조회해 덮어쓰는 경로도 포스터 글자를 다시 채운다(#49)")
+    void 제약_위반_뒤_덮어써도_포스터_글자를_다시_채운다() throws Exception {
+        Campaign existing = existingDraft();
+        setId(existing, 501L);
+        when(campaignRepository.findByStoreIdAndStatus(STORE_ID, CampaignStatus.DRAFT))
+                .thenReturn(Optional.empty(), Optional.of(existing));
+        when(campaignRepository.saveAndFlush(any(Campaign.class)))
+                .thenThrow(new DataIntegrityViolationException("uk_campaign_draft_store"));
+
+        service.handle(OWNER_ID, request());
+
+        verify(posterUploadService).refillCouponTexts(existing, null);
     }
 
     /*

@@ -10,10 +10,12 @@ import com.lunchcatch.campaign.dto.CampaignCouponConditionResponse;
 import com.lunchcatch.campaign.entity.Campaign;
 import com.lunchcatch.campaign.exception.CampaignErrorCode;
 import com.lunchcatch.campaign.exception.CampaignException;
+import com.lunchcatch.campaign.poster.service.PosterUploadService;
 import com.lunchcatch.campaign.repository.CampaignRepository;
 import com.lunchcatch.global.exception.ConstraintViolations;
 import com.lunchcatch.owner.contract.OwnerAccountStatus;
 import com.lunchcatch.owner.contract.OwnerStatusQuery;
+import com.lunchcatch.store.contract.StoreMenuInfo;
 import com.lunchcatch.store.contract.StoreQueryService;
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -52,6 +54,7 @@ public class CampaignCouponConditionService {
     private final CampaignRepository campaignRepository;
     private final OwnerStatusQuery ownerStatusQuery;
     private final StoreQueryService storeQueryService;
+    private final PosterUploadService posterUploadService;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
 
@@ -61,10 +64,10 @@ public class CampaignCouponConditionService {
         validateDiscountValue(request.discountTargetType(), request.discountType(), request.discountValue());
         validateIssueQuantity(request.issueQuantity());
         validateUsableTime(request.usableStartTime(), request.usableEndTime());
-        validateTargetMenu(request);
+        String targetMenuName = findTargetMenuName(request);
 
         try {
-            return transactionTemplate.execute(status -> save(ownerId, request));
+            return transactionTemplate.execute(status -> save(ownerId, request, targetMenuName));
         } catch (DataIntegrityViolationException e) {
             if (!ConstraintViolations.isConstraintViolation(e, DRAFT_STORE_CONSTRAINT)) {
                 throw e;
@@ -78,7 +81,7 @@ public class CampaignCouponConditionService {
              * 재조회 후 덮어쓰기는 재시도가 아니라 원래 의도한 "이어 쓰기" 경로로 들어가는
              * 것일 뿐이다(#244, 2026-10-14 확정. campaign_장애_처리_설계.md에도 기록한다).
              */
-            return transactionTemplate.execute(status -> overwriteAfterConflict(ownerId, request));
+            return transactionTemplate.execute(status -> overwriteAfterConflict(ownerId, request, targetMenuName));
         } catch (ConcurrencyFailureException e) {
             /*
              * findByStoreIdAndStatus의 PESSIMISTIC_WRITE는 그 가게에 DRAFT가 하나도 없으면
@@ -90,13 +93,14 @@ public class CampaignCouponConditionService {
              * 이 가게의 DRAFT 한 행뿐이라 조건 확인 없이 바로 재조회해 덮어쓰는 경로로
              * 들어간다(코드래빗 리뷰로 찾음, #244).
              */
-            return transactionTemplate.execute(status -> overwriteAfterConflict(ownerId, request));
+            return transactionTemplate.execute(status -> overwriteAfterConflict(ownerId, request, targetMenuName));
         }
     }
 
-    private CampaignCouponConditionResult save(Long ownerId, CampaignCouponConditionRequest request) {
+    private CampaignCouponConditionResult save(
+            Long ownerId, CampaignCouponConditionRequest request, String targetMenuName) {
         return campaignRepository.findByStoreIdAndStatus(request.storeId(), CampaignStatus.DRAFT)
-                .map(existing -> overwrite(ownerId, existing, request))
+                .map(existing -> overwrite(ownerId, existing, request, targetMenuName))
                 .orElseGet(() -> create(ownerId, request));
     }
 
@@ -121,20 +125,24 @@ public class CampaignCouponConditionService {
         return new CampaignCouponConditionResult(toResponse(campaign), true);
     }
 
-    private CampaignCouponConditionResult overwriteAfterConflict(Long ownerId, CampaignCouponConditionRequest request) {
+    private CampaignCouponConditionResult overwriteAfterConflict(
+            Long ownerId, CampaignCouponConditionRequest request, String targetMenuName) {
         Campaign campaign = campaignRepository.findByStoreIdAndStatus(request.storeId(), CampaignStatus.DRAFT)
                 .orElseThrow(() -> new IllegalStateException(
                         "draft not found after unique constraint violation: storeId=" + request.storeId()));
-        return overwrite(ownerId, campaign, request);
+        return overwrite(ownerId, campaign, request, targetMenuName);
     }
 
     /*
      * 가게 소유를 이미 확인했으므로 그 가게의 DRAFT는 로그인한 점주의 것이어야 한다. 아니면 소유 확인이 생기기 전에
      * 만들어진 데이터이므로 덮어쓰지 않고 거절한다. 같은 가게를 가리키는 서로 다른 점주의 DRAFT가 있다는 뜻이라 운영이
      * 볼 수 있게 WARN 으로 남긴다.
+     *
+     * 덮어쓴 뒤 같은 트랜잭션에서 생성 포스터의 할인과 시간 글자를 새 조건으로 채운다(#49). 쿠폰과 포스터 글자가 함께
+     * 바뀌거나 함께 바뀌지 않아 둘이 어긋난 채 남지 않는다. 새로 만든 캠페인에는 포스터가 없어 create 는 부르지 않는다.
      */
     private CampaignCouponConditionResult overwrite(
-            Long ownerId, Campaign campaign, CampaignCouponConditionRequest request) {
+            Long ownerId, Campaign campaign, CampaignCouponConditionRequest request, String targetMenuName) {
         if (!campaign.getOwnerId().equals(ownerId)) {
             log.warn("event=CAMPAIGN_COUPON_CONDITION_FAILED reason=DRAFT_OWNER_MISMATCH errorCode={} ownerId={} "
                             + "campaignId={} draftOwnerId={}",
@@ -145,6 +153,7 @@ public class CampaignCouponConditionService {
                 request.discountTargetType(), request.discountType(), request.discountValue(), request.targetMenuId(),
                 request.issueQuantity(), request.usableStartTime(), request.usableEndTime(),
                 request.minOrderAmount(), request.notice());
+        posterUploadService.refillCouponTexts(campaign, targetMenuName);
         return new CampaignCouponConditionResult(toResponse(campaign), false);
     }
 
@@ -177,18 +186,22 @@ public class CampaignCouponConditionService {
      * 없거나 검증되지 않은 메뉴는 findMenusByIdIn 의 정상 목록에 들어오지 않으므로 한 번에 걸러진다. 이 메뉴는 포스터와
      * 쿠폰 준비에서도 그 이미지가 필요해 어차피 뒤에서 실패한다. MENU 인데 메뉴 ID 를 보내지 않은 것은 필수값 누락이라
      * 여기서 판단하지 않는다. 엔티티 검증(IllegalArgumentException)이 400 COMMON-002 로 거절하고, 이는 #874 이전과 같다.
+     * 확인한 메뉴의 이름은 포스터의 할인 글자에 쓰려고 돌려준다(#49). MENU 할인이 아니면 null 이다.
      */
-    private void validateTargetMenu(CampaignCouponConditionRequest request) {
+    private String findTargetMenuName(CampaignCouponConditionRequest request) {
         if (request.discountTargetType() != DiscountTargetType.MENU || request.targetMenuId() == null) {
-            return;
+            return null;
         }
-        boolean usable = storeQueryService.findMenusByIdIn(List.of(request.targetMenuId())).menus().stream()
-                .anyMatch(menu -> request.storeId().equals(menu.storeId()));
-        if (!usable) {
-            log.info("event=CAMPAIGN_COUPON_CONDITION_FAILED reason=TARGET_MENU_INVALID errorCode={} storeId={} menuId={}",
-                    CampaignErrorCode.TARGET_MENU_INVALID.getCode(), request.storeId(), request.targetMenuId());
-            throw new CampaignException(CampaignErrorCode.TARGET_MENU_INVALID);
-        }
+        return storeQueryService.findMenusByIdIn(List.of(request.targetMenuId())).menus().stream()
+                .filter(menu -> request.storeId().equals(menu.storeId()))
+                .map(StoreMenuInfo::menuName)
+                .findFirst()
+                .orElseThrow(() -> {
+                    log.info("event=CAMPAIGN_COUPON_CONDITION_FAILED reason=TARGET_MENU_INVALID errorCode={} "
+                                    + "storeId={} menuId={}",
+                            CampaignErrorCode.TARGET_MENU_INVALID.getCode(), request.storeId(), request.targetMenuId());
+                    return new CampaignException(CampaignErrorCode.TARGET_MENU_INVALID);
+                });
     }
 
     /*

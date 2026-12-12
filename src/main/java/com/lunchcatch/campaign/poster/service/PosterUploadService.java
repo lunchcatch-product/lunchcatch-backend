@@ -166,6 +166,24 @@ public class PosterUploadService {
                         rendered.html(), imageObjectKey)));
     }
 
+    /*
+     * 쿠폰 조건 저장(#49)이 DRAFT 캠페인을 잠근 트랜잭션 안에서 부른다. 생성 포스터의 할인과 시간 글자만 새 조건으로 채운다.
+     * 이미지와 점주가 고친 글자, 글자 크기는 saveGeneratedPoster 가 이어받는다.
+     * 메뉴 이름은 다른 도메인 조회라 부르는 쪽이 트랜잭션 전에 구해 넘긴다.
+     * 템플릿으로 만든 옛 포스터는 글자 칸 크기가 달라 바꾸지 않는다.
+     */
+    public void refillCouponTexts(Campaign campaign, String targetMenuName) {
+        posterRepository.findByCampaignId(campaign.getId())
+                .filter(poster -> poster.getTemplateId() == null)
+                .ifPresent(poster -> {
+                    String storeName = PosterSlots.read(poster.getSlotValues())
+                            .get(TemplateSlotValidator.EVENT_NAME_SLOT).baseText();
+                    PosterTexts texts = new PosterTexts(storeName, formatDiscount(campaign, targetMenuName),
+                            formatPeriod(campaign), CouponCondition.of(campaign));
+                    saveGeneratedPoster(campaign.getId(), texts, poster.getImageObjectKey());
+                });
+    }
+
     private void verifyUploaded(String objectKey) {
         HeadObjectResponse headObject;
         try {
@@ -266,12 +284,17 @@ public class PosterUploadService {
     }
 
     private String formatDiscount(Campaign campaign) {
+        String targetMenuName = campaign.getDiscountTargetType() == DiscountTargetType.ALL
+                ? null
+                : findMenuName(campaign.getId(), campaign.getTargetMenuId());
+        return formatDiscount(campaign, targetMenuName);
+    }
+
+    private String formatDiscount(Campaign campaign, String targetMenuName) {
         String valueText = campaign.getDiscountType() == DiscountType.PERCENT
                 ? campaign.getDiscountValue() + "%"
                 : campaign.getDiscountValue() + "원";
-        String targetText = campaign.getDiscountTargetType() == DiscountTargetType.ALL
-                ? "전체 메뉴"
-                : findMenuName(campaign.getId(), campaign.getTargetMenuId());
+        String targetText = campaign.getDiscountTargetType() == DiscountTargetType.ALL ? "전체 메뉴" : targetMenuName;
         return targetText + " " + valueText + " 할인";
     }
 
