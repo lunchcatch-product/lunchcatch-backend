@@ -117,7 +117,7 @@ reviews:
 
         경로 지시가 항목을 나열해 둔 경우는 그 번호와 문장을 쓴다.
         목록에 없는 항목으로 지적할 때는 가이드에서 번호와 문서를 찾아 같은 모양으로 쓴다.
-        저장소 이름은 lc-backend 다.
+        저장소 이름은 lunchcatch-backend 다.
 
         한 사안은 한 번만 지적한다. 여러 가이드가 같은 문제를 다룰 때는 CODEREVIEW.md 의
         "중복 지적 방지 소유권 우선순위" 표에 따라 그 사안을 소유한 가이드 하나만 기준으로 쓴다.
@@ -155,7 +155,7 @@ reviews:
         문서별로 묶고 해당 문서의 항목만 가운데점 없는 목록으로 나열한다.
         문서 이름은 링크로 걸고 전체 경로를 적지 않는다. 번호와 문장을 고쳐 쓰지 않는다.
 
-        근거 [effective-java-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/code-convention/effective-java-guideline.md)
+        근거 [effective-java-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/code-convention/effective-java-guideline.md)
 
         - `EJ-1-01` 생성자 대신 정적 팩터리 메서드라는 선택지를 검토했는가 (아이템 1)
         - `EJ-3-01` 접근 제어자를 최소한으로 두어 캡슐화했는가 (아이템 15)
@@ -168,19 +168,19 @@ reviews:
         - `EJ-9-04` 표준 예외를 우선 활용했는가 (아이템 72)
         - `EJ-9-06` 예외를 무시하지 않는가 (아이템 77)
 
-        근거 [qa-security-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-security-guideline.md)
+        근거 [qa-security-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-security-guideline.md)
 
         - `SEC-2-01` 쿼리를 문자열 연결로 조립하지 않는가
         - `SEC-2-02` 정렬 컬럼, 테이블명 등 바인딩 불가 요소를 화이트리스트로 검증하는가
         - `SEC-3-01` 모든 외부 입력을 서버에서 검증하는가
 
-        근거 [qa-observability-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-observability-guideline.md)
+        근거 [qa-observability-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-observability-guideline.md)
 
         - `OBS-3-03` 로그 레벨이 의미에 맞게 쓰이는가
         - `OBS-3-04` 개인정보와 인증 토큰이 남지 않는가
         - `OBS-7-01` 예외에 원인 추적에 필요한 식별자가 포함되는가
 
-        근거 [qa-maintainability-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-maintainability-guideline.md)
+        근거 [qa-maintainability-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-maintainability-guideline.md)
 
         - `MNT-3-02` 매직 넘버가 상수로 분리되어 있는가
         - `MNT-4-01` 이름이 역할을 드러내는가
@@ -207,7 +207,7 @@ reviews:
         문서별로 묶고 해당 문서의 항목만 가운데점 없는 목록으로 나열한다.
         문서 이름은 링크로 걸고 전체 경로를 적지 않는다. 번호와 문장을 고쳐 쓰지 않는다.
 
-        근거 [qa-data-integrity-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-data-integrity-guideline.md)
+        근거 [qa-data-integrity-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-data-integrity-guideline.md)
 
         - `DI-2-01` 갱신 손실 가능성이 있는 흐름에 잠금을 적용했는가
         - `DI-2-03` 잠금 획득 순서가 일정해 교착 상태(deadlock)를 유발하지 않는가
@@ -215,24 +215,24 @@ reviews:
         - `DI-4-02` 트랜잭션 안에서 외부 API를 호출하지 않는가
         - `DI-4-03` 트랜잭션이 필요 이상으로 길지 않은가
 
-        근거 [qa-reliability-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-reliability-guideline.md)
+        근거 [qa-reliability-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-reliability-guideline.md)
 
         - `REL-2-01` 모든 외부 호출에 연결 타임아웃과 읽기 타임아웃이 설정되어 있는가
         - `REL-2-04` 재시도 대상 연산이 멱등한가
         - `REL-2-06` 재시도 간격에 지수 백오프와 지터를 적용했는가
         - `REL-2-07` 재시도 횟수에 상한이 있는가
 
-        근거 [qa-performance-efficiency-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-performance-efficiency-guideline.md)
+        근거 [qa-performance-efficiency-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-performance-efficiency-guideline.md)
 
         - `PERF-2-01` 컬렉션 조회 후 루프에서 연관 엔티티에 접근하지 않는가 (N+1)
         - `PERF-2-02` 목록 조회에서 건별 집계 쿼리를 반복하지 않는가
 
-        근거 [qa-maintainability-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-maintainability-guideline.md)
+        근거 [qa-maintainability-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-maintainability-guideline.md)
 
         - `MNT-2-02` 외부 의존성이 구현체가 아니라 추상화에 의존하는가
         - `MNT-2-03` 시간, 랜덤, 현재 사용자 같은 암묵적 의존이 주입 가능한가
 
-        근거 [domain-boundary-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/code-convention/domain-boundary-guideline.md)
+        근거 [domain-boundary-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/code-convention/domain-boundary-guideline.md)
 
         - `DPB-2-03` 다른 도메인의 데이터를 그 도메인이 공개한 `contract` 로만 다루는가
 
@@ -250,7 +250,7 @@ reviews:
         문서별로 묶고 해당 문서의 항목만 가운데점 없는 목록으로 나열한다.
         문서 이름은 링크로 걸고 전체 경로를 적지 않는다. 번호와 문장을 고쳐 쓰지 않는다.
 
-        근거 [entity-creation-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/code-convention/entity-creation-guideline.md)
+        근거 [entity-creation-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/code-convention/entity-creation-guideline.md)
 
         - `EC-1-01` 엔티티에 `@Setter`, `@Data`가 붙어 있지 않은가
         - `EC-1-02` 클래스 레벨 `@Builder`, `@AllArgsConstructor`가 없는가
@@ -265,7 +265,7 @@ reviews:
         - `EC-3-04` `@EqualsAndHashCode`를 쓰지 않고 직접 작성했는가
         - `EC-4-02` `@Enumerated(EnumType.STRING)`을 명시했는가
 
-        근거 [jpa-association-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/code-convention/jpa-association-guideline.md)
+        근거 [jpa-association-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/code-convention/jpa-association-guideline.md)
 
         - `AGG-1-01` 다른 도메인 엔티티를 객체로 참조하지 않고 ID 필드로 두었는가
         - `AGG-4-01` `@ManyToOne` 과 `@OneToOne` 에 `fetch = FetchType.LAZY` 를 명시했는가
@@ -285,12 +285,12 @@ reviews:
         문서별로 묶고 해당 문서의 항목만 가운데점 없는 목록으로 나열한다.
         문서 이름은 링크로 걸고 전체 경로를 적지 않는다. 번호와 문장을 고쳐 쓰지 않는다.
 
-        근거 [jpa-association-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/code-convention/jpa-association-guideline.md)
+        근거 [jpa-association-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/code-convention/jpa-association-guideline.md)
 
         - `AGG-1-03` 여러 건을 읽을 때 ID 목록으로 한 번에 받는 메서드를 쓰는가
         - `AGG-3-03` 저장소를 애그리거트 루트에만 두었는가
 
-        근거 [qa-performance-efficiency-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-performance-efficiency-guideline.md)
+        근거 [qa-performance-efficiency-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-performance-efficiency-guideline.md)
 
         - `PERF-2-01` 컬렉션 조회 후 루프에서 연관 엔티티에 접근하지 않는가 (N+1)
 
@@ -306,7 +306,7 @@ reviews:
         문서별로 묶고 해당 문서의 항목만 가운데점 없는 목록으로 나열한다.
         문서 이름은 링크로 걸고 전체 경로를 적지 않는다. 번호와 문장을 고쳐 쓰지 않는다.
 
-        근거 [domain-boundary-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/code-convention/domain-boundary-guideline.md)
+        근거 [domain-boundary-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/code-convention/domain-boundary-guideline.md)
 
         - `DPB-1-01` 공개할 것을 `{도메인}/contract/` 에 두고 나머지를 계층 폴더에 두었는가
         - `DPB-1-02` `contract` 에 인터페이스와 record, enum 만 두었는가
@@ -324,7 +324,7 @@ reviews:
         문서별로 묶고 해당 문서의 항목만 가운데점 없는 목록으로 나열한다.
         문서 이름은 링크로 걸고 전체 경로를 적지 않는다. 번호와 문장을 고쳐 쓰지 않는다.
 
-        근거 [domain-boundary-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/code-convention/domain-boundary-guideline.md)
+        근거 [domain-boundary-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/code-convention/domain-boundary-guideline.md)
 
         - `DPB-4-03` 이벤트 타입을 발행 도메인의 `contract` 에 두었는가
         - `DPB-4-04` 새 이벤트를 만들 때 2.4절 표와 `ArchitectureTest.EVENT_HOME` 을 함께 고쳤는가
@@ -343,7 +343,7 @@ reviews:
         문서별로 묶고 해당 문서의 항목만 가운데점 없는 목록으로 나열한다.
         문서 이름은 링크로 걸고 전체 경로를 적지 않는다. 번호와 문장을 고쳐 쓰지 않는다.
 
-        근거 [api-design-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/code-convention/api-design-guideline.md)
+        근거 [api-design-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/code-convention/api-design-guideline.md)
 
         - `API-2-03` 리소스 이름이 계층을 드러내는 경로 형식인가
         - `API-3-01` 표준 메서드(Get, List, Create, Update, Delete)로 표현 가능한 동작을 커스텀으로 만들지 않았는가
@@ -356,7 +356,7 @@ reviews:
         - `API-7-03` 오류 응답이 표준 구조와 표준 코드를 따르는가
         - `API-7-04` 오류 메시지가 간결하면서 해결 방향을 제시하고, 내부 구현이나 민감 정보를 노출하지 않는가
 
-        근거 [qa-maintainability-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-maintainability-guideline.md)
+        근거 [qa-maintainability-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-maintainability-guideline.md)
 
         - `MNT-2-01` Controller에 비즈니스 로직이 없는가
 
@@ -380,13 +380,13 @@ reviews:
         문서별로 묶고 해당 문서의 항목만 가운데점 없는 목록으로 나열한다.
         문서 이름은 링크로 걸고 전체 경로를 적지 않는다. 번호와 문장을 고쳐 쓰지 않는다.
 
-        근거 [qa-security-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-security-guideline.md)
+        근거 [qa-security-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-security-guideline.md)
 
         - `SEC-1-01` 리소스 접근 시 소유권 또는 권한을 검증하는가
         - `SEC-1-02` 검증을 클라이언트가 보낸 식별자가 아니라 인증 주체 기준으로 하는가
         - `SEC-1-03` 목록 조회에서도 소유자 조건이 쿼리에 포함되는가
 
-        근거 [domain-boundary-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/code-convention/domain-boundary-guideline.md)
+        근거 [domain-boundary-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/code-convention/domain-boundary-guideline.md)
 
         - `DPB-3-04` 도메인마다 권한 검사를 따로 만들지 않고 `auth` 를 가져다 쓰는가
 
@@ -411,7 +411,7 @@ reviews:
         문서별로 묶고 해당 문서의 항목만 가운데점 없는 목록으로 나열한다.
         문서 이름은 링크로 걸고 전체 경로를 적지 않는다. 번호와 문장을 고쳐 쓰지 않는다.
 
-        근거 [unit-testing-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/code-convention/unit-testing-guideline.md)
+        근거 [unit-testing-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/code-convention/unit-testing-guideline.md)
 
         - `UT-1-01` 회귀 방어: 테스트가 실제 버그를 잡아내는가
         - `UT-1-02` 리팩터링 내성: 동작이 그대로인데 내부 구현만 바꿔도 테스트가 깨지지 않는가
@@ -463,18 +463,18 @@ reviews:
         문서별로 묶고 해당 문서의 항목만 가운데점 없는 목록으로 나열한다.
         문서 이름은 링크로 걸고 전체 경로를 적지 않는다. 번호와 문장을 고쳐 쓰지 않는다.
 
-        근거 [qa-data-integrity-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-data-integrity-guideline.md)
+        근거 [qa-data-integrity-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-data-integrity-guideline.md)
 
         - `DI-3-01` 유일성이 필요한 값에 UNIQUE 제약이 있는가
         - `DI-3-02` 값 범위 규칙이 CHECK 제약으로도 표현되어 있는가
         - `DI-3-03` 참조 무결성이 필요한 곳에 외래 키가 있는가
         - `DI-3-04` NOT NULL이 필요한 컬럼에 지정되어 있는가
 
-        근거 [qa-performance-efficiency-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-performance-efficiency-guideline.md)
+        근거 [qa-performance-efficiency-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-performance-efficiency-guideline.md)
 
         - `PERF-2-03` 조회 조건에 맞는 인덱스가 있고 실제로 타는가
 
-        근거 [qa-compatibility-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-compatibility-guideline.md)
+        근거 [qa-compatibility-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-compatibility-guideline.md)
 
         - `CMP-5-02` 컬럼 제거를 단계로 나눴는가
 
@@ -503,7 +503,7 @@ reviews:
         문서별로 묶고 해당 문서의 항목만 가운데점 없는 목록으로 나열한다.
         문서 이름은 링크로 걸고 전체 경로를 적지 않는다. 번호와 문장을 고쳐 쓰지 않는다.
 
-        근거 [qa-reliability-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-reliability-guideline.md)
+        근거 [qa-reliability-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-reliability-guideline.md)
 
         - `REL-2-03` DB 커넥션 획득과 쿼리 실행에도 타임아웃이 있는가
         - `REL-2-09` 실패율이 임계치를 넘으면 호출을 끊고 빠르게 실패하는가
@@ -511,11 +511,11 @@ reviews:
         - `REL-5-03` 종료 시 처리 중인 요청을 마치고 내려가는가 (graceful shutdown)
         - `REL-5-04` liveness가 외부 의존성 상태에 좌우되지 않는가
 
-        근거 [qa-security-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-security-guideline.md)
+        근거 [qa-security-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-security-guideline.md)
 
         - `SEC-3-05` 요청 본문 크기 상한이 설정되어 있는가
 
-        근거 [qa-observability-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-observability-guideline.md)
+        근거 [qa-observability-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-observability-guideline.md)
 
         - `OBS-3-01` 구조화된 형식(JSON)으로 남는가
         - `OBS-4-01` RED 또는 USE 관점의 기본 지표를 노출하는가
@@ -544,7 +544,7 @@ reviews:
         문서별로 묶고 해당 문서의 항목만 가운데점 없는 목록으로 나열한다.
         문서 이름은 링크로 걸고 전체 경로를 적지 않는다. 번호와 문장을 고쳐 쓰지 않는다.
 
-        근거 [qa-reliability-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-reliability-guideline.md)
+        근거 [qa-reliability-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-reliability-guideline.md)
 
         - `REL-2-03` DB 커넥션 획득과 쿼리 실행에도 타임아웃이 있는가
         - `REL-2-09` 실패율이 임계치를 넘으면 호출을 끊고 빠르게 실패하는가
@@ -552,11 +552,11 @@ reviews:
         - `REL-5-03` 종료 시 처리 중인 요청을 마치고 내려가는가 (graceful shutdown)
         - `REL-5-04` liveness가 외부 의존성 상태에 좌우되지 않는가
 
-        근거 [qa-security-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-security-guideline.md)
+        근거 [qa-security-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-security-guideline.md)
 
         - `SEC-3-05` 요청 본문 크기 상한이 설정되어 있는가
 
-        근거 [qa-observability-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/software-quality/qa-observability-guideline.md)
+        근거 [qa-observability-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/software-quality/qa-observability-guideline.md)
 
         - `OBS-3-01` 구조화된 형식(JSON)으로 남는가
         - `OBS-4-01` RED 또는 USE 관점의 기본 지표를 노출하는가
@@ -572,7 +572,7 @@ reviews:
         문서별로 묶고 해당 문서의 항목만 가운데점 없는 목록으로 나열한다.
         문서 이름은 링크로 걸고 전체 경로를 적지 않는다. 번호와 문장을 고쳐 쓰지 않는다.
 
-        근거 [build-gate-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/code-convention/build-gate-guideline.md)
+        근거 [build-gate-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/code-convention/build-gate-guideline.md)
 
         - `BLD-1-01` JaCoCo 대상이 `com.lunchcatch.*.service.*`로 좁혀져 있는가
         - `BLD-1-02` 판정 단위가 클래스별(`element = 'CLASS'`), 카운터가 메서드(`counter = 'METHOD'`)인가
@@ -600,7 +600,7 @@ reviews:
         문서별로 묶고 해당 문서의 항목만 가운데점 없는 목록으로 나열한다.
         문서 이름은 링크로 걸고 전체 경로를 적지 않는다. 번호와 문장을 고쳐 쓰지 않는다.
 
-        근거 [build-gate-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/code-convention/build-gate-guideline.md)
+        근거 [build-gate-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/code-convention/build-gate-guideline.md)
 
         - `BLD-3-04` CodeRabbit 의 `reviews.auto_review.base_branches` 에 `develop` 이 있는가
         - `BLD-3-05` 자동 리뷰를 건너뛰는 수단을 두지 않았는가
@@ -626,7 +626,7 @@ reviews:
         문서별로 묶고 해당 문서의 항목만 가운데점 없는 목록으로 나열한다.
         문서 이름은 링크로 걸고 전체 경로를 적지 않는다. 번호와 문장을 고쳐 쓰지 않는다.
 
-        근거 [build-gate-guideline.md](https://github.com/lunch-catch/lc-backend/blob/main/docs/code-convention/build-gate-guideline.md)
+        근거 [build-gate-guideline.md](https://github.com/lunchcatch-product/lunchcatch-backend/blob/main/docs/code-convention/build-gate-guideline.md)
 
         - `BLD-2-01` SonarQube Quality Gate가 커버리지를 판정하지 않는가
         - `BLD-2-02` 정적 분석 차단 조건이 신규 `Blocker` 이슈 0건인가
