@@ -561,6 +561,16 @@ class PosterUploadServiceTest {
     }
 
     @Test
+    @DisplayName("생성 포스터의 글자를 만들 때 캠페인이 없으면 CAMPAIGN-005 이다")
+    void 글자를_만들_캠페인이_없으면_거부한다() {
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.textsFor(CAMPAIGN_ID))
+                .isInstanceOfSatisfying(CampaignException.class, e ->
+                        assertThat(e.getErrorCode()).isEqualTo(CampaignErrorCode.CAMPAIGN_NOT_OWNED));
+    }
+
+    @Test
     @DisplayName("생성 이미지로 처음 만든 포스터는 템플릿 없이 서버 레이아웃에 글자와 이미지를 채운다")
     void 생성_이미지로_포스터를_만든다() {
         when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.empty());

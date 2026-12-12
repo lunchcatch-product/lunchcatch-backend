@@ -266,9 +266,17 @@ class PosterGenerationProcessorTest {
     @Test
     @DisplayName("넘긴 요청은 실행기에서 처리한다")
     void 넘긴_요청은_실행기에서_처리한다() {
+        doAnswer(invocation -> {
+            Runnable task = invocation.getArgument(0);
+            task.run();
+            return null;
+        }).when(executor).execute(any(Runnable.class));
+        givenGenerated(Optional.empty());
+
         processor.dispatch(GENERATION_ID);
 
         verify(executor).execute(any(Runnable.class));
+        assertFailed(PosterGenerationFailure.GENERATION_FAILED.code());
     }
 
     private void givenGenerated(Optional<Path> result) {

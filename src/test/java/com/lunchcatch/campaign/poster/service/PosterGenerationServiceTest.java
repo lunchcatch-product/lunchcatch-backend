@@ -284,6 +284,17 @@ class PosterGenerationServiceTest {
     }
 
     @Test
+    @DisplayName("사진을 확인하는 사이 캠페인이 사라지면 잠글 때 CAMPAIGN-005 로 거부한다")
+    void 잠글_때_캠페인이_없으면_거부한다() {
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(OWNER_ID)));
+        when(campaignRepository.findByIdForUpdate(CAMPAIGN_ID)).thenReturn(Optional.empty());
+
+        assertErrorCode(() -> service.request(OWNER_ID, CAMPAIGN_ID, request(null)),
+                CampaignErrorCode.CAMPAIGN_NOT_OWNED);
+        verify(generationRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("상태 조회는 실패 사유와 끝난 시각을 돌려준다")
     void 상태를_조회한다() {
         when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(OWNER_ID)));
