@@ -113,6 +113,7 @@ campaign/poster/
 | `PosterModerationService.moderate(campaignId)` | 캠페인 활성화(47행, `CampaignActivationService`) |
 | `PosterGenerationProcessor.dispatch(generationId)` | `PosterGenerationService`. 생성 요청을 커밋한 뒤 같은 서버에서 부른다 |
 | `PosterGenerationService.failUnfinished()` | `PosterGenerationCleanupJob`. 배치 서버의 스케줄러가 부른다 |
+| `PosterUploadService.refillCouponTexts(campaign, targetMenuName)` | 쿠폰 조건 저장(`CampaignCouponConditionService`). `DRAFT` 를 덮어쓴 같은 트랜잭션에서 부른다 |
 
 ## 6. 주요 흐름
 
@@ -159,7 +160,8 @@ sequenceDiagram
     alt 글자가 있다
         P->>C: 다시 생성(1회)
     end
-    P->>DB: 캠페인 잠금, DRAFT 확인, 행 잠금, 포스터 저장, SUCCEEDED
+    P->>DB: 지금의 쿠폰 조건과 가게 이름으로 글자 계산
+    P->>DB: 캠페인 잠금, DRAFT 확인, 쿠폰 조건 대조, 행 잠금, 포스터 저장, SUCCEEDED
 ```
 
 ## 7. 트랜잭션과 동시성
@@ -191,6 +193,11 @@ Codex 전용 실행기(`posterGenerationExecutor`)에 넘기고 응답한다. �
 **저장은 캠페인 잠금 안에서 한다.** 포스터를 쓰기 전에 캠페인 행을 `findByIdForUpdate` 로 잠그고 `DRAFT` 를 다시 본다.
 텍스트 수정과 활성화도 같은 잠금을 거쳐 셋의 순서가 정해진다. 그다음 생성 요청 행을 잠가 `RUNNING` 인지 본다. 정리 작업이
 먼저 끝낸 요청이면 포스터를 쓰지 않는다. 캠페인을 먼저 잠그는 순서는 요청 접수와 같다.
+
+**쿠폰 조건이 바뀌면 생성 포스터의 할인과 시간 글자를 맞춘다.** 쿠폰 조건 저장은 `DRAFT` 를 잠가 덮어쓴 같은 트랜잭션에서
+`refillCouponTexts` 를 불러 두 글자만 새 조건으로 다시 채운다. 생성 처리는 이미지를 만든 뒤 저장 트랜잭션 바로 앞에서 글자를
+계산한다. 생성에 걸리는 1분 넘는 동안 바뀐 쿠폰 조건은 이렇게 담긴다. 글자를 계산한 뒤 잠그기 전에 쿠폰 조건이 바뀌면 잠금 안에서
+조건을 대조해 `POSTER-032` 로 끝낸다. 남는 한계는 "12. 테스트와 한계" 에 적는다.
 
 ## 8. 외부 API
 
@@ -266,4 +273,5 @@ API 요금이 들고, ChatGPT 로그인은 구독 플랜의 사용 한도 안에
 | 형식과 크기 | DetectText 는 JPEG, PNG 와 S3 15MB 까지만 받는다. 업로드가 같은 두 형식과 10MB 상한을 이미 지킨다. 생성 이미지의 형식과 크기 상한은 아직 정하지 않았고, 정할 때 이 제약을 지킨다 |
 | 한글 검출 | DetectText 가 한글을 얼마나 읽는지 확인하지 않았다. 못 읽으면 이미지 모델이 그린 한글을 놓쳐 생성 직후 검사와 검수의 글자 비율이 모두 낮게 나온다 |
 | Codex 인증 | 실제 Codex 생성은 로컬에서 ChatGPT 로그인으로만 확인했다. API 서버마다 따로 로그인한 인증 파일로 도는지와 재배포 뒤에도 갱신된 파일이 남는지는 확인하지 않았다 |
+| 생성 중 쿠폰 변경 | 생성 처리가 글자를 계산한 뒤 캠페인을 잠그기까지 수 밀리초 사이에 쿠폰 조건이 저장되면, 생성은 `POSTER-032` 로 끝나고 점주가 새 `requestId` 로 다시 요청해야 한다. 잠금 안에서 계산하면 실패 없이 새 조건을 담을 수 있지만, 잠금을 잡은 채 store 를 읽게 되어 그렇게 하지 않았다 |
 | 생성 품질 | 이미지 모델이 사진을 얼마나 그대로 살리는지, 글자 자리를 비워 두라는 지시를 따르는지는 서버가 검증하지 못한다. 점주가 미리보기를 보고 다시 생성한다 |
