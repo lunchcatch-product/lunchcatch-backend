@@ -18,10 +18,6 @@ import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.regions.Region;
-import software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient;
-import software.amazon.awssdk.services.bedrockruntime.model.ContentBlock;
-import software.amazon.awssdk.services.bedrockruntime.model.ConversationRole;
-import software.amazon.awssdk.services.bedrockruntime.model.Message;
 import software.amazon.awssdk.services.s3.S3Client;
 
 /*
@@ -76,23 +72,6 @@ class AwsSdkCallMetricsInterceptorTest {
         Timer failure = registry.get(AwsSdkCallMetricsInterceptor.METRIC)
                 .tags("service", "S3", "operation", "HeadBucket", "outcome", "failure", "model", "none").timer();
         assertThat(failure.count()).isEqualTo(1);
-    }
-
-    // LLM 은 모델마다 정상 시간이 크게 달라 모델로 나눠 본다
-    @Test
-    @DisplayName("Bedrock 호출은 요청의 모델을 꼬리표로 단다")
-    void Bedrock_호출은_모델을_꼬리표로_단다() {
-        try (BedrockRuntimeClient bedrock = BedrockRuntimeClient.builder().endpointOverride(endpoint)
-                .region(Region.AP_NORTHEAST_1).credentialsProvider(credentials()).build()) {
-            assertThatThrownBy(() -> bedrock.converse(c -> c.modelId("missing-model")
-                    .messages(Message.builder().role(ConversationRole.USER)
-                            .content(ContentBlock.fromText("안녕")).build())))
-                    .isInstanceOf(SdkException.class);
-        }
-
-        Timer converse = registry.get(AwsSdkCallMetricsInterceptor.METRIC)
-                .tags("operation", "Converse", "model", "missing-model", "outcome", "failure").timer();
-        assertThat(converse.count()).isEqualTo(1);
     }
 
     // 0 인 시점이 있어야 increase() 가 첫 실패를 센다

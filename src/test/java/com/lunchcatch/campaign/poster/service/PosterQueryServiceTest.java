@@ -15,7 +15,7 @@ import com.lunchcatch.campaign.entity.Campaign;
 import com.lunchcatch.campaign.exception.CampaignErrorCode;
 import com.lunchcatch.campaign.exception.CampaignException;
 import com.lunchcatch.campaign.exception.PosterErrorCode;
-import com.lunchcatch.campaign.poster.dto.PosterCreateResponse;
+import com.lunchcatch.campaign.poster.dto.OwnerPosterResponse;
 import com.lunchcatch.campaign.poster.dto.PosterResponse;
 import com.lunchcatch.campaign.poster.entity.Poster;
 import com.lunchcatch.campaign.poster.repository.PosterRepository;
@@ -57,10 +57,9 @@ class PosterQueryServiceTest {
         when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(CampaignStatus.DRAFT)));
         when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(poster()));
 
-        PosterCreateResponse response = service.findForOwner(OWNER_ID, CAMPAIGN_ID);
+        OwnerPosterResponse response = service.findForOwner(OWNER_ID, CAMPAIGN_ID);
 
         assertThat(response.campaignId()).isEqualTo(CAMPAIGN_ID);
-        assertThat(response.templateId()).isEqualTo(TEMPLATE_ID);
         assertThat(response.html()).isEqualTo("<div>html</div>");
     }
 
@@ -235,7 +234,7 @@ class PosterQueryServiceTest {
                 "<p data-slot=\"discount\" style=\"font-size:18px\">1000원 할인 오늘만</p>", "campaigns/501/poster/x.jpg");
         when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(withSlots));
 
-        PosterCreateResponse response = service.findForOwner(OWNER_ID, CAMPAIGN_ID);
+        OwnerPosterResponse response = service.findForOwner(OWNER_ID, CAMPAIGN_ID);
 
         assertThat(response.slots().eventName().text()).isEqualTo("분식집");
         assertThat(response.slots().eventName().fontSizePx()).isEqualTo(30);

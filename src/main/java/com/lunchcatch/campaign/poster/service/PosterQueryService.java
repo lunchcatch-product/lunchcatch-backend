@@ -8,7 +8,7 @@ import com.lunchcatch.campaign.exception.CampaignErrorCode;
 import com.lunchcatch.campaign.exception.CampaignException;
 import com.lunchcatch.campaign.exception.PosterErrorCode;
 import com.lunchcatch.campaign.poster.PosterSlots;
-import com.lunchcatch.campaign.poster.dto.PosterCreateResponse;
+import com.lunchcatch.campaign.poster.dto.OwnerPosterResponse;
 import com.lunchcatch.campaign.poster.dto.PosterResponse;
 import com.lunchcatch.campaign.poster.entity.Poster;
 import com.lunchcatch.campaign.poster.repository.PosterRepository;
@@ -60,14 +60,14 @@ public class PosterQueryService {
             .build();
 
     /** 캠페인 상태와 무관하게, 본인 소유 캠페인의 포스터를 돌려준다. */
-    public PosterCreateResponse findForOwner(Long ownerId, Long campaignId) {
+    public OwnerPosterResponse findForOwner(Long ownerId, Long campaignId) {
         campaignRepository.findById(campaignId)
                 .filter(found -> found.getOwnerId().equals(ownerId))
                 .orElseThrow(() -> new CampaignException(CampaignErrorCode.CAMPAIGN_NOT_OWNED));
         Poster poster = posterRepository.findByCampaignId(campaignId)
                 .orElseThrow(() -> new CampaignException(PosterErrorCode.POSTER_NOT_SAVED));
-        return new PosterCreateResponse(
-                poster.getId(), campaignId, poster.getTemplateId(), poster.getTitle(), poster.getHtmlContent(),
+        return new OwnerPosterResponse(
+                poster.getId(), campaignId, poster.getTitle(), poster.getHtmlContent(),
                 PosterSlots.view(poster.getSlotValues(), poster.getHtmlContent()));
     }
 

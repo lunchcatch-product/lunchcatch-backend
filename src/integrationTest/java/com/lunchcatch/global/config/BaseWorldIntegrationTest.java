@@ -3,8 +3,7 @@ package com.lunchcatch.global.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.lunchcatch.IntegrationTestSupport;
-import com.lunchcatch.campaign.template.TemplateHtmlSanitizer;
-import com.lunchcatch.campaign.template.TemplateSlotValidator;
+import com.lunchcatch.campaign.poster.PosterSlotValidator;
 import com.lunchcatch.global.config.DomainFlywayMigrator.BaseSettings;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -187,14 +186,13 @@ class BaseWorldIntegrationTest extends IntegrationTestSupport {
                 + "WHERE campaign_id >= 10000000 AND discount_target_type = 'MENU'", String.class))
                 .containsExactlyInAnyOrder("PERCENT", "AMOUNT");
 
-        // 선착순 쿠폰 전단지 10종은 게시되고 활성이며 앱의 템플릿 규칙(허용 태그, 슬롯 넷)을 지킨다 (#886)
+        // 선착순 쿠폰 전단지 10종은 게시되고 활성이며 포스터의 슬롯 규칙(슬롯 넷)을 지킨다 (#886)
         assertThat(jdbc.queryForList("SELECT html_content FROM template WHERE template_id BETWEEN 10000001 AND 10000010 "
                 + "AND status = 'PUBLISHED' AND active = 1", String.class))
                 .hasSize(10)
                 .allSatisfy(html -> {
-                    assertThat(new TemplateHtmlSanitizer().sanitize(html).removedElements()).isEmpty();
-                    new TemplateSlotValidator().validate(html);
-                    // 생성기 지침: 슬롯 넷 말고 글자를 넣지 않고, 글꼴은 sans-serif 나 serif 기본값만 쓴다
+                    new PosterSlotValidator().validate(html);
+                    // 슬롯 넷 말고 글자를 넣지 않고, 글꼴은 sans-serif 나 serif 기본값만 쓴다
                     assertThat(html.replaceAll("<[^>]+>", "").replace("이벤트명", "").replace("할인 내용", "").replace("기간", ""))
                             .isBlank();
                     assertThat(html).doesNotContainPattern("font-family:(?!sans-serif|serif)");

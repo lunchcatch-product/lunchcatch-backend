@@ -20,7 +20,7 @@ public record PosterSlotsResponse(
             @Schema(description = "화면에 나가는 가게명 텍스트입니다.", example = "런치캐치 시연 분식")
             String text,
 
-            @Schema(description = "글자 크기(px)입니다. 템플릿이 px 로 정하지 않았으면 null 입니다.", example = "32")
+            @Schema(description = "글자 크기(px)입니다. 템플릿으로 만든 옛 포스터에서 템플릿이 px 로 정하지 않았으면 null 입니다.", example = "32")
             Integer fontSizePx
     ) {
     }
@@ -32,7 +32,7 @@ public record PosterSlotsResponse(
             @Schema(description = "기본 문구 뒤에 붙인 텍스트입니다. 없으면 빈 문자열입니다.", example = "(1인 1개)")
             String suffix,
 
-            @Schema(description = "글자 크기(px)입니다. 템플릿이 px 로 정하지 않았으면 null 입니다.", example = "26")
+            @Schema(description = "글자 크기(px)입니다. 템플릿으로 만든 옛 포스터에서 템플릿이 px 로 정하지 않았으면 null 입니다.", example = "26")
             Integer fontSizePx
     ) {
     }

@@ -166,8 +166,6 @@ dependencies {
     implementation platform('software.amazon.awssdk:bom:2.46.7')
     implementation 'software.amazon.awssdk:s3'
     implementation 'software.amazon.awssdk:apache5-client'
-    // 템플릿 생성 LLM 호출(Bedrock Converse). 연결 타임아웃은 위 apache5-client를 그대로 재사용한다.
-    implementation 'software.amazon.awssdk:bedrockruntime'
     // 포스터 자동 검수가 이미지 속 글자를 찾는다(Rekognition DetectText, #535).
     implementation 'software.amazon.awssdk:rekognition'
 
@@ -234,10 +232,7 @@ dependencies {
     testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     testImplementation 'org.testcontainers:testcontainers-mysql'
 
-    /*
-     * LLM 이 만든 템플릿 HTML 을 파싱하고 정화한다.
-     * 정화 규칙은 TemplateHtmlSanitizer 가 갖는다.
-     */
+    // 포스터 HTML 의 슬롯을 읽고 채운다.
     implementation 'org.jsoup:jsoup:1.23.2'
 }
 

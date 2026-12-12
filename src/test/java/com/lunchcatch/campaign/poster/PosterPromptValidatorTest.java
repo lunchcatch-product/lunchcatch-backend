@@ -1,4 +1,4 @@
-package com.lunchcatch.campaign.template;
+package com.lunchcatch.campaign.poster;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -11,9 +11,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-class TemplatePromptValidatorTest {
+class PosterPromptValidatorTest {
 
-    private final TemplatePromptValidator validator = new TemplatePromptValidator();
+    private final PosterPromptValidator validator = new PosterPromptValidator();
 
     @ParameterizedTest
     @ValueSource(strings = {
@@ -238,7 +238,7 @@ class TemplatePromptValidatorTest {
     @Test
     @DisplayName("규칙 파일이 없으면 서버가 뜨지 않게 예외를 던진다")
     void 규칙_파일이_없으면_예외를_던진다() {
-        assertThatThrownBy(() -> new TemplatePromptValidator("campaign/prompt/none.txt"))
+        assertThatThrownBy(() -> new PosterPromptValidator("campaign/prompt/none.txt"))
                 .isInstanceOf(IllegalStateException.class);
     }
 

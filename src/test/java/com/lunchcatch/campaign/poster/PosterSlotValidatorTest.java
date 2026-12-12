@@ -1,4 +1,4 @@
-package com.lunchcatch.campaign.template;
+package com.lunchcatch.campaign.poster;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -9,7 +9,7 @@ import com.lunchcatch.campaign.exception.PosterErrorCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-class TemplateSlotValidatorTest {
+class PosterSlotValidatorTest {
 
     private static final String VALID = "<div>"
             + "<h1 data-slot=\"eventName\">title</h1>"
@@ -18,7 +18,7 @@ class TemplateSlotValidatorTest {
             + "<img data-slot=\"image\" alt=\"menu\">"
             + "</div>";
 
-    private final TemplateSlotValidator validator = new TemplateSlotValidator();
+    private final PosterSlotValidator validator = new PosterSlotValidator();
 
     @Test
     @DisplayName("슬롯 네 개가 각각 하나씩 허용된 태그에 있으면 통과한다")
@@ -27,7 +27,13 @@ class TemplateSlotValidatorTest {
     }
 
     @Test
-    @DisplayName("광고 표시(adLabel)가 있어도 없어도 통과한다(옛 템플릿 호환, #628)")
+    @DisplayName("서버 레이아웃은 슬롯 규칙을 지킨다")
+    void 서버_레이아웃은_슬롯_규칙을_지킨다() {
+        assertThatCode(() -> validator.validate(PosterLayout.HTML)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("광고 표시(adLabel)가 있어도 없어도 통과한다(#628)")
     void adLabel은_요구하지도_막지도_않는다() {
         String legacy = VALID.replace("<h1", "<span data-slot=\"adLabel\">ad</span><h1");
 

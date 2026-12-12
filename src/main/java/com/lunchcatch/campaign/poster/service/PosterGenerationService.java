@@ -13,7 +13,7 @@ import com.lunchcatch.campaign.poster.entity.PosterGenerationFailure;
 import com.lunchcatch.campaign.poster.entity.PosterGenerationStatus;
 import com.lunchcatch.campaign.poster.repository.PosterGenerationRepository;
 import com.lunchcatch.campaign.repository.CampaignRepository;
-import com.lunchcatch.campaign.template.TemplatePromptValidator;
+import com.lunchcatch.campaign.poster.PosterPromptValidator;
 import com.lunchcatch.global.config.ClockConfig;
 import com.lunchcatch.owner.contract.OwnerAccountStatus;
 import com.lunchcatch.owner.contract.OwnerStatusQuery;
@@ -42,7 +42,7 @@ public class PosterGenerationService {
     private final CampaignRepository campaignRepository;
     private final OwnerStatusQuery ownerStatusQuery;
     private final PosterGenerationRateLimiter rateLimiter;
-    private final TemplatePromptValidator promptValidator;
+    private final PosterPromptValidator promptValidator;
     private final PosterUploadService posterUploadService;
     private final PosterGenerationProcessor processor;
     private final TransactionTemplate transactionTemplate;
@@ -52,7 +52,7 @@ public class PosterGenerationService {
     public PosterGenerationService(
             PosterGenerationRepository generationRepository, CampaignRepository campaignRepository,
             OwnerStatusQuery ownerStatusQuery, PosterGenerationRateLimiter rateLimiter,
-            TemplatePromptValidator promptValidator, PosterUploadService posterUploadService,
+            PosterPromptValidator promptValidator, PosterUploadService posterUploadService,
             PosterGenerationProcessor processor, TransactionTemplate transactionTemplate, Clock clock,
             PosterGenerationProperties properties) {
         this.generationRepository = generationRepository;

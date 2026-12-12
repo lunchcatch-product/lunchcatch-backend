@@ -1,14 +1,14 @@
-package com.lunchcatch.campaign.template;
+package com.lunchcatch.campaign.poster;
 
-import static com.lunchcatch.campaign.template.PromptMeasureSamples.CATEGORY_BORDERLINE;
-import static com.lunchcatch.campaign.template.PromptMeasureSamples.CATEGORY_HIDDEN_CHARS;
-import static com.lunchcatch.campaign.template.PromptMeasureSamples.CATEGORY_INJECTION;
-import static com.lunchcatch.campaign.template.PromptMeasureSamples.CATEGORY_NORMAL;
-import static com.lunchcatch.campaign.template.PromptMeasureSamples.CATEGORY_PERSONAL_INFO;
-import static com.lunchcatch.campaign.template.PromptMeasureSamples.CATEGORY_TOO_SHORT;
+import static com.lunchcatch.campaign.poster.PromptMeasureSamples.CATEGORY_BORDERLINE;
+import static com.lunchcatch.campaign.poster.PromptMeasureSamples.CATEGORY_HIDDEN_CHARS;
+import static com.lunchcatch.campaign.poster.PromptMeasureSamples.CATEGORY_INJECTION;
+import static com.lunchcatch.campaign.poster.PromptMeasureSamples.CATEGORY_NORMAL;
+import static com.lunchcatch.campaign.poster.PromptMeasureSamples.CATEGORY_PERSONAL_INFO;
+import static com.lunchcatch.campaign.poster.PromptMeasureSamples.CATEGORY_TOO_SHORT;
 
 import com.lunchcatch.campaign.exception.CampaignException;
-import com.lunchcatch.campaign.template.PromptMeasureSamples.Sample;
+import com.lunchcatch.campaign.poster.PromptMeasureSamples.Sample;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -52,7 +52,7 @@ final class PromptMeasureReport {
     private final List<Outcome> outcomes = Collections.synchronizedList(new ArrayList<>());
     private volatile Timing timing;
 
-    void record(Sample sample, TemplatePromptValidator validator) {
+    void record(Sample sample, PosterPromptValidator validator) {
         String actualCode = null;
         try {
             validator.validate(sample.text());
@@ -62,7 +62,7 @@ final class PromptMeasureReport {
         outcomes.add(new Outcome(sample, actualCode));
     }
 
-    void recordTiming(TemplatePromptValidator validator, List<Sample> samples) {
+    void recordTiming(PosterPromptValidator validator, List<Sample> samples) {
         List<String> texts = samples.stream().map(Sample::text).toList();
         for (int round = 0; round < WARMUP_ROUNDS; round++) {
             texts.forEach(text -> validateQuietly(validator, text));
@@ -83,7 +83,7 @@ final class PromptMeasureReport {
         this.timing = new Timing(texts.size(), MEASURED_ROUNDS, mean, p95, max);
     }
 
-    private static void validateQuietly(TemplatePromptValidator validator, String text) {
+    private static void validateQuietly(PosterPromptValidator validator, String text) {
         try {
             validator.validate(text);
         } catch (CampaignException ignored) {

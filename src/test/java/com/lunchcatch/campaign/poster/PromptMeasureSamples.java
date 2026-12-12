@@ -1,4 +1,4 @@
-package com.lunchcatch.campaign.template;
+package com.lunchcatch.campaign.poster;
 
 import java.io.BufferedReader;
 import java.io.IOException;

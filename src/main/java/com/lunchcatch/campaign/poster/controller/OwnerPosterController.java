@@ -2,8 +2,7 @@ package com.lunchcatch.campaign.poster.controller;
 
 import com.lunchcatch.auth.CustomUserDetails;
 import com.lunchcatch.campaign.exception.PosterGenerationRateLimitedException;
-import com.lunchcatch.campaign.poster.dto.PosterCreateRequest;
-import com.lunchcatch.campaign.poster.dto.PosterCreateResponse;
+import com.lunchcatch.campaign.poster.dto.OwnerPosterResponse;
 import com.lunchcatch.campaign.poster.dto.PosterGenerationRequest;
 import com.lunchcatch.campaign.poster.dto.PosterGenerationResponse;
 import com.lunchcatch.campaign.poster.dto.PosterImagePrepareUploadRequest;
@@ -57,21 +56,6 @@ public class OwnerPosterController {
         return ResponseEnvelope.success(response);
     }
 
-    @PostMapping("/poster")
-    @Operation(
-            summary = "포스터 생성",
-            description = "templateId와 업로드한 이미지의 objectKey로 포스터를 생성합니다. "
-                    + "캠페인에 이미 포스터가 있으면 덮어씁니다."
-    )
-    public ResponseEnvelope<PosterCreateResponse> create(
-            @PathVariable Long campaignId,
-            @Valid @RequestBody PosterCreateRequest request,
-            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails owner) {
-        var response = posterUploadService.createOrOverwritePoster(
-                owner.getId(), campaignId, request.templateId(), request.objectKey());
-        return ResponseEnvelope.success(response);
-    }
-
     @PostMapping("/poster/generations")
     @Operation(
             summary = "포스터 생성 요청",
@@ -113,7 +97,7 @@ public class OwnerPosterController {
             description = "가게명 텍스트와 글자 크기, 할인 문구 뒤에 붙일 텍스트와 글자 크기를 고칩니다. 부분 수정이라 보내지 "
                     + "않은 필드는 바꾸지 않습니다. 시간과 이미지는 고칠 수 없습니다. 캠페인이 DRAFT일 때만 가능합니다."
     )
-    public ResponseEnvelope<PosterCreateResponse> update(
+    public ResponseEnvelope<OwnerPosterResponse> update(
             @PathVariable Long campaignId,
             @RequestBody PosterUpdateRequest request,
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails owner) {
@@ -126,7 +110,7 @@ public class OwnerPosterController {
             summary = "점주용 포스터 조회",
             description = "본인 소유 캠페인에 저장된 포스터를 조회합니다. 캠페인 상태와 무관합니다."
     )
-    public ResponseEnvelope<PosterCreateResponse> get(
+    public ResponseEnvelope<OwnerPosterResponse> get(
             @PathVariable Long campaignId,
             @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails owner) {
         var response = posterQueryService.findForOwner(owner.getId(), campaignId);
