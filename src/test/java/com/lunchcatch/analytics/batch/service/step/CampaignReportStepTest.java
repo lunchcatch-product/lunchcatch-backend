@@ -120,7 +120,7 @@ class CampaignReportStepTest {
         when(billing.ledgerSums(DAY)).thenReturn(List.of(ledger(CAMPAIGN, -8_400, 600)));
         when(billing.billingCounts(DAY)).thenReturn(List.of(new CampaignBillingCount(CAMPAIGN, 4_200, 180, 80, 10)));
         when(adserving.campaignStats(DAY)).thenReturn(List.of(new CampaignImpressionStats(
-                CAMPAIGN, 4_510, 40, 12, 8, hourly(Map.of(10, 1_500L, 23, 3_010L)), Map.of("ALLOCATION", 1_350L, "RELEVANCE", 3_160L), 999)));
+                CAMPAIGN, 4_510, 40, 12, 8, hourly(Map.of(10, 1_500L, 23, 3_010L)), Map.of("ALLOCATION", 1_350L, "RELEVANCE", 3_160L), 999, 0)));
         when(coupons.dailyCampaignStats(DAY)).thenReturn(List.of(new DailyCampaignCouponStats(CAMPAIGN, 0, 190, 76, 0)));
         when(eventLog.countWishesByCampaign(DAY)).thenReturn(Map.of(CAMPAIGN, 380L));
         when(eventLog.countPassesByCampaign(DAY)).thenReturn(Map.of(CAMPAIGN, 1_140L));
@@ -164,7 +164,7 @@ class CampaignReportStepTest {
     void 찜_수는_계약의_wishCount_가_아니라_event_log_의_wish_로_센다() {
         noSources();
         when(adserving.campaignStats(DAY)).thenReturn(List.of(new CampaignImpressionStats(
-                CAMPAIGN, 0, 0, 0, 0, hourly(Map.of()), Map.of(), 999)));
+                CAMPAIGN, 0, 0, 0, 0, hourly(Map.of()), Map.of(), 999, 0)));
         List<CampaignInfo> infos = List.of(campaign(CAMPAIGN, OWNER, STORE));
         when(campaigns.findAllById(List.of(CAMPAIGN))).thenReturn(infos);
 
@@ -210,8 +210,8 @@ class CampaignReportStepTest {
     void 캠페인_연결_정보를_찾지_못한_캠페인은_행을_만들지_않는다() {
         noSources();
         when(adserving.campaignStats(DAY)).thenReturn(List.of(
-                new CampaignImpressionStats(CAMPAIGN, 0, 0, 1, 0, hourly(Map.of()), Map.of(), 0),
-                new CampaignImpressionStats(99L, 0, 0, 5, 0, hourly(Map.of()), Map.of(), 0)));
+                new CampaignImpressionStats(CAMPAIGN, 0, 0, 1, 0, hourly(Map.of()), Map.of(), 0, 0),
+                new CampaignImpressionStats(99L, 0, 0, 5, 0, hourly(Map.of()), Map.of(), 0, 0)));
         List<CampaignInfo> infos = List.of(campaign(CAMPAIGN, OWNER, STORE));
         when(campaigns.findAllById(List.of(CAMPAIGN, 99L))).thenReturn(infos);
 
@@ -261,7 +261,7 @@ class CampaignReportStepTest {
         noSources();
         when(billing.billingCounts(DAY)).thenReturn(List.of(new CampaignBillingCount(CAMPAIGN, 100, 0, 0, 0)));
         when(adserving.campaignStats(DAY)).thenReturn(List.of(new CampaignImpressionStats(
-                CAMPAIGN, 103, 2, 0, 0, hourly(Map.of(12, 103L)), Map.of("ALLOCATION", 103L), 0)));
+                CAMPAIGN, 103, 2, 0, 0, hourly(Map.of(12, 103L)), Map.of("ALLOCATION", 103L), 0, 0)));
         List<CampaignInfo> infos = List.of(campaign(CAMPAIGN, OWNER, STORE));
         when(campaigns.findAllById(List.of(CAMPAIGN))).thenReturn(infos);
 
@@ -282,7 +282,7 @@ class CampaignReportStepTest {
         when(billing.ledgerSums(DAY)).thenReturn(List.of(ledger(CAMPAIGN, -200, 0)));
         when(billing.billingCounts(DAY)).thenReturn(List.of(new CampaignBillingCount(CAMPAIGN, 100, 0, 0, 0, 5)));
         when(adserving.campaignStats(DAY)).thenReturn(List.of(new CampaignImpressionStats(
-                CAMPAIGN, 105, 0, 0, 0, hourly(Map.of(23, 105L)), Map.of("ALLOCATION", 105L), 0)));
+                CAMPAIGN, 105, 0, 0, 0, hourly(Map.of(23, 105L)), Map.of("ALLOCATION", 105L), 0, 0)));
         List<CampaignInfo> infos = List.of(campaign(CAMPAIGN, OWNER, STORE));
         when(campaigns.findAllById(List.of(CAMPAIGN))).thenReturn(infos);
 
@@ -308,7 +308,7 @@ class CampaignReportStepTest {
         when(billing.ledgerSums(DAY)).thenReturn(List.of(ledger(CAMPAIGN, -200, 0)));
         when(billing.billingCounts(DAY)).thenReturn(List.of(new CampaignBillingCount(CAMPAIGN, 100, 0, 0, 0, 3)));
         when(adserving.campaignStats(DAY)).thenReturn(List.of(new CampaignImpressionStats(
-                CAMPAIGN, 103, 0, 0, 0, hourly(Map.of(23, 103L)), Map.of("ALLOCATION", 103L), 0)));
+                CAMPAIGN, 103, 0, 0, 0, hourly(Map.of(23, 103L)), Map.of("ALLOCATION", 103L), 0, 0)));
         List<CampaignInfo> infos = List.of(campaign(CAMPAIGN, OWNER, STORE));
         when(campaigns.findAllById(List.of(CAMPAIGN))).thenReturn(infos);
         CampaignReport.Metrics firstRun = new CampaignReport.Row(CAMPAIGN, OWNER, STORE, 0, 0, 200, 0, 200,
@@ -330,7 +330,7 @@ class CampaignReportStepTest {
         noSources();
         when(billing.billingCounts(DAY)).thenReturn(List.of(new CampaignBillingCount(CAMPAIGN, 100, 0, 0, 0)));
         when(adserving.campaignStats(DAY)).thenReturn(List.of(new CampaignImpressionStats(
-                CAMPAIGN, 102, 2, 0, 0, hourly(Map.of(12, 102L)), Map.of("ALLOCATION", 102L), 0)));
+                CAMPAIGN, 102, 2, 0, 0, hourly(Map.of(12, 102L)), Map.of("ALLOCATION", 102L), 0, 0)));
         List<CampaignInfo> infos = List.of(campaign(CAMPAIGN, OWNER, STORE));
         when(campaigns.findAllById(List.of(CAMPAIGN))).thenReturn(infos);
 
