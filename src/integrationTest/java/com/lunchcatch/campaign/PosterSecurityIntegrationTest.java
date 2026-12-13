@@ -63,7 +63,7 @@ class PosterSecurityIntegrationTest extends AbstractCampaignIntegrationTest {
     void ACTIVE_캠페인의_포스터는_조회된다() throws Exception {
         Campaign campaign = campaignRepository.saveAndFlush(active());
         posterRepository.saveAndFlush(
-                Poster.create(campaign.getId(), null, "분식집 - 가을 신메뉴", "{}", "<div>html</div>",
+                Poster.create(campaign.getId(), "분식집 - 가을 신메뉴", "{}", "<div>html</div>",
                         "campaigns/" + campaign.getId() + "/poster/a.jpg"));
 
         mvc.perform(get(path(campaign.getId())).cookie(memberToken()))

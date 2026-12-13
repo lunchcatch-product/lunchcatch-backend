@@ -42,7 +42,6 @@ class PosterEditServiceTest {
     private static final Long OTHER_OWNER_ID = 9L;
     private static final Long STORE_ID = 20L;
     private static final Long CAMPAIGN_ID = 501L;
-    private static final Long TEMPLATE_ID = 1L;
 
     private static final String HTML = "<div style=\"color:red\">"
             + "<h1 data-slot=\"eventName\" style=\"font-size:20px;color:blue\">분식집</h1>"
@@ -270,7 +269,7 @@ class PosterEditServiceTest {
     }
 
     private Poster givenPoster(String slotValues, String html) {
-        Poster poster = Poster.create(CAMPAIGN_ID, TEMPLATE_ID, "분식집 - 가을 신메뉴", slotValues, html,
+        Poster poster = Poster.create(CAMPAIGN_ID, "분식집 - 가을 신메뉴", slotValues, html,
                 "campaigns/501/poster/x.jpg");
         stub(campaign(OWNER_ID, CampaignStatus.DRAFT), poster);
         return poster;

@@ -7,7 +7,10 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
@@ -22,7 +25,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * 통하는지, 그리고 마이그레이션이 엔티티 매니저보다 먼저 도는지다. 둘 중 하나라도 어긋나면
  * 기동이 깨지거나 테이블이 조용히 빠지는데, 그 순간은 운영 첫 배포다.
  *
- * 기대값을 숫자로 적지 않는다. 마이그레이션 파일의 CREATE TABLE 을 세어 견준다. 숫자로 적으면
+ * 기대값을 숫자로 적지 않는다. 마이그레이션 파일의 CREATE TABLE 을 세고 DROP TABLE 이 지운 것을 뺀다. 숫자로 적으면
  * 테이블을 더한 사람이 이 파일도 함께 고쳐야 하고, 잊으면 멀쩡한 변경이 빨갛게 뜬다.
  */
 class FlywayMigrationIntegrationTest extends AbstractGlobalIntegrationTest {
@@ -32,6 +35,9 @@ class FlywayMigrationIntegrationTest extends AbstractGlobalIntegrationTest {
 
     private static final Pattern CREATE_TABLE =
             Pattern.compile("CREATE TABLE(?: IF NOT EXISTS)?\\s+`?(\\w+)`?", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern DROP_TABLE =
+            Pattern.compile("DROP TABLE(?: IF EXISTS)?\\s+`?(\\w+)`?", Pattern.CASE_INSENSITIVE);
 
     @Autowired
     private DataSource dataSource;
@@ -56,11 +62,16 @@ class FlywayMigrationIntegrationTest extends AbstractGlobalIntegrationTest {
     }
 
     private static long declaredTableCount() {
-        return migrationBodies()
+        List<String> bodies = migrationBodies().toList();
+        Set<String> tables = bodies.stream()
                 .flatMap(body -> CREATE_TABLE.matcher(body).results())
                 .map(result -> result.group(1))
-                .distinct()
-                .count();
+                .collect(Collectors.toSet());
+        bodies.stream()
+                .flatMap(body -> DROP_TABLE.matcher(body).results())
+                .map(result -> result.group(1))
+                .forEach(tables::remove);
+        return tables.size();
     }
 
     private long countTables(String condition) {

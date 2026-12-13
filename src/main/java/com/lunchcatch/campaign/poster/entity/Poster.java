@@ -23,10 +23,6 @@ public class Poster extends BaseTimeEntity {
     @Column(name = "campaign_id", nullable = false, unique = true)
     private Long campaignId;
 
-    // 템플릿으로 만든 옛 포스터만 값이 있고 이미지 생성으로 만든 포스터는 null 이다(#46).
-    @Column(name = "template_id")
-    private Long templateId;
-
     @Column(nullable = false, length = TITLE_MAX_LENGTH)
     private String title;
 
@@ -41,10 +37,8 @@ public class Poster extends BaseTimeEntity {
     private String imageObjectKey;
 
     private Poster(
-            Long campaignId, Long templateId, String title, String slotValues, String htmlContent,
-            String imageObjectKey) {
+            Long campaignId, String title, String slotValues, String htmlContent, String imageObjectKey) {
         this.campaignId = Objects.requireNonNull(campaignId, "campaignId");
-        this.templateId = templateId;
         this.title = requiredTitle(title);
         this.slotValues = Objects.requireNonNull(slotValues, "slotValues");
         this.htmlContent = Objects.requireNonNull(htmlContent, "htmlContent");
@@ -52,15 +46,12 @@ public class Poster extends BaseTimeEntity {
     }
 
     public static Poster create(
-            Long campaignId, Long templateId, String title, String slotValues, String htmlContent,
-            String imageObjectKey) {
-        return new Poster(campaignId, templateId, title, slotValues, htmlContent, imageObjectKey);
+            Long campaignId, String title, String slotValues, String htmlContent, String imageObjectKey) {
+        return new Poster(campaignId, title, slotValues, htmlContent, imageObjectKey);
     }
 
     // 캠페인당 포스터는 1건이라 다시 생성을 요청하면 새로 만들지 않고 이 필드들을 덮어쓴다.
-    public void overwrite(Long templateId, String title, String slotValues, String htmlContent,
-            String imageObjectKey) {
-        this.templateId = templateId;
+    public void overwrite(String title, String slotValues, String htmlContent, String imageObjectKey) {
         this.title = requiredTitle(title);
         this.slotValues = Objects.requireNonNull(slotValues, "slotValues");
         this.htmlContent = Objects.requireNonNull(htmlContent, "htmlContent");
