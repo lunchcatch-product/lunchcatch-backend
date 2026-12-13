@@ -36,6 +36,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -109,6 +111,47 @@ class CampaignReportStepTest {
     }
 
     @Test
+    void 광고_서빙에_패스만_있고_기존_집계_원천에_없으면_리포트_행을_만들지_않는다() {
+        noSources();
+        when(adserving.campaignStats(DAY)).thenReturn(List.of(new CampaignImpressionStats(
+                CAMPAIGN, 0, 0, 0, 0, hourly(Map.of()), Map.of(), 0, 3)));
+        assertThat(step().collect(DAY).rows()).isEmpty();
+        verify(campaigns, never()).findAllById(anyList());
+    }
+
+    @Test
+    void 패스만_있는_새_조회_결과를_정산과의_노출_불일치로_세지_않는다() {
+        noSources();
+        when(billing.billingCounts(DAY)).thenReturn(List.of(new CampaignBillingCount(CAMPAIGN, 100, 0, 0, 0)));
+        when(adserving.campaignStats(DAY)).thenReturn(List.of(new CampaignImpressionStats(
+                CAMPAIGN, 0, 0, 0, 0, hourly(Map.of()), Map.of(), 0, 3)));
+        List<CampaignInfo> infos = List.of(campaign(CAMPAIGN, OWNER, STORE));
+        when(campaigns.findAllById(List.of(CAMPAIGN))).thenReturn(infos);
+
+        CampaignReport.Row row = only(step().collect(DAY));
+
+        assertThat(row.validCount()).isEqualTo(100);
+        verify(metrics).recordViolations("CAMPAIGN_REPORT_VALID_IMPRESSION", 0);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1,0,0,0", "0,1,0,0", "0,0,1,0", "0,0,0,1"})
+    void 광고_서빙에_노출이나_찜이_있으면_기존대로_리포트_행을_만든다(
+            long valid, long expired, long notOwner, long wishes) {
+        noSources();
+        when(adserving.campaignStats(DAY)).thenReturn(List.of(new CampaignImpressionStats(
+                CAMPAIGN, valid, 0, expired, notOwner, hourly(Map.of()), Map.of(), wishes, 3)));
+        List<CampaignInfo> infos = List.of(campaign(CAMPAIGN, OWNER, STORE));
+        when(campaigns.findAllById(List.of(CAMPAIGN))).thenReturn(infos);
+
+        CampaignReport.Row row = only(step().collect(DAY));
+
+        assertThat(row.campaignId()).isEqualTo(CAMPAIGN);
+        assertThat(row.wishCount()).isZero();
+        assertThat(row.passCount()).isZero();
+    }
+
+    @Test
     void 이름은_지표_라벨로_쓰는_단계_이름이다() {
         assertThat(step().name()).isEqualTo("CampaignReportStep");
     }
@@ -157,8 +200,8 @@ class CampaignReportStepTest {
     }
 
     /*
-     * 계약의 wishCount 는 31일만 보관하는 swipe_log 가 원천이라 31일이 지난 날짜를 다시 집계하면 0 이다.
-     * event_log 로 세야 재집계가 저장된 찜 수를 0 으로 덮지 않는다.
+     * 광고 서빙은 swipe_log를 13개월 보관하지만 분석의 찜 집계 원천은 event_log로 유지한다.
+     * 계약 확장만으로 저장된 리포트의 찜 수를 바꾸지 않는다.
      */
     @Test
     void 찜_수는_계약의_wishCount_가_아니라_event_log_의_wish_로_센다() {

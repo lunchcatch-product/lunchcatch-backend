@@ -90,7 +90,11 @@ public class CampaignReportStep implements AggregationStep<CampaignReport> {
                 CampaignDailyBudget::campaignId);
         Map<Long, CampaignBillingCount> counts = byCampaign(sources.billingCounts(businessDate),
                 CampaignBillingCount::campaignId);
-        Map<Long, CampaignImpressionStats> impressions = byCampaign(sources.campaignStats(businessDate),
+        // 패스만 있는 새 집계 결과를 제외해 기존 리포트의 행 생성과 노출 대조 기준을 유지한다.
+        Map<Long, CampaignImpressionStats> impressions = byCampaign(sources.campaignStats(businessDate).stream()
+                        .filter(stats -> stats.validCount() > 0 || stats.expiredOrUnknownCount() > 0
+                                || stats.notOwnerCount() > 0 || stats.wishCount() > 0)
+                        .toList(),
                 CampaignImpressionStats::campaignId);
         Map<Long, DailyCampaignCouponStats> couponStats = byCampaign(sources.dailyCampaignStats(businessDate),
                 DailyCampaignCouponStats::campaignId);
