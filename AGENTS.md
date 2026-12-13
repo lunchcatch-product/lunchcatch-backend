@@ -211,6 +211,9 @@ LLM은 종종 여러 해석이 가능한 상황에서 하나의 해석을 임의
    `maybe-resolved` 와 `inactive` 는 열 때 붙이지 않고 열린 이슈를 정리할 때 붙인다.
    `maybe-resolved` 는 다른 작업으로 풀렸을 수 있어 확인하고 닫을지 정할 이슈다. `inactive` 는 오래
    움직임이 없어 아직 할 일인지 정할 이슈다.
+
+   이슈를 열 때 작성자가 담당자를 지정한다. 마땅한 사람이 없으면 그 경로의 소유자(`.github/CODEOWNERS`)를
+   지정한다. 담당자 없이 이슈를 두지 않는다.
 2. 그 이슈에서 브랜치를 만든다.
 
        gh issue develop <이슈번호> --base develop --name <종류>/<이슈번호>-<설명> --checkout
