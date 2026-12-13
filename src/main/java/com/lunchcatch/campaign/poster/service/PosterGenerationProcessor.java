@@ -33,6 +33,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
@@ -111,22 +112,30 @@ public class PosterGenerationProcessor {
         }
         Path workDir = null;
         PosterGenerationFailure failure;
+        List<String> uploadedKeys = new ArrayList<>();
+        String keptKey = null;
         try {
             workDir = Files.createTempDirectory("poster-generation-");
             List<Path> foodPhotos = download(workDir, "food", generation.getFoodImageKeys());
             List<Path> venuePhotos = download(workDir, "venue", generation.getVenueImageKeys());
-            Generated generated = generateWithoutText(generation, workDir, foodPhotos, venuePhotos);
+            Generated generated = generateWithoutText(generation, workDir, foodPhotos, venuePhotos, uploadedKeys);
             failure = generated.failure();
             if (failure == null) {
                 // 만드는 동안 쿠폰 조건이 바뀌어도 바뀐 문구가 들어가게 이미지를 만든 뒤에 읽는다.
                 PosterTexts texts = posterUploadService.textsFor(generation.getCampaignId());
-                transactionTemplate.executeWithoutResult(status -> save(generation, texts, generated.objectKey()));
+                // 저장 트랜잭션이 예외로 끝나면 커밋됐는지 알 수 없어, 포스터가 그 이미지를 가리킬 수 있다고 보고 지우지 않는다
+                keptKey = generated.objectKey();
+                Boolean saved = transactionTemplate.execute(status -> save(generation, texts, generated.objectKey()));
+                if (!Boolean.TRUE.equals(saved)) {
+                    keptKey = null;
+                }
             }
         } catch (IOException | RuntimeException e) {
             log.error("event=POSTER_GENERATION_FAILED generationId={}", generationId, e);
             failure = PosterGenerationFailure.GENERATION_FAILED;
         } finally {
             deleteQuietly(workDir);
+            deleteUnusedImages(generationId, uploadedKeys, keptKey);
         }
         if (failure != null) {
             PosterGenerationFailure finalFailure = failure;
@@ -159,13 +168,15 @@ public class PosterGenerationProcessor {
      * Rekognition 이 실패하면 글자 검사를 건너뛰고 그 이미지를 쓴다. 활성화 때 자동 검수가 다시 본다.
      */
     private Generated generateWithoutText(PosterGeneration generation, Path workDir, List<Path> foodPhotos,
-            List<Path> venuePhotos) {
+            List<Path> venuePhotos, List<String> uploadedKeys) {
         for (int attempt = 1; attempt <= textRetries + 1; attempt++) {
             Optional<Path> image = imageGenerator.generate(workDir, foodPhotos, venuePhotos, generation.getPrompt());
             if (image.isEmpty()) {
                 return Generated.failed(PosterGenerationFailure.GENERATION_FAILED);
             }
             String objectKey = generatedObjectKey(generation, attempt);
+            // S3 가 저장한 뒤 응답이 유실돼 putObject 가 예외로 끝나도 그 객체를 지울 수 있게 올리기 전에 적어 둔다
+            uploadedKeys.add(objectKey);
             s3Client.putObject(PutObjectRequest.builder().bucket(mediaBucket).key(objectKey).contentType(PNG).build(),
                     RequestBody.fromFile(image.get()));
             PosterImageInspection inspection = imageInspector.inspect(objectKey);
@@ -194,26 +205,45 @@ public class PosterGenerationProcessor {
      * 정리 작업이 이미 끝낸 요청이면 포스터를 쓰지 않는다. DRAFT 가 아니면 검수받지 않은 포스터가 공개되지 않게 실패로 끝낸다.
      * 문구를 읽은 뒤 잠그기 전에 쿠폰 조건이 바뀌었으면 옛 할인과 시간이 붙지 않게 실패로 끝낸다.
      */
-    private void save(PosterGeneration generation, PosterTexts texts, String imageObjectKey) {
+    private boolean save(PosterGeneration generation, PosterTexts texts, String imageObjectKey) {
         Campaign campaign = campaignRepository.findByIdForUpdate(generation.getCampaignId()).orElseThrow();
         PosterGeneration locked = generationRepository.findByIdForUpdate(generation.getId()).orElseThrow();
         if (locked.getStatus() != PosterGenerationStatus.RUNNING) {
             log.warn("event=POSTER_GENERATION_ALREADY_FINISHED generationId={} status={}",
                     locked.getId(), locked.getStatus());
-            return;
+            return false;
         }
         LocalDateTime now = LocalDateTime.now(clock);
         if (campaign.getStatus() != CampaignStatus.DRAFT) {
             locked.fail(PosterGenerationFailure.CAMPAIGN_NOT_DRAFT, now);
-            return;
+            return false;
         }
         if (!texts.madeFrom(campaign)) {
             log.warn("event=POSTER_GENERATION_COUPON_CHANGED generationId={}", locked.getId());
             locked.fail(PosterGenerationFailure.GENERATION_FAILED, now);
-            return;
+            return false;
         }
         posterUploadService.saveGeneratedPoster(campaign.getId(), texts, imageObjectKey);
         locked.succeed(now);
+        return true;
+    }
+
+    /*
+     * 포스터가 가리키지 않는 생성 이미지를 바로 지운다(#58). 글자가 나와 다시 만든 앞 시도와 실패로 끝난 요청의 이미지다.
+     * 지우지 못해도 요청의 결과는 바꾸지 않는다. 남은 이미지는 공개되지 않고 다음 생성의 사진으로도 받지 않는다(#57).
+     */
+    private void deleteUnusedImages(Long generationId, List<String> uploadedKeys, String keptKey) {
+        for (String objectKey : uploadedKeys) {
+            if (objectKey.equals(keptKey)) {
+                continue;
+            }
+            try {
+                s3Client.deleteObject(DeleteObjectRequest.builder().bucket(mediaBucket).key(objectKey).build());
+            } catch (RuntimeException e) {
+                log.warn("event=POSTER_GENERATION_IMAGE_CLEANUP_FAILED generationId={} objectKey={}",
+                        generationId, objectKey, e);
+            }
+        }
     }
 
     private void fail(Long generationId, PosterGenerationFailure failure) {

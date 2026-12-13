@@ -348,6 +348,17 @@ class PosterUploadServiceTest {
     }
 
     @Test
+    @DisplayName("서버가 만든 생성 이미지의 키를 사진으로 넘기면 headObject 를 부르지 않고 POSTER-019 로 거부한다")
+    void 생성_이미지의_키를_사진으로_넘기면_거부한다() {
+        String generatedKey = "campaigns/" + CAMPAIGN_ID + "/poster/generated/31-1.png";
+
+        assertThatThrownBy(() -> service.verifyUploadedPhoto(CAMPAIGN_ID, generatedKey))
+                .isInstanceOfSatisfying(CampaignException.class, e ->
+                        assertThat(e.getErrorCode()).isEqualTo(PosterErrorCode.POSTER_IMAGE_OBJECT_KEY_INVALID));
+        verify(s3Client, never()).headObject(any(HeadObjectRequest.class));
+    }
+
+    @Test
     @DisplayName("생성 요청의 사진이 올라가 있지 않으면 POSTER-016 으로 거부한다")
     void 생성_요청의_사진이_없으면_거부한다() {
         when(s3Client.headObject(any(HeadObjectRequest.class)))
