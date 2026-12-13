@@ -187,7 +187,7 @@ impression/
 
 | 적을 것 | 결정 |
 |---|---|
-| 후보 조회 | 최대 탐색 반경(5000m)을 덮는 사각 범위로 `idx_candidate_geo` 를 타고 한 번 읽는다. 상태(`SERVABLE`)와 소진(`sold_out_at IS NULL`)은 쿼리가, 나머지는 `FeedAssembler` 가 거른다 |
+| 후보 조회 | 그날 후보 전체를 PK 의 앞 열(`business_date`)로 읽어 서버 메모리(`CandidateCache`)에 둔다. 요청마다 최대 탐색 반경(5000m)을 덮는 사각 범위와 상태(`SERVABLE`), 소진(`sold_out_at IS NULL`)으로 메모리에서 거른다. 나머지는 `FeedAssembler` 가 거른다. DB 를 위치로 읽지 않아 위치 인덱스를 두지 않는다(#73) |
 | 업종 선호도 | `idx_swipe_member_date` 로 최근 30일의 찜을 업종별로 센다. 요청마다 읽는다 |
 | 찜 목록 | `uk_wishlist_member_campaign`(`member_id`, `campaign_id`)의 앞 열로 회원의 찜을 읽고 `created_at`, `wishlist_id` 내림차순으로 정렬한다. 표시 값은 당일 광고 후보를 PK(`business_date`, `campaign_id`)의 IN 으로 한 번 더 읽어 붙인다. 후보 행이 있으면 상태와 소진은 보지 않는다(#416) |
 | 필터 업종 | `feed_filter_category` 를 PK(`member_id`, `category_code`)로 읽고 업종 코드 오름차순으로 돌려준다(#405). 순서 컬럼이 없어 고른 순서는 남지 않는다 |
