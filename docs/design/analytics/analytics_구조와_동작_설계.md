@@ -195,7 +195,7 @@ sequenceDiagram
 
 광고 서빙과 쿠폰이 발행한 이벤트 5종은 `FunnelEventListener`가 받는다. 리스너는 이벤트를 `EventRecord`로 바꿔 `FunnelEventRecorder`에 넘기고, 기록기는 그것을 자기 대기열에 넣는다. 기록기가 가진 기록 스레드(이하 이벤트 기록 스레드)가 대기열에서 이벤트를 묶음으로 꺼내 `EventLogWriter.writeBatch`로 `event_log`에 쓴다.
 
-**유효 노출은 받지 않는다(#1500).** 노출마다 `event_log`에 한 행을 쓰면 노출 유입 중 DB 쓰기 시간의 33% 를 차지했다(#1473, 노출 초당 1,000건). 노출이 필요한 집계는 광고 서빙의 `AdservingStatsQueryService`로 읽는다. 캠페인 리포트와 퍼널 지표는 그 조회의 건수를 쓰고, 활성 회원은 그 조회의 회원 ID 를 쓴다. 이미 쌓인 `impression` 행은 보존 기간 삭제에 맡긴다. 그동안 활성 회원 쿼리가 그 행을 걸러, 지난 날짜를 다시 집계해도 노출 회원의 원천은 광고 서빙 하나다. `chk_event_log_event_type`의 `impression` 값도 그 행 때문에 남긴다.
+**유효 노출은 이벤트로 받지 않는다(#1500).** 노출마다 `event_log`에 한 행을 쓰면 노출 유입 중 DB 쓰기 시간의 33% 를 차지했다(#1473, 노출 초당 1,000건). 노출이 필요한 집계는 광고 서빙의 `AdservingStatsQueryService`로 읽는다. 캠페인 리포트와 퍼널 지표는 그 조회의 건수를 쓰고, 활성 회원은 그 조회의 회원 ID 를 쓴다. 이미 쌓인 `impression` 행은 보존 기간 삭제에 맡긴다. 그동안 활성 회원 쿼리가 그 행을 걸러, 지난 날짜를 다시 집계해도 노출 회원의 원천은 광고 서빙 하나다. `chk_event_log_event_type`의 `impression` 값도 그 행 때문에 남긴다.
 
 ```mermaid
 sequenceDiagram

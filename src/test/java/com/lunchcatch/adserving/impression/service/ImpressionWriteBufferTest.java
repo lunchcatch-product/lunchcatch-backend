@@ -17,7 +17,6 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.lunchcatch.adserving.config.AdservingTuningDefaults;
-import com.lunchcatch.adserving.contract.ImpressionServedEvent;
 import com.lunchcatch.adserving.engine.SlotLabels;
 import com.lunchcatch.adserving.feed.repository.ImpressionCountRepository;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
@@ -33,10 +32,10 @@ import java.time.Duration;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -46,7 +45,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
@@ -60,12 +58,11 @@ class ImpressionWriteBufferTest {
 
     private final ImpressionLogRepository impressions = mock(ImpressionLogRepository.class);
     private final ImpressionCountRepository counts = mock(ImpressionCountRepository.class);
-    private final ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
     private final RecordingTransactions transactions = new RecordingTransactions();
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
     // 받은 시각보다 3초 뒤다. 대기열에 남은 노출의 대기 시간을 센다
     private final Clock clock = Clock.fixed(RECEIVED_AT.plusSeconds(3).atZone(ClockConfig.ZONE).toInstant(), ClockConfig.ZONE);
-    private final ImpressionWriteBuffer buffer = new ImpressionWriteBuffer(impressions, counts, publisher, transactions,
+    private final ImpressionWriteBuffer buffer = new ImpressionWriteBuffer(impressions, counts, transactions,
             meterRegistry, new BacklogMetrics(meterRegistry, clock), AdservingTuningDefaults.writeBuffer());
 
     @Test
@@ -195,31 +192,28 @@ class ImpressionWriteBufferTest {
     class AfterWrite {
 
         @Test
-        void 새로_들어간_유효_노출만_트랜잭션_안에서_이벤트를_내고_커밋_뒤_카운터를_올린다() {
+        void 새로_들어간_유효_노출만_트랜잭션이_끝난_뒤_카운터를_올린다() {
             QueuedImpression fresh = valid(1, false);
             QueuedImpression stored = valid(2, false);
             when(impressions.insertAllIgnore(anyList())).thenReturn(Set.of(fresh.log().getId(), invalid(3).log().getId()));
-            AtomicBoolean publishedInTransaction = new AtomicBoolean();
+            List<Boolean> countedInTransaction = new ArrayList<>();
             doAnswer(invocation -> {
-                publishedInTransaction.set(transactions.inside);
+                countedInTransaction.add(transactions.inside);
                 return null;
-            }).when(publisher).publishEvent(any(Object.class));
+            }).when(counts).increment(any(), any());
             buffer.offer(fresh);
             buffer.offer(stored);
             buffer.offer(invalid(3));
 
             buffer.flush();
 
-            ImpressionLog log = fresh.log();
-            verify(publisher).publishEvent(new ImpressionServedEvent("impression:" + log.getId().getServeId(),
-                    log.getDisplayedAt(), log.getId().getMemberId(), 101L, 55L, log.getId().getServeId()));
-            assertThat(publishedInTransaction).isTrue();
             verify(counts).increment(TODAY, 101L);
+            assertThat(countedInTransaction).containsExactly(false);
         }
 
         // 저장되기 전에 다시 보낸 노출이 같은 묶음에 둘 들어오면 저장소는 처음 것만 넣는다
         @Test
-        void 같은_묶음에_같은_노출이_둘이면_한_번만_이벤트를_내고_센다() {
+        void 같은_묶음에_같은_노출이_둘이면_한_번만_센다() {
             QueuedImpression first = valid(1, true);
             QueuedImpression again = valid(1, true);
             when(impressions.insertAllIgnore(anyList())).thenReturn(Set.of(first.log().getId()));
@@ -228,7 +222,6 @@ class ImpressionWriteBufferTest {
 
             buffer.flush();
 
-            verify(publisher, times(1)).publishEvent(any(Object.class));
             verify(counts, times(1)).increment(TODAY, 101L);
             assertThat(meterRegistry.counter(ImpressionWriteBuffer.CAMPAIGN_MISMATCH_METRIC).count()).isEqualTo(1);
         }
@@ -337,14 +330,14 @@ class ImpressionWriteBufferTest {
         }
 
         @Test
-        void 저장이_실패하면_이벤트도_카운터도_내지_않고_서버가_내려가며_쓰지_못한_행으로_센다() {
+        void 저장이_실패하면_카운터를_올리지_않고_서버가_내려가며_쓰지_못한_행으로_센다() {
             when(impressions.insertAllIgnore(anyList())).thenThrow(new QueryTimeoutException("DB 가 멈췄다"));
             buffer.offer(valid(1, false));
             buffer.offer(valid(2, false));
 
             buffer.flush();
 
-            verifyNoInteractions(publisher, counts);
+            verifyNoInteractions(counts);
             assertThat(meterRegistry.counter(ImpressionWriteBuffer.WRITE_FAILED_METRIC).count()).isEqualTo(1);
             assertThat(meterRegistry.counter(ImpressionWriteBuffer.LOST_METRIC).count()).isEqualTo(2);
         }
