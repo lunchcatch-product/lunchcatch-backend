@@ -1,9 +1,9 @@
 # 유지보수성 점검 항목
 
-의도한 대로 고칠 수 있는 정도를 뜻한다.
+유지보수성은 의도한 대로 고칠 수 있는 정도를 뜻한다.
 
-**이 문서는 판정용이다.** 항목과 판정 기준만 담고, 왜 그 기준인지와 예시 코드는
-[qa-maintainability-rationale.md](./qa-maintainability-rationale.md) 에 있다.
+이 문서는 준수 여부를 확인할 점검 항목과 판정 기준을 정의한다. 기준을 정한 이유와 예시 코드는
+[qa-maintainability-rationale.md](./qa-maintainability-rationale.md)에서 설명한다.
 
 ## 1. 모듈성
 

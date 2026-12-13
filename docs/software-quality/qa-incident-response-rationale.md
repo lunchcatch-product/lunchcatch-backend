@@ -1,7 +1,7 @@
 # 장애 대응 점검 항목의 근거
 
 판정용 항목 목록은 [qa-incident-response-guideline.md](./qa-incident-response-guideline.md) 에 있다.
-이 문서는 왜 그 기준인지와 예시를 담는다.
+이 문서는 점검 기준을 정한 이유와 적용 예시를 설명한다.
 
 서버나 의존 시스템이 실제로 죽었을 때 **사람이 무엇을 하는가**를 다룬다.
 
