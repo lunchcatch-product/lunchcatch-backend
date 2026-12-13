@@ -19,5 +19,9 @@ permissions: {}
 jobs:
   notify:
     name: 리뷰 요청 알림
-    uses: lunchcatch-product/.github/.github/workflows/slack-review-notify.yml@main
-    secrets: inherit
+    # 검토한 조직 커밋에 고정한다. 보내는 코드를 바꾸면 세 저장소의 이 SHA 를 함께 올린다.
+    uses: lunchcatch-product/.github/.github/workflows/slack-review-notify.yml@13583ee40253ef8599feb2e893a2cc25c20abf10
+    # 알림에 쓰는 시크릿 두 개만 넘긴다. 이 저장소의 다른 시크릿은 조직 워크플로우로 가지 않는다.
+    secrets:
+      SLACK_WEBHOOK_ACTIVITY: ${{ secrets.SLACK_WEBHOOK_ACTIVITY }}
+      SLACK_MEMBER_IDS: ${{ secrets.SLACK_MEMBER_IDS }}
