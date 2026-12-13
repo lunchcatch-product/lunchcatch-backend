@@ -1,0 +1,2 @@
+k6_status [({'name': 'POST /v1/impressions', 'status': '202'}, 90000.0), ({'name': 'GET /v1/feed', 'status': '200'}, 9000.0)]
+
