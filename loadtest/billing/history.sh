@@ -22,6 +22,19 @@ IMP_PER_DAY="${IMP_PER_DAY:-7}"
 CAMPAIGN_BASE="${CAMPAIGN_BASE:-30000001}"
 CAMPAIGNS="${CAMPAIGNS:-1000}"
 
+# 수열(lt_seq)을 만드는 재귀의 한도다
+SEQ_MAX=100000
+for name in MEMBERS SERVE_PER_DAY IMP_PER_DAY; do
+  value="${!name}"
+  if ! [[ "$value" =~ ^[1-9][0-9]{0,5}$ ]] || [ "$value" -gt "$SEQ_MAX" ]; then
+    echo "$name 은 1 이상 $SEQ_MAX 이하의 정수여야 한다: $value" >&2
+    exit 1
+  fi
+done
+
+# 도는 중에 한국 시각으로 자정을 넘겨도 같은 날짜를 다시 넣지 않게 기준일을 시작할 때 한 번만 정한다
+BASE_DATE=$(TZ=KST-9 date +%F)
+
 app=$(instance app)
 
 remote "$app" 300 "set -euo pipefail
@@ -30,10 +43,10 @@ mysql -N <<'LTSQL'
 SELECT 'campaign_id=store_id=owner_id', COUNT(*) FROM campaign
  WHERE campaign_id BETWEEN $CAMPAIGN_BASE AND $CAMPAIGN_BASE + $CAMPAIGNS - 1
    AND store_id = campaign_id AND owner_id = campaign_id;
-SET SESSION cte_max_recursion_depth = 100000;
+SET SESSION cte_max_recursion_depth = $SEQ_MAX;
 DROP TABLE IF EXISTS lt_seq;
 CREATE TABLE lt_seq (n INT NOT NULL PRIMARY KEY);
-INSERT INTO lt_seq WITH RECURSIVE s (n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM s WHERE n < GREATEST($MEMBERS, 100) - 1) SELECT n FROM s;
+INSERT INTO lt_seq WITH RECURSIVE s (n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM s WHERE n < GREATEST($MEMBERS, $SERVE_PER_DAY, $IMP_PER_DAY) - 1) SELECT n FROM s;
 LTSQL"
 
 for d in $(seq 1 "$DAYS"); do
@@ -41,7 +54,7 @@ for d in $(seq 1 "$DAYS"); do
   remote "$app" 1800 "set -euo pipefail
 $DB_ENV
 mysql -N <<'LTSQL'
-SET @d = DATE(UTC_TIMESTAMP() + INTERVAL 9 HOUR) - INTERVAL $d DAY;
+SET @d = DATE('$BASE_DATE') - INTERVAL $d DAY;
 INSERT INTO serve_log (serve_id, business_date, feed_id, member_id, campaign_id, store_id, slot_type, slot_position, served_at, created_at, updated_at)
 SELECT /*+ NO_MERGE(t) */ CONCAT(UNHEX(LPAD(HEX(FLOOR(UNIX_TIMESTAMP(t.at) * 1000)), 12, '0')), RANDOM_BYTES(10)), @d, RANDOM_BYTES(16),
        t.member_id, t.c, t.c, 'ALLOCATION', t.pos, t.at, t.at, t.at
