@@ -1,4 +1,4 @@
-package com.lunchcatch.campaign.template;
+package com.lunchcatch.campaign.poster;
 
 import com.lunchcatch.campaign.exception.CampaignException;
 import com.lunchcatch.campaign.exception.PosterErrorCode;
@@ -8,16 +8,14 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
-import org.springframework.stereotype.Component;
 
 /*
- * 슬롯 4개(eventName, discount, period, image)가 각각 정확히 하나씩 있고 허용된 태그 안에 있는지
- * 확인한다. 점주가 포스터에서 텍스트와 글자 크기를 고치는 eventName 과 discount 는 자식 요소 없이 글자만 갖는지도
- * 본다(#884). 어긋나면 POSTER-001 이다. 포스터에 광고 표시를 넣지 않게 되어(#628) adLabel은 요구하지
- * 않는다. 광고 표시가 들어 있는 옛 템플릿도 막지 않으려고 있어도 검사하지 않는다.
+ * 포스터 HTML 의 슬롯 규칙이다. 슬롯 4개(eventName, discount, period, image)가 각각 정확히 하나씩 있고 허용된 태그
+ * 안에 있어야 한다. 점주가 텍스트와 글자 크기를 고치는 eventName 과 discount 는 자식 요소 없이 글자만 가져야 한다(#884).
+ * 어긋나면 POSTER-001 이다. 서버 레이아웃(PosterLayout)이 이 규칙을 지키고, 포스터 수정이 같은 슬롯 이름과 기준을 쓴다.
+ * 광고 표시(adLabel)는 포스터에 넣지 않아(#628) 요구하지 않고, 있어도 막지 않는다.
  */
-@Component
-public class TemplateSlotValidator {
+public class PosterSlotValidator {
 
     private static final Set<String> TEXT_TAGS = Set.of("div", "span", "p", "h1", "h2", "h3", "strong", "em");
 
@@ -26,18 +24,7 @@ public class TemplateSlotValidator {
     public static final String PERIOD_SLOT = "period";
     public static final String IMAGE_SLOT = "image";
 
-    /*
-     * 광고 표시 슬롯 이름이다. 포스터에는 광고 표시를 넣지 않기로 해서(#628) 요구하거나 검사하지 않지만, 옛 템플릿에 든
-     * 이 슬롯을 지우는 템플릿 생성기(BedrockTemplateHtmlGenerator)와 포스터 생성(PosterUploadService)이 같은 이름을
-     * 가리키도록 여기에 한 번만 정의한다(#658).
-     */
-    public static final String AD_LABEL_SLOT = "adLabel";
-
-    /*
-     * 패키지 밖에는 안 열지만, 같은 service 패키지의 TemplateStructureValidator 가
-     * 슬롯 이름 목록을 그대로 재사용하도록 package-private 으로 둔다.
-     */
-    static final Map<String, Set<String>> SLOT_TAGS = Map.of(
+    private static final Map<String, Set<String>> SLOT_TAGS = Map.of(
             EVENT_NAME_SLOT, TEXT_TAGS,
             DISCOUNT_SLOT, TEXT_TAGS,
             PERIOD_SLOT, TEXT_TAGS,

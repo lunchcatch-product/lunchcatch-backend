@@ -134,8 +134,7 @@ public interface CampaignRepository extends JpaRepository<Campaign, Long> {
     /*
      * 상태 전이 때 행 잠금을 걸고 조회한다(SELECT ... FOR UPDATE). 같은 캠페인에 동시에
      * 들어오는 전이 요청(관리자 중단과 정산의 포인트 부족 판정 등)이 서로 끼어들지 못하게
-     * 한 쪽이 끝날 때까지 다른 쪽을 기다리게 한다. TemplateRepository.findByIdForUpdate와
-     * 같은 이유다.
+     * 한 쪽이 끝날 때까지 다른 쪽을 기다리게 한다.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from Campaign c where c.id = :id")
@@ -170,7 +169,7 @@ public interface CampaignRepository extends JpaRepository<Campaign, Long> {
 
     /*
      * 점주의 캠페인 목록 조회(#341) 커서 페이징이다. campaignId는 auto-increment라 생성
-     * 순서와 일치해서 TemplateVersionRepository.findPage와 같이 단일 커서 값으로 충분하다.
+     * 순서와 일치해서 단일 커서 값으로 충분하다.
      *
      * owner_id 단일 인덱스(idx_campaign_owner_id)만으로는 커서 조건(campaign_id < ?)이
      * 더해지면 MySQL이 index_merge(idx_campaign_owner_id, PRIMARY) + filesort로 빠진다(실측

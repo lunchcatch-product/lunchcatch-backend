@@ -67,7 +67,7 @@ public class Poster extends BaseTimeEntity {
         this.imageObjectKey = Objects.requireNonNull(imageObjectKey, "imageObjectKey");
     }
 
-    // 점주가 가게명과 할인 문구, 글자 크기를 고친 결과다(#884). 템플릿과 이미지는 그대로다.
+    // 점주가 가게명과 할인 문구, 글자 크기를 고친 결과다(#884). 레이아웃과 이미지는 그대로다.
     public void edit(String slotValues, String htmlContent) {
         this.slotValues = Objects.requireNonNull(slotValues, "slotValues");
         this.htmlContent = Objects.requireNonNull(htmlContent, "htmlContent");

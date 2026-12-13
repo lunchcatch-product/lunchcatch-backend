@@ -1,6 +1,6 @@
 # 관리자 앱 시나리오
 
-범위: lc-frontend `apps/admin`. 시나리오 266개 (A-001 ~ A-266).
+범위: lc-frontend `apps/admin`. 시나리오 219개 (A-001 ~ A-266). A-109 ~ A-155 는 템플릿을 지우며 비었다.
 
 기준 코드: lc-backend develop `9f4ab523`, lc-frontend `3f3e056` (2026-10-22). 개요와 갱신 방법은 [README](README.md)에 있다.
 
@@ -11,7 +11,7 @@
 
 공통 전제
 - 모든 보호 API는 HttpOnly 쿠키 인증이다. 보호 요청이 401 AUTH-005 이면 프론트가 `POST /v1/admin/auth/tokens:refresh` 로 한 번 재발급하고 같은 요청을 다시 보낸다.
-- 프론트 오류 문구는 서버 message 를 쓰지 않는다. HTTP 상태와 일부 코드로만 정한다(client.ts getErrorMessage). 400 -> "입력한 정보를 확인해 주세요.", 401 -> "로그인이 필요합니다...", 403 -> "접근 권한이 없습니다.", 429 -> "요청이 너무 많습니다...", 503 -> "일시적으로 처리할 수 없습니다...", 그 밖(404, 409, 422, 500) -> "요청을 처리하지 못했습니다...". 기능별 매핑표(billing, template, campaign, payment)가 있으면 그 문구가 우선한다.
+- 프론트 오류 문구는 서버 message 를 쓰지 않는다. HTTP 상태와 일부 코드로만 정한다(client.ts getErrorMessage). 400 -> "입력한 정보를 확인해 주세요.", 401 -> "로그인이 필요합니다...", 403 -> "접근 권한이 없습니다.", 429 -> "요청이 너무 많습니다...", 503 -> "일시적으로 처리할 수 없습니다...", 그 밖(404, 409, 422, 500) -> "요청을 처리하지 못했습니다...". 기능별 매핑표(billing, campaign, payment)가 있으면 그 문구가 우선한다.
 - 서버는 503, 429 응답에 Retry-After 1초를 붙인다(인증 속도 제한 429는 남은 초). 프론트는 503에 헤더가 없어도 1초로 본다.
 - 관리자 권한 ADMIN 과 SUPER_ADMIN 은 관리자 계정 화면을 빼면 같은 기능을 쓴다.
 
@@ -152,58 +152,6 @@
 | A-106 | 상세 ID 형식 오류 | 주소로 비정수 ID | /campaigns?campaigns.detail=abc | - | - | - | "캠페인 ID는 양의 정수로 입력해 주세요." 미호출 | - |
 | A-107 | 상세 실적 실패 | 상세 실적 실패 | 캠페인 상세 | GET /v1/admin/campaign-reports | COMMON-001 | - | 실적 영역 오류 + "실적 다시 조회" | - |
 | A-108 | 집계 후 실적 갱신 | 다음 날 재조회 | /campaigns | GET /v1/admin/campaign-reports | - | 전일 집계 SUCCESS | 소진과 유효 노출이 전일분까지 증가 | 01:00 DAILY_AGGREGATION 후 |
-
-### 템플릿
-
-| ID | 시나리오 | 단계 | 화면(route, 탭) | API (METHOD path, exactly as in endpoints.txt) | 오류 코드 | 필요한 데이터 상태 | 기대 결과 | 시각 조건 |
-|---|---|---|---|---|---|---|---|---|
-| A-109 | 템플릿 목록 | 진입 | /templates | GET /v1/admin/templates | - | 템플릿 존재 | 최신 등록순 카드, 게시됨 또는 임시저장 중 배지, 썸네일, 최초 등록일, 최종 수정일 | - |
-| A-110 | 목록 없음, 실패 | 진입 | /templates | GET /v1/admin/templates | COMMON-001 | 0건 또는 오류 | "조회된 템플릿이 없습니다" 또는 오류 문구, 생성 버튼 비활성 | - |
-| A-111 | 생성 시작 | 템플릿 생성 -> 이름 입력 -> 시작하기 | /templates -> /templates/new | - | - | 100개 미만 | 이름(앞뒤 공백 제거 1~100자)을 state 로 넘겨 작성 화면, 아직 서버 생성 없음 | - |
-| A-112 | 생성 한도 도달 | 목록 확인 | /templates | GET /v1/admin/templates | - | 템플릿 100개 | 생성 버튼 비활성, 포인터 또는 포커스 시 "최대 100개" 툴팁 | - |
-| A-113 | 작성 주소 직접 진입 | /templates/new 직접 입력 | /templates/new | - | - | state 없음 | 이름 모달 표시, 취소 시 목록 | - |
-| A-114 | 첫 요청으로 생성 | 요청 입력 -> 전송 | /templates/new -> /templates/drafts/:id/edit | POST /v1/admin/templates | - | 한도 미만, 분당 3회 미만 | 201, 버전 1 미리보기와 HTML, 설명 말풍선, 추천 수정 요청, 주소 교체(대화 유지) | - |
-| A-115 | 안전하지 않은 요소 제거 | 생성 또는 수정 | 편집 화면 | POST /v1/admin/templates | - | sanitizer 가 요소 제거(removedElements 있음) | "안전하지 않은 태그와 속성은 제거했습니다." 말풍선 | - |
-| A-116 | 생성 경쟁으로 한도 초과 | 전송 | 편집 화면 | POST /v1/admin/templates | POSTER-003 | 그사이 100개 도달 | "템플릿은 최대 100개까지 등록할 수 있습니다." 입력 복구 | - |
-| A-117 | 요청 문구 너무 짧음 | 의미 문자 2자 미만 전송 | 편집 화면 | POST /v1/admin/templates, POST /v1/admin/templates/{templateId}/versions | POSTER-022 | - | 422. 서버 안내문("요청 문구가 너무 짧습니다. ...") 표시, 입력 복구 | - |
-| A-118 | 사용할 수 없는 문자 | 금지 문자 포함 전송 | 편집 화면 | POST /v1/admin/templates, POST /v1/admin/templates/{templateId}/versions | POSTER-023 | - | A-117 과 같은 일반 문구 | - |
-| A-119 | 지시 주입 의심 | 템플릿과 무관한 지시 전송 | 편집 화면 | POST /v1/admin/templates, POST /v1/admin/templates/{templateId}/versions | POSTER-024 | - | A-117 과 같은 일반 문구 | - |
-| A-120 | 개인정보 포함 | 전화번호, 사업자번호 포함 전송 | 편집 화면 | POST /v1/admin/templates, POST /v1/admin/templates/{templateId}/versions | POSTER-025 | - | A-117 과 같은 일반 문구 | - |
-| A-121 | 분당 3회 초과 | 1분 안에 4번째 전송 | 편집 화면 | POST /v1/admin/templates, POST /v1/admin/templates/{templateId}/versions | POSTER-014 | 관리자 ID 기준 고정 창 | "관리자당 1분에 3회까지..." 문구. 대기 카운트다운 없음 | 1분 창 |
-| A-122 | 생성 지연, 같은 요청 처리 중 | 전송 -> 503 | 편집 화면 | POST /v1/admin/templates, POST /v1/admin/templates/{templateId}/versions | POSTER-004 | LLM 시간 초과 또는 같은 requestId 처리 중 | 지연 문구 + "1초 후 같은 요청을 다시 보낼 수 있습니다", 입력 잠금. 같은 문구 재전송은 같은 requestId | Retry-After 1초 |
-| A-123 | 생성 요청 몰림 | 전송 | 편집 화면 | POST /v1/admin/templates, POST /v1/admin/templates/{templateId}/versions | POSTER-012 | Bedrock throttling | "생성 요청이 몰리고 있습니다..." 대기 표시 없음 | - |
-| A-124 | 생성 차단 문구 | 전송 | 편집 화면 | POST /v1/admin/templates, POST /v1/admin/templates/{templateId}/versions | POSTER-013 | 가드레일 차단 | "입력한 문구로는 템플릿을 생성할 수 없습니다..." | - |
-| A-125 | 생성 결과 잘림 | 전송 | 편집 화면 | POST /v1/admin/templates, POST /v1/admin/templates/{templateId}/versions | POSTER-010 | 출력 토큰 한도 | "생성된 템플릿이 중간에 잘렸습니다..." | - |
-| A-126 | 허용되지 않은 요소 | 전송 | 편집 화면 | POST /v1/admin/templates, POST /v1/admin/templates/{templateId}/versions | POSTER-011 | 모델 출력에 금지 요소 | "허용되지 않은 태그나 속성이 포함된 결과..." | - |
-| A-127 | 필수 슬롯 누락 | 전송 | 편집 화면 | POST /v1/admin/templates, POST /v1/admin/templates/{templateId}/versions | POSTER-001 | 슬롯 계약 위반 | "필수 영역을 갖춘 템플릿을 만들지 못했습니다..." | - |
-| A-128 | 응답 유실 후 재전송 | 같은 이름과 문구 재전송 | 편집 화면 | POST /v1/admin/templates | - | 첫 요청이 저장 완료 | 같은 requestId 로 저장된 버전 그대로 응답(제거 목록은 빈 배열), 분당 횟수 미차감 | - |
-| A-129 | 초안 열기 | 목록에서 수정 | /templates/drafts/:templateId/edit | GET /v1/admin/templates/{templateId}, GET /v1/admin/templates/{templateId}/versions | - | DRAFT | 최신 20개 버전의 요청과 설명 복원, 최신 버전 미리보기 | - |
-| A-130 | 이전 버전 불러오기 | "이전 버전 불러오기" | 편집 화면 | GET /v1/admin/templates/{templateId}/versions | - | nextPageToken 있음 | 이전 버전 누적(중복 제거) | - |
-| A-131 | 최신 버전 수정 | 요청 전송 | 편집 화면 | POST /v1/admin/templates/{templateId}/versions, GET /v1/admin/templates/{templateId}, GET /v1/admin/templates/{templateId}/versions | - | DRAFT, 최신 버전 선택 | 201 새 버전, 상세와 이력 재조회 | - |
-| A-132 | 구조 변경으로 거부 | 수정 전송 | 편집 화면 | POST /v1/admin/templates/{templateId}/versions | POSTER-002 | 새 HTML 구조가 이전과 다름 | "기존 템플릿의 영역 구조를 유지하지 못했습니다..." | - |
-| A-133 | 그사이 게시된 초안 수정 | 수정 전송 | 편집 화면 | POST /v1/admin/templates/{templateId}/versions | POSTER-006 | 다른 관리자가 게시 | "게시된 템플릿은 수정하거나 삭제할 수 없습니다." | - |
-| A-134 | 삭제된 템플릿 수정 | 수정 전송 | 편집 화면 | POST /v1/admin/templates/{templateId}/versions | POSTER-005 | 다른 관리자가 삭제 | "템플릿을 찾을 수 없습니다." | - |
-| A-135 | 저장 후 이력 재조회 실패 | 수정 성공 -> 후속 조회 실패 | 편집 화면 | GET /v1/admin/templates/{templateId}, GET /v1/admin/templates/{templateId}/versions | COMMON-001 | - | "임시저장은 완료했지만 버전 이력을 불러오지 못했습니다. 새로고침해 주세요." | - |
-| A-136 | 부분 선택 수정 | 미리보기 요소 또는 HTML 줄 선택 -> 요청 | 편집 화면 | POST /v1/admin/templates/{templateId}/versions | - | - | "수정 대상" 배지, 선택 코드 발췌를 붙인 requestPrompt 전송, 해제 버튼 | - |
-| A-137 | 선택 문맥 길이 초과 | 긴 요청 + 선택 | 편집 화면 | - | - | 500자 제한 초과 | "선택 영역과 함께 보낼 수 있도록 요청 내용을 조금 줄여 주세요." 미전송 | - |
-| A-138 | 추천 수정 요청 | 추천 버튼 클릭 | 편집 화면 | POST /v1/admin/templates/{templateId}/versions | - | 입력란 빈 상태, 최신 버전 선택 | 추천 원문 그대로 전송(선택 문맥 미첨부) | - |
-| A-139 | 이전 버전으로 이동 | 버전 칩 -> 돌아가기 | 편집 화면, 버전 이동 모달 | - | - | 사용 가능한 버전 | 미리보기와 HTML 만 전환, 서버 변경 없음 | - |
-| A-140 | 이전 버전에서 수정 시도 | 이전 버전 선택 후 전송 | 편집 화면 | - | - | 선택 버전 != 최신 | "현재는 최신 버전만 수정할 수 있습니다..." 추천 버튼 비활성 | - |
-| A-141 | 버전 20개 상한 | 21번째 버전 생성 | 편집 화면 | POST /v1/admin/templates/{templateId}/versions | - | 버전 20개 | 서버가 가장 오래된 버전 삭제. 재조회 전 칩은 "확인 필요", 재조회 후 없는 버전은 "삭제됨" 선택 불가 | - |
-| A-142 | 최종 저장(게시) | 저장 -> 확인 모달 -> 저장 | 편집 화면, 템플릿 저장 모달 | POST /v1/admin/templates/{templateId}/publish | - | DRAFT, 선택 버전 존재 | 200 PUBLISHED, 나머지 버전 소프트 삭제, 목록 복귀 | - |
-| A-143 | 게시할 버전 사라짐 | 저장 | 템플릿 저장 모달 | POST /v1/admin/templates/{templateId}/publish, GET /v1/admin/templates/{templateId}/versions | POSTER-008 | 버전 삭제됨 | "선택한 버전을 찾을 수 없습니다." 버전 재조회, 해당 버전 삭제 표시 | - |
-| A-144 | 다른 버전으로 이미 게시 | 저장 | 템플릿 저장 모달 | POST /v1/admin/templates/{templateId}/publish | POSTER-007 | 다른 관리자가 다른 버전 게시 | "이미 다른 버전으로 게시된 템플릿입니다." | - |
-| A-145 | 같은 버전 재게시 | 응답 유실 후 다시 저장 | 템플릿 저장 모달 | POST /v1/admin/templates/{templateId}/publish | - | 같은 버전으로 이미 게시 | 200 현재 상태 그대로, 목록 복귀 | - |
-| A-146 | 게시 템플릿 상세 | 상세보기 | /templates/:templateId | GET /v1/admin/templates/{templateId} | - | PUBLISHED | 읽기 전용("최종 저장된 템플릿입니다..."), 입력란, 저장, 선택 없음, 버전 미조회 | - |
-| A-147 | 없는 템플릿 진입 | 주소로 없는 ID | /templates/:templateId, /templates/drafts/:templateId/edit | GET /v1/admin/templates/{templateId} | POSTER-005 | 없음 | "템플릿을 찾을 수 없습니다." + 목록으로 | - |
-| A-148 | 비정수 템플릿 ID | /templates/abc | /templates/:templateId | GET /v1/admin/templates/{templateId} | COMMON-003 | - | "입력한 정보를 확인해 주세요." + 목록으로 | - |
-| A-149 | 템플릿 활성화 | 비활성 토글 -> 확인 모달 -> 활성화 | /templates, 활성화 모달 | PATCH /v1/admin/templates/{templateId}/active | - | PUBLISHED, active=false | 활성 표시, 점주 템플릿 목록에 노출 | - |
-| A-150 | 템플릿 비활성화 | 활성 토글 -> 비활성화 | /templates, 비활성화 모달 | PATCH /v1/admin/templates/{templateId}/active | - | PUBLISHED, active=true | 비활성 표시, 점주에게 미노출 | - |
-| A-151 | 활성 변경 실패 | 확인 -> 실패 | 활성화 모달 | PATCH /v1/admin/templates/{templateId}/active | POSTER-009, POSTER-005, COMMON-001 | 방어 경로(게시 전, 없음) 또는 서버 오류 | 모달 안 오류, 상태 유지 | - |
-| A-152 | 초안 삭제 | 삭제 -> 확인 모달 -> 삭제 | /templates, 삭제 모달 | DELETE /v1/admin/templates/{templateId}, GET /v1/admin/templates | - | DRAFT | 204, 모든 버전 삭제, 한도 1 반환, "... 템플릿을 삭제했습니다." 목록 재조회 | - |
-| A-153 | 삭제 실패 | 삭제 | 삭제 모달 | DELETE /v1/admin/templates/{templateId} | POSTER-006, POSTER-005 | 그사이 게시 또는 이미 삭제 | 모달 안 매핑 문구 | - |
-| A-154 | 작업 중 목록 이동 차단 | 생성 중 목록으로 | 편집 화면 | - | - | busy 또는 대기 | 목록으로 버튼 비활성. 복귀 시 목록 쿼리 유지 | - |
-| A-155 | 게시 버전 영구 삭제 | 배치 실행 | - (화면 변화 없음) | - | - | 게시로 소프트 삭제된 버전 | CAMPAIGN_TEMPLATE_VERSION_PURGE 가 하드 삭제. 게시 템플릿은 버전을 조회하지 않아 관리자 화면 영향 없음 | 매일 04:00 KST |
 
 ### 결제
 
@@ -371,10 +319,6 @@
 | /dashboard 누적과 잔액 현황 | A-065~A-070 |
 | /campaigns 목록 | A-090~A-100, A-108 |
 | /campaigns 상세 드로어(campaigns.detail) | A-101~A-107 |
-| /templates 목록(생성 모달, 활성화 모달, 삭제 모달) | A-109~A-112, A-149~A-153 |
-| /templates/new (작성 모드) | A-111, A-113~A-128 |
-| /templates/drafts/:templateId/edit (초안 편집 모드, 저장 모달, 버전 이동 모달) | A-114, A-129~A-145, A-147, A-154 |
-| /templates/:templateId (게시 상세, DRAFT 이면 편집) | A-146~A-148 |
 | /settlements 정산 검증 탭(기본) | A-222~A-235, A-048 |
 | /settlements 환불 요청 탭 | A-174~A-189 |
 | /settlements 결제 내역 탭 | A-156~A-173 |
@@ -406,14 +350,6 @@
 | GET /v1/admin/campaigns | A-090~A-097, A-100 |
 | GET /v1/admin/campaigns/{campaignId} | A-101~A-105 |
 | GET /v1/admin/campaign-reports | A-090, A-094, A-098, A-099, A-101, A-107, A-108 |
-| GET /v1/admin/templates | A-109, A-110, A-112, A-152 |
-| POST /v1/admin/templates | A-114~A-128 |
-| GET /v1/admin/templates/{templateId} | A-129, A-131, A-135, A-146~A-148 |
-| GET /v1/admin/templates/{templateId}/versions | A-129~A-131, A-135, A-143 |
-| POST /v1/admin/templates/{templateId}/versions | A-117~A-127, A-131~A-138, A-141 |
-| POST /v1/admin/templates/{templateId}/publish | A-142~A-145 |
-| PATCH /v1/admin/templates/{templateId}/active | A-149~A-151 |
-| DELETE /v1/admin/templates/{templateId} | A-152, A-153 |
 | GET /v1/admin/payments | A-156~A-163, A-165, A-171, A-173 |
 | POST /v1/admin/payments/{paymentId}:recheck | A-165~A-170, A-172, A-173 |
 | GET /v1/admin/refund-requests | A-174~A-177, A-179, A-189 |
@@ -455,27 +391,9 @@
 | BILLING-020 | point-adjustments(mismatchId) | A-231 |
 | BILLING-021 | point-adjustments(mismatchId) | A-230 |
 | BILLING-022 | point-adjustments(mismatchId) | A-229 |
-| POSTER-001 | POST templates, POST versions | A-127 |
-| POSTER-002 | POST versions | A-132 |
-| POSTER-003 | POST templates | A-116 |
-| POSTER-004 | POST templates, POST versions | A-122 |
-| POSTER-005 | GET 상세, GET versions, POST versions, publish, active, DELETE | A-134, A-147, A-151, A-153 |
-| POSTER-006 | POST versions, DELETE | A-133, A-153 |
-| POSTER-007 | publish | A-144 |
-| POSTER-008 | publish | A-143 |
-| POSTER-009 | active | A-151 (화면은 게시된 템플릿에만 토글을 보여 방어 경로) |
-| POSTER-010 | POST templates, POST versions | A-125 |
-| POSTER-011 | POST templates, POST versions | A-126 |
-| POSTER-012 | POST templates, POST versions | A-123 |
-| POSTER-013 | POST templates, POST versions | A-124 |
-| POSTER-014 | POST templates, POST versions | A-121 |
-| POSTER-022 | POST templates, POST versions | A-117 |
-| POSTER-023 | POST templates, POST versions | A-118 |
-| POSTER-024 | POST templates, POST versions | A-119 |
-| POSTER-025 | POST templates, POST versions | A-120 |
 | COMMON-001 | 전체 | A-035, A-047, A-258 외 실패 행 |
 | COMMON-002 | 목록 파라미터 검증, owners 상호 1만 건, admins 와 정책, 조정 DTO 검증 | A-044, A-084, A-213, A-241, A-259 |
-| COMMON-003 | 경로 변수와 enum 형식 오류 | A-148, A-259 |
+| COMMON-003 | 경로 변수와 enum 형식 오류 | A-259 |
 
 ### (d) 코드에는 있지만 시나리오로 만들지 않은 것
 
@@ -486,7 +404,6 @@
 | COMMON-004, COMMON-005, COMMON-006, COMMON-007 | 앱이 고정 경로, 고정 메서드, JSON 본문만 보내고 업로드가 없다 |
 | MismatchResolutionType CACHE_REBUILD | 라벨 "캐시 재집계"는 있으나 운영 코드에서 이 값을 쓰는 곳이 없다(시드 데이터에만 있음). 전일 소진 대사는 resolution_type 을 비워 둔다 |
 | RefundStatus APPROVED | 승인하면 바로 COMPLETED 로 바뀌어 APPROVED 가 저장되지 않는다. 필터 결과가 항상 비는 것만 A-176 에 남겼다 |
-| 템플릿 POSTER-015~POSTER-021 | 점주 포스터 API 전용이라 관리자 엔드포인트에서 나오지 않는다 |
 | 00:00 묶음의 BILLING_RESERVE, BILLING_DAILY_RELEASE, BILLING_FUNDING_JUDGE, ADSERVING_*, 02:00~03:00 쿠폰과 로그 작업, 11:00, 14:00 쿠폰 작업, 5분 쿠폰 만료 | 관리자 화면에 직접 드러나는 상태 전이가 없다. 결과는 원장(A-191)이나 캠페인 상태(A-093)로 간접 노출될 뿐 관리자 목표가 아니다 |
 | 04:00 EVENT_LOG_RETENTION, 02:00 ADSERVING_LOG_RETENTION | 원본 로그 삭제이며 관리자 화면은 집계 테이블만 읽는다 |
 | 배치 heartbeat 와 takeover | 서버 내부 동작이다 |

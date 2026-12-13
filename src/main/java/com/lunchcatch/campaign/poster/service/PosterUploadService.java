@@ -10,16 +10,12 @@ import com.lunchcatch.campaign.exception.PosterErrorCode;
 import com.lunchcatch.campaign.poster.PosterImageUrlResolver;
 import com.lunchcatch.campaign.poster.PosterLayout;
 import com.lunchcatch.campaign.poster.PosterSlotValue;
+import com.lunchcatch.campaign.poster.PosterSlotValidator;
 import com.lunchcatch.campaign.poster.PosterSlots;
-import com.lunchcatch.campaign.poster.dto.PosterCreateResponse;
 import com.lunchcatch.campaign.poster.dto.PosterImagePrepareUploadResponse;
 import com.lunchcatch.campaign.poster.entity.Poster;
 import com.lunchcatch.campaign.poster.repository.PosterRepository;
 import com.lunchcatch.campaign.repository.CampaignRepository;
-import com.lunchcatch.campaign.template.TemplateSlotValidator;
-import com.lunchcatch.campaign.template.entity.Template;
-import com.lunchcatch.campaign.template.entity.TemplateStatus;
-import com.lunchcatch.campaign.template.repository.TemplateRepository;
 import com.lunchcatch.global.exception.CommonErrorCode;
 import com.lunchcatch.owner.contract.OwnerAccountStatus;
 import com.lunchcatch.owner.contract.OwnerStatusQuery;
@@ -44,7 +40,6 @@ import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
@@ -55,10 +50,9 @@ import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequ
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 /*
- * 점주의 포스터 이미지 업로드와 포스터 생성(#376). store의 가게 이미지 업로드(#375, #389)와
+ * 점주의 포스터 사진 업로드와 포스터 저장(#376, #46). store의 가게 이미지 업로드(#375, #389)와
  * 같은 presigned PUT 패턴을 쓰지만, 업로드 확인을 위한 별도 confirm 엔드포인트를 두지 않는다.
- * 이슈가 "업로드 presign API"와 "templateId+objectKey로 생성하는 API" 둘만 요구해서,
- * headObject 확인을 생성 시점에 한 번만 한다. 그래서 PENDING 상태를 들고 있는 엔티티도 없다.
+ * headObject 확인은 포스터 생성 요청이 사진마다 한 번만 한다. 그래서 업로드 대기 상태를 들고 있는 엔티티도 없다.
  */
 @Service
 @Slf4j
@@ -70,32 +64,27 @@ public class PosterUploadService {
     private static final DateTimeFormatter PERIOD_TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
 
     private final CampaignRepository campaignRepository;
-    private final TemplateRepository templateRepository;
     private final PosterRepository posterRepository;
     private final StoreQueryService storeQueryService;
     private final OwnerStatusQuery ownerStatusQuery;
     private final S3Presigner s3Presigner;
     private final S3Client s3Client;
-    private final TransactionTemplate transactionTemplate;
     private final PosterImageUrlResolver imageUrlResolver;
 
     @Value("${s3.media-bucket}")
     private String mediaBucket;
 
     public PosterUploadService(
-            CampaignRepository campaignRepository, TemplateRepository templateRepository,
-            PosterRepository posterRepository, StoreQueryService storeQueryService,
-            OwnerStatusQuery ownerStatusQuery, S3Presigner s3Presigner, S3Client s3Client,
-            TransactionTemplate transactionTemplate,
+            CampaignRepository campaignRepository, PosterRepository posterRepository,
+            StoreQueryService storeQueryService, OwnerStatusQuery ownerStatusQuery,
+            S3Presigner s3Presigner, S3Client s3Client,
             @Value("${cdn.base-url:}") String cdnBaseUrl) {
         this.campaignRepository = campaignRepository;
-        this.templateRepository = templateRepository;
         this.posterRepository = posterRepository;
         this.storeQueryService = storeQueryService;
         this.ownerStatusQuery = ownerStatusQuery;
         this.s3Presigner = s3Presigner;
         this.s3Client = s3Client;
-        this.transactionTemplate = transactionTemplate;
         this.imageUrlResolver = new PosterImageUrlResolver(cdnBaseUrl);
     }
 
@@ -110,25 +99,6 @@ public class PosterUploadService {
         String objectKey = buildObjectKey(campaignId, contentType);
         String uploadUrl = presign(objectKey, contentType, fileSize);
         return new PosterImagePrepareUploadResponse(objectKey, uploadUrl);
-    }
-
-    public PosterCreateResponse createOrOverwritePoster(Long ownerId, Long campaignId, Long templateId, String objectKey) {
-        validateActiveOwner(ownerId);
-        validateObjectKey(campaignId, objectKey);
-
-        Campaign campaign = findDraftCampaign(ownerId, campaignId);
-        Template template = findUsableTemplate(templateId);
-
-        // 캠페인 잠금과 상관없는 다른 도메인 조회라 잠금을 잡기 전에 끝낸다(셀프 리뷰로 찾음).
-        String eventName = findStore(campaign.getId(), campaign.getStoreId()).storeName();
-        String discount = formatDiscount(campaign);
-        String period = formatPeriod(campaign);
-
-        // headObject는 응답이 지연될 수 있어 DB 트랜잭션 밖에서 부른다(#389와 같은 근거).
-        verifyUploaded(objectKey);
-
-        return transactionTemplate.execute(
-                status -> save(ownerId, campaignId, templateId, template, eventName, discount, period, objectKey));
     }
 
     // 포스터 생성 요청(#46)이 사진마다 트랜잭션 밖에서 부른다.
@@ -177,7 +147,7 @@ public class PosterUploadService {
                 .filter(poster -> poster.getTemplateId() == null)
                 .ifPresent(poster -> {
                     String storeName = PosterSlots.read(poster.getSlotValues())
-                            .get(TemplateSlotValidator.EVENT_NAME_SLOT).baseText();
+                            .get(PosterSlotValidator.EVENT_NAME_SLOT).baseText();
                     PosterTexts texts = new PosterTexts(storeName, formatDiscount(campaign, targetMenuName),
                             formatPeriod(campaign), CouponCondition.of(campaign));
                     saveGeneratedPoster(campaign.getId(), texts, poster.getImageObjectKey());
@@ -206,53 +176,8 @@ public class PosterUploadService {
         }
     }
 
-    /*
-     * 외부 호출(headObject) 뒤에 다시 잠금을 잡고 캠페인 상태를 재확인한다. 그 사이 다른
-     * 요청이 캠페인 상태를 바꿨을 수 있어서다(#389 confirmMenuImageUpload와 같은 근거).
-     * eventName/discount/period는 잠금을 잡기 전에 구한 값을 그대로 쓴다. 재확인 대상은
-     * 캠페인이 여전히 이 점주의 DRAFT인지뿐이다.
-     */
-    private PosterCreateResponse save(Long ownerId, Long campaignId, Long templateId, Template template,
-            String eventName, String discount, String period, String objectKey) {
-        findDraftCampaignForUpdate(ownerId, campaignId);
-
-        String imageUrl = imageUrlResolver.resolve(objectKey);
-        String title = truncateTitle(eventName + " - " + template.getName());
-
-        Optional<Poster> existingPoster = posterRepository.findByCampaignId(campaignId);
-        /*
-         * 같은 템플릿으로 다시 만들면 점주가 고친 가게명 텍스트, 할인 추가 텍스트, 글자 크기를 유지한다(#884). 다른
-         * 템플릿으로 만들면 레이아웃이 달라 글자 크기가 맞지 않으므로 모두 초기화한다.
-         */
-        PosterSlots.Edits edits = existingPoster
-                .filter(found -> templateId.equals(found.getTemplateId()))
-                .map(found -> PosterSlots.editsOf(found.getSlotValues()))
-                .orElse(PosterSlots.Edits.NONE);
-        RenderedPoster rendered = render(template.getHtmlContent(), eventName, discount, period, imageUrl, edits);
-
-        Poster poster = existingPoster
-                .map(existing -> {
-                    existing.overwrite(templateId, title, rendered.slotValuesJson(), rendered.html(), objectKey);
-                    return existing;
-                })
-                .orElseGet(() -> posterRepository.save(
-                        Poster.create(campaignId, templateId, title, rendered.slotValuesJson(),
-                                rendered.html(), objectKey)));
-
-        return new PosterCreateResponse(poster.getId(), campaignId, templateId, title, rendered.html(),
-                PosterSlots.view(rendered.slotValuesJson(), rendered.html()));
-    }
-
     private Campaign findDraftCampaign(Long ownerId, Long campaignId) {
         Campaign campaign = campaignRepository.findById(campaignId)
-                .filter(found -> found.getOwnerId().equals(ownerId))
-                .orElseThrow(() -> new CampaignException(CampaignErrorCode.CAMPAIGN_NOT_OWNED));
-        requireDraft(campaign);
-        return campaign;
-    }
-
-    private Campaign findDraftCampaignForUpdate(Long ownerId, Long campaignId) {
-        Campaign campaign = campaignRepository.findByIdForUpdate(campaignId)
                 .filter(found -> found.getOwnerId().equals(ownerId))
                 .orElseThrow(() -> new CampaignException(CampaignErrorCode.CAMPAIGN_NOT_OWNED));
         requireDraft(campaign);
@@ -263,15 +188,6 @@ public class PosterUploadService {
         if (campaign.getStatus() != CampaignStatus.DRAFT) {
             throw new CampaignException(CampaignErrorCode.CAMPAIGN_STATE_NOT_ALLOWED);
         }
-    }
-
-    private Template findUsableTemplate(Long templateId) {
-        Template template = templateRepository.findById(templateId)
-                .orElseThrow(() -> new CampaignException(PosterErrorCode.TEMPLATE_NOT_FOUND));
-        if (template.getStatus() != TemplateStatus.PUBLISHED || !template.isActive()) {
-            throw new CampaignException(PosterErrorCode.TEMPLATE_NOT_USABLE_FOR_POSTER);
-        }
-        return template;
     }
 
     private StoreInfo findStore(Long campaignId, Long storeId) {
@@ -341,17 +257,15 @@ public class PosterUploadService {
         IMAGE_FIT_STYLE.put("object-fit", "cover");
     }
 
-    private RenderedPoster render(String templateHtml, String eventName, String discount, String period,
+    private RenderedPoster render(String layoutHtml, String eventName, String discount, String period,
             String imageUrl, PosterSlots.Edits edits) {
-        Document document = Jsoup.parseBodyFragment(templateHtml);
-        // 광고 표시를 넣지 않기로 했다(#628). 광고 표시가 들어 있는 옛 템플릿으로 만든 포스터에서도 뺀다.
-        document.select("[data-slot=" + TemplateSlotValidator.AD_LABEL_SLOT + "]").remove();
+        Document document = Jsoup.parseBodyFragment(layoutHtml);
         Map<String, PosterSlotValue> slotValues = new LinkedHashMap<>();
-        slotValues.put(TemplateSlotValidator.EVENT_NAME_SLOT, fillEventName(document, eventName, edits));
-        slotValues.put(TemplateSlotValidator.DISCOUNT_SLOT, fillDiscount(document, discount, edits));
-        slotValues.put(TemplateSlotValidator.PERIOD_SLOT,
-                fillText(document, TemplateSlotValidator.PERIOD_SLOT, period));
-        slotValues.put(TemplateSlotValidator.IMAGE_SLOT, fillImage(document, imageUrl));
+        slotValues.put(PosterSlotValidator.EVENT_NAME_SLOT, fillEventName(document, eventName, edits));
+        slotValues.put(PosterSlotValidator.DISCOUNT_SLOT, fillDiscount(document, discount, edits));
+        slotValues.put(PosterSlotValidator.PERIOD_SLOT,
+                fillText(document, PosterSlotValidator.PERIOD_SLOT, period));
+        slotValues.put(PosterSlotValidator.IMAGE_SLOT, fillImage(document, imageUrl));
         return new RenderedPoster(document.body().html(), PosterSlots.write(slotValues));
     }
 
@@ -361,7 +275,7 @@ public class PosterUploadService {
      */
     private PosterSlotValue fillEventName(Document document, String storeName, PosterSlots.Edits edits) {
         String text = edits.eventNameText() != null ? edits.eventNameText() : storeName;
-        Element slot = requireSlot(document, TemplateSlotValidator.EVENT_NAME_SLOT);
+        Element slot = requireSlot(document, PosterSlotValidator.EVENT_NAME_SLOT);
         slot.text(text);
         applyFontSize(slot, edits.eventNameFontSizePx());
         return new PosterSlotValue("text", text, storeName, null, edits.eventNameFontSizePx());
@@ -371,7 +285,7 @@ public class PosterUploadService {
     private PosterSlotValue fillDiscount(Document document, String baseText, PosterSlots.Edits edits) {
         String suffix = edits.discountSuffix() == null ? "" : edits.discountSuffix();
         String text = PosterSlots.joinDiscount(baseText, suffix);
-        Element slot = requireSlot(document, TemplateSlotValidator.DISCOUNT_SLOT);
+        Element slot = requireSlot(document, PosterSlotValidator.DISCOUNT_SLOT);
         slot.text(text);
         applyFontSize(slot, edits.discountFontSizePx());
         return new PosterSlotValue("text", text, baseText, suffix.isEmpty() ? null : suffix,
@@ -390,7 +304,7 @@ public class PosterUploadService {
     }
 
     private PosterSlotValue fillImage(Document document, String imageUrl) {
-        Element image = requireSlot(document, TemplateSlotValidator.IMAGE_SLOT);
+        Element image = requireSlot(document, PosterSlotValidator.IMAGE_SLOT);
         image.attr("src", imageUrl);
         image.attr("style", withImageFit(image.attr("style")));
         return PosterSlotValue.of("image", imageUrl);
@@ -398,13 +312,12 @@ public class PosterUploadService {
 
     /*
      * 큰 이미지가 이미지 칸을 밀어내 포스터가 깨지지 않게 크기 스타일을 서버가 보정한다(#731). 칸의 크기는
-     * 템플릿(LLM 이 만든 CSS)이 정하고 서버는 업로드 파일의 가로세로 크기를 제한하지 않으므로, 템플릿이
-     * 이 속성을 빠뜨려도 안전하도록 항상 덧씌운다. cover 는 비율을 유지한 채 칸을 채우고 넘치는 부분을
-     * 자른다(왜곡 없음).
+     * 레이아웃이 정하고 서버는 이미지의 가로세로 크기를 제한하지 않으므로, 레이아웃이 이 속성을 빠뜨려도
+     * 안전하도록 항상 덧씌운다. cover 는 비율을 유지한 채 칸을 채우고 넘치는 부분을 자른다(왜곡 없음).
      *
-     * 템플릿이 이미 가진 이미지 스타일(border-radius, box-shadow 등)은 그대로 두고, 보정 속성이 이미
-     * 있으면 서버 값으로 덮어쓴다. 같은 속성이 두 번 들어가지 않는다. 이 메서드는 템플릿 HTML 에서 매번
-     * 새로 렌더링하므로 덮어쓰는 포스터에서도 중복되지 않는다.
+     * 레이아웃이 이미 가진 이미지 스타일(위치 등)은 그대로 두고, 보정 속성이 이미 있으면 서버 값으로 덮어쓴다.
+     * 같은 속성이 두 번 들어가지 않는다. 이 메서드는 레이아웃 HTML 에서 매번 새로 렌더링하므로 덮어쓰는
+     * 포스터에서도 중복되지 않는다.
      */
     private String withImageFit(String existingStyle) {
         Map<String, String> declarations = new LinkedHashMap<>();
@@ -419,7 +332,7 @@ public class PosterUploadService {
         return String.join(";", declarations.values());
     }
 
-    // 템플릿은 게시 전에 이미 슬롯 검증을 거치므로, 여기서 못 찾으면 그 사이 데이터가 깨진 것이다.
+    // 서버 레이아웃은 슬롯 규칙을 지키므로(PosterSlotValidator), 여기서 못 찾으면 레이아웃이 잘못 바뀐 것이다.
     private Element requireSlot(Document document, String slot) {
         Elements found = document.select("[data-slot=" + slot + "]");
         if (found.isEmpty()) {

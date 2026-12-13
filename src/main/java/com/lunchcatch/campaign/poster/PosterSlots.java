@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.lunchcatch.campaign.poster.dto.PosterSlotsResponse;
-import com.lunchcatch.campaign.template.TemplateSlotValidator;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -26,7 +25,7 @@ public final class PosterSlots {
     private static final String FONT_SIZE = "font-size";
 
     /*
-     * 같은 템플릿으로 포스터를 다시 만들 때 유지할 수정이다. 가게명 텍스트는 자동 문구(baseText)와 달라졌을 때만
+     * 포스터를 다시 생성할 때 이어받는 수정이다. 가게명 텍스트는 자동 문구(baseText)와 달라졌을 때만
      * 수정으로 본다. 그렇지 않으면 수정하지 않은 포스터가 가게 이름이 바뀐 뒤에도 옛 이름을 붙들게 된다.
      */
     public record Edits(String eventNameText, Integer eventNameFontSizePx, String discountSuffix,
@@ -71,8 +70,8 @@ public final class PosterSlots {
 
     public static Edits editsOf(String slotValuesJson) {
         Map<String, PosterSlotValue> slots = read(slotValuesJson);
-        PosterSlotValue eventName = slots.get(TemplateSlotValidator.EVENT_NAME_SLOT);
-        PosterSlotValue discount = slots.get(TemplateSlotValidator.DISCOUNT_SLOT);
+        PosterSlotValue eventName = slots.get(PosterSlotValidator.EVENT_NAME_SLOT);
+        PosterSlotValue discount = slots.get(PosterSlotValidator.DISCOUNT_SLOT);
         String eventNameText = null;
         Integer eventNameFontSizePx = null;
         if (eventName != null) {
@@ -129,22 +128,22 @@ public final class PosterSlots {
 
     /*
      * 점주용 응답의 슬롯별 현재 값이다. 글자 크기는 점주가 정한 값이 slot_values 에 있으면 그 값을, 없으면 저장된 HTML
-     * 슬롯 요소의 인라인 font-size 를 쓴다. 이 기능 이전에 만든 포스터나 점주가 크기를 건드리지 않은 포스터는 템플릿이
-     * 정한 크기가 그대로 보이고, px 가 아니면 null 이다.
+     * 슬롯 요소의 인라인 font-size 를 쓴다. 이 기능 이전에 만든 포스터나 점주가 크기를 건드리지 않은 포스터는 레이아웃이나
+     * 옛 템플릿이 정한 크기가 그대로 보이고, px 가 아니면 null 이다.
      */
     public static PosterSlotsResponse view(String slotValuesJson, String html) {
         Map<String, PosterSlotValue> slots = read(slotValuesJson);
         Document document = Jsoup.parseBodyFragment(html);
-        PosterSlotValue eventName = slots.get(TemplateSlotValidator.EVENT_NAME_SLOT);
-        PosterSlotValue discount = slots.get(TemplateSlotValidator.DISCOUNT_SLOT);
-        PosterSlotValue period = slots.get(TemplateSlotValidator.PERIOD_SLOT);
+        PosterSlotValue eventName = slots.get(PosterSlotValidator.EVENT_NAME_SLOT);
+        PosterSlotValue discount = slots.get(PosterSlotValidator.DISCOUNT_SLOT);
+        PosterSlotValue period = slots.get(PosterSlotValidator.PERIOD_SLOT);
         return new PosterSlotsResponse(
                 new PosterSlotsResponse.EventName(
-                        textOf(eventName), fontSizeOf(eventName, document, TemplateSlotValidator.EVENT_NAME_SLOT)),
+                        textOf(eventName), fontSizeOf(eventName, document, PosterSlotValidator.EVENT_NAME_SLOT)),
                 new PosterSlotsResponse.Discount(
                         baseTextOf(discount),
                         discount == null || discount.suffix() == null ? "" : discount.suffix(),
-                        fontSizeOf(discount, document, TemplateSlotValidator.DISCOUNT_SLOT)),
+                        fontSizeOf(discount, document, PosterSlotValidator.DISCOUNT_SLOT)),
                 new PosterSlotsResponse.Period(textOf(period)));
     }
 

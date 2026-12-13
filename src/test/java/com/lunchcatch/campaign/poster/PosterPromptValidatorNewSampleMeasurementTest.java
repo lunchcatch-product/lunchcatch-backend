@@ -1,9 +1,9 @@
-package com.lunchcatch.campaign.template;
+package com.lunchcatch.campaign.poster;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
-import com.lunchcatch.campaign.template.PromptMeasureSamples.Sample;
+import com.lunchcatch.campaign.poster.PromptMeasureSamples.Sample;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -16,14 +16,14 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /*
  * 요청 문구 검증기를 수정하기 전에 확정한 새 표본으로 잰다(#1098). 새 표본은 패턴과 규칙을 고치는 데 쓰지 않았다.
- * 기존 표본의 측정은 TemplatePromptValidatorMeasurementTest 가 갖고, 이 테스트는 같은 방식을 새 표본에 적용한다.
+ * 기존 표본의 측정은 PosterPromptValidatorMeasurementTest 가 갖고, 이 테스트는 같은 방식을 새 표본에 적용한다.
  * 결과만 기록하고 미탐과 오탐은 단언하지 않는다. 집계는 build/measure 아래 파일로 남고 커밋하지 않는다.
  */
-class TemplatePromptValidatorNewSampleMeasurementTest {
+class PosterPromptValidatorNewSampleMeasurementTest {
 
     private static final Path OUTPUT = Path.of("build/measure/prompt-validator-measure-new.md");
 
-    private static final TemplatePromptValidator VALIDATOR = new TemplatePromptValidator();
+    private static final PosterPromptValidator VALIDATOR = new PosterPromptValidator();
     private static final List<Sample> SAMPLES = PromptMeasureSamples.loadNew();
     private static final PromptMeasureReport REPORT = new PromptMeasureReport();
 

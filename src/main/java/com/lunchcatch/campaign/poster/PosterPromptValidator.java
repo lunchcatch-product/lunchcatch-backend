@@ -1,4 +1,4 @@
-package com.lunchcatch.campaign.template;
+package com.lunchcatch.campaign.poster;
 
 import com.lunchcatch.campaign.exception.CampaignException;
 import com.lunchcatch.campaign.exception.PosterErrorCode;
@@ -15,20 +15,20 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
 /*
- * 관리자가 템플릿 생성, 수정 LLM 채팅에 보내는 요청 문구(requestPrompt)를 모델에 보내기 전에 거른다(#428).
- * 모델이 규칙을 지킬 거라 믿을 수 없는 안전 문제는 서버가 코드로 결정적으로 차단한다. 걸리면 Bedrock 을
- * 부르지 않아 비용도 들지 않는다. 사유마다 오류 코드가 달라 프론트가 구분해 안내할 수 있다.
+ * 점주가 포스터 생성 요청에 적는 문구(prompt)를 이미지 모델에 보내기 전에 거른다(#428, #46).
+ * 모델이 규칙을 지킬 거라 믿을 수 없는 안전 문제는 서버가 코드로 결정적으로 차단한다. 걸리면 생성 요청을 저장하지
+ * 않아 모델을 부르지 않고 비용도 들지 않는다. 사유마다 오류 코드가 달라 프론트가 구분해 안내할 수 있다.
  *
  * 검사 순서는 숨은 문자 거부 → 의미 없는 입력 → 인젝션 → 개인정보다. 숨은 문자를 먼저 거부해야
  * zero-width 문자를 끼워 넣어 뒤의 검사를 피하는 시도를 막는다. 뒤의 검사는 NFKC 정규화(전각 문자 등을
  * 일반 문자로 맞춤)와 소문자 변환, 공백 정리를 거친 문구로 한다. 저장하는 원문은 바꾸지 않는다.
  *
- * 인젝션 패턴은 리소스 파일에 둔다. 욕설 검사는 두지 않는다. 템플릿 요청은 관리자만 보내고 문구가 포스터에
- * 노출되지 않으며, 포스터의 금지 표현은 자동 검수가 따로 거른다. 패턴이 완전하지 않아 우회될 수 있으므로 이 검사만 믿지
- * 않고, 모델 출력 쪽 정화와 슬롯 검증이 그대로 뒤를 받친다.
+ * 인젝션 패턴은 리소스 파일에 둔다. 욕설 검사는 두지 않는다. 문구는 포스터에 그대로 실리지 않고, 부적절한 요청은
+ * 이미지 모델의 콘텐츠 필터가 한 번 더 거른다. 포스터의 금지 표현은 자동 검수가 따로 거른다. 패턴이 완전하지 않아
+ * 우회될 수 있으므로 이 검사만 믿지 않는다.
  */
 @Component
-public class TemplatePromptValidator {
+public class PosterPromptValidator {
 
     static final String INJECTION_PATH = "campaign/prompt/injection-patterns.txt";
 
@@ -66,11 +66,11 @@ public class TemplatePromptValidator {
 
     private final List<Pattern> injectionPatterns;
 
-    public TemplatePromptValidator() {
+    public PosterPromptValidator() {
         this(INJECTION_PATH);
     }
 
-    TemplatePromptValidator(String injectionPath) {
+    PosterPromptValidator(String injectionPath) {
         this.injectionPatterns = loadLines(injectionPath).stream()
                 .map(line -> Pattern.compile(line, Pattern.CASE_INSENSITIVE))
                 .toList();
@@ -101,7 +101,7 @@ public class TemplatePromptValidator {
     }
 
     private void requireMeaningful(String normalized) {
-        long meaningful = normalized.codePoints().filter(TemplatePromptValidator::isMeaningful).count();
+        long meaningful = normalized.codePoints().filter(PosterPromptValidator::isMeaningful).count();
         if (meaningful < MIN_MEANINGFUL_CHARACTERS) {
             throw new CampaignException(PosterErrorCode.PROMPT_TOO_SHORT);
         }

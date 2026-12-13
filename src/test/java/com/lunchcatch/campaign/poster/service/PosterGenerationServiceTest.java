@@ -30,7 +30,7 @@ import com.lunchcatch.campaign.poster.entity.PosterGeneration;
 import com.lunchcatch.campaign.poster.entity.PosterGenerationStatus;
 import com.lunchcatch.campaign.poster.repository.PosterGenerationRepository;
 import com.lunchcatch.campaign.repository.CampaignRepository;
-import com.lunchcatch.campaign.template.TemplatePromptValidator;
+import com.lunchcatch.campaign.poster.PosterPromptValidator;
 import com.lunchcatch.global.config.ClockConfig;
 import com.lunchcatch.global.entity.BaseTimeEntity;
 import com.lunchcatch.owner.contract.OwnerAccountStatus;
@@ -71,7 +71,7 @@ class PosterGenerationServiceTest {
     @Mock private CampaignRepository campaignRepository;
     @Mock private OwnerStatusQuery ownerStatusQuery;
     @Mock private PosterGenerationRateLimiter rateLimiter;
-    @Mock private TemplatePromptValidator promptValidator;
+    @Mock private PosterPromptValidator promptValidator;
     @Mock private PosterUploadService posterUploadService;
     @Mock private PosterGenerationProcessor processor;
     @Mock private TransactionTemplate transactionTemplate;

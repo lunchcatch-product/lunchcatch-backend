@@ -310,12 +310,7 @@ coupon:
   qr:
     image-size: "${COUPON_QR_IMAGE_SIZE:300}"
 
-# 템플릿 생성 상한이다. 처음 설계값은 10이었으나 프론트 연동 테스트를 위해 100으로 올린 뒤(#529)
-# 팀 논의로 100을 그대로 유지하기로 했다(#532).
 campaign:
-  template-max-count: "${CAMPAIGN_TEMPLATE_MAX_COUNT:100}"
-  # 템플릿 생성과 수정을 관리자 1명당 분당 몇 번까지 받을지다(#227). 시연 촬영처럼 연달아 호출하는 환경에서만 올린다(#831).
-  template-generation-rate-limit: "${TEMPLATE_GENERATION_RATE_LIMIT:3}"
   # 포스터 자동 검수 기준이다(명세서 29행 기본값, #535). 29행의 기준 관리가 생기면 DB 로 옮긴다.
   moderation:
     max-text-ratio: "${CAMPAIGN_MODERATION_MAX_TEXT_RATIO:0.5}"
@@ -532,18 +527,6 @@ resilience4j:
       # 좁아져 GC 정지 하나가 창을 통째로 덮는다. 그래서 시간 기준 창과 느림 문턱을 쓰는데,
       # 그 문턱은 자기 앱의 지연 분포를 알아야 정할 수 있다.
       # 목표 처리량으로 부하 시험을 돌린 뒤 실측으로 채운다
-
-  # 외부 호출 하나가 느려져도 묶이는 요청 스레드가 이 수에서 멈추게 하는 동시 호출 상한이다(#1117).
-  bulkhead:
-    instances:
-      # Bedrock 템플릿 생성. 호출 하나는 재시도까지 하면 최대 60초다.
-      # 관리자 1명당 분당 3회 제한에 템플릿을 만드는 관리자를 많아야 8명(시연 계정 기준)으로 보고,
-      # 호출이 10초 걸린다고 가정하면 겹치는 호출이 4개 안팎이라 5로 둔다. 호출 시간은 아직 재지 않았다.
-      # 기다리지 않고 바로 거절한다. 기다리는 동안에도 요청 스레드를 쥐기 때문이다.
-      # 값은 시작값이다. 호출 시간을 잰 뒤 조정한다.
-      bedrock:
-        maxConcurrentCalls: 5
-        maxWaitDuration: 0ms
 
 # 시나리오 데이터(db/base). 스키마 마이그레이션 뒤에 넣는다 (#741, docs/scenarios/data.md).
 # 기본은 꺼짐이다. 로컬은 아래 local 문서가 켜고, 개발과 운영은 인프라가 BASE_ENABLED 와 해시 넷을 넣는다.

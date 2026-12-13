@@ -56,7 +56,7 @@ public class CampaignOwnerQueryService {
         return Math.min(pageSize, MAX_PAGE_SIZE);
     }
 
-    // PageTokens.decode()는 형식이 어긋난 토큰을 null로 돌려줘 첫 페이지로 본다(TemplateQueryService와 같다).
+    // PageTokens.decode()는 형식이 어긋난 토큰을 null로 돌려줘 첫 페이지로 본다.
     private Long decodeCursorId(String pageToken) {
         PageCursor cursor = PageTokens.decode(pageToken);
         return cursor == null ? null : cursor.id();

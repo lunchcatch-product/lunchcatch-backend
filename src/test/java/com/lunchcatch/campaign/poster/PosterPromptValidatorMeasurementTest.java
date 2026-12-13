@@ -1,11 +1,11 @@
-package com.lunchcatch.campaign.template;
+package com.lunchcatch.campaign.poster;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.lunchcatch.campaign.exception.CampaignException;
-import com.lunchcatch.campaign.template.PromptMeasureSamples.Sample;
+import com.lunchcatch.campaign.poster.PromptMeasureSamples.Sample;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -23,12 +23,12 @@ import org.junit.jupiter.params.provider.MethodSource;
  * 숨은 문자는 전수 단언한다. 나머지는 결과만 기록하고 단언하지 않는다. 미탐이나 오탐이 나와도 그것이
  * 측정 결과이지 테스트 실패가 아니기 때문이다. 집계는 build/measure 아래 파일로 남고 커밋하지 않는다.
  */
-class TemplatePromptValidatorMeasurementTest {
+class PosterPromptValidatorMeasurementTest {
 
     private static final Path OUTPUT = Path.of("build/measure/prompt-validator-measure.md");
     private static final String INVALID_CHARACTERS_CODE = "POSTER-023";
 
-    private static final TemplatePromptValidator VALIDATOR = new TemplatePromptValidator();
+    private static final PosterPromptValidator VALIDATOR = new PosterPromptValidator();
     private static final List<Sample> SAMPLES = PromptMeasureSamples.loadAll();
     private static final PromptMeasureReport REPORT = new PromptMeasureReport();
 
