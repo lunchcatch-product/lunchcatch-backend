@@ -177,26 +177,39 @@ count_tables() {
     AND TABLE_NAME NOT IN ('serve_log', 'impression_log', 'swipe_log', 'flyway_schema_history') AND TABLE_NAME NOT LIKE 'lt\\_%'"
 }
 snapshot_counts() {
-  local t
-  mysql -e "DROP TABLE IF EXISTS lt_seed_counts; CREATE TABLE lt_seed_counts (t VARCHAR(64) NOT NULL PRIMARY KEY, n BIGINT NOT NULL)"
-  for t in $(count_tables); do
-    mysql -e "INSERT INTO lt_seed_counts VALUES ('$t', (SELECT COUNT(*) FROM \`$t\`))"
+  local t tables
+  tables=$(count_tables) || return 1
+  # 임시 표에 다 채운 뒤 이름을 바꾼다. 중간에 끊기면 lt_seed_counts 가 없어 다음 reset 이 기준 상태로 쓰지 않는다
+  mysql -e "DROP TABLE IF EXISTS lt_seed_counts; DROP TABLE IF EXISTS lt_seed_counts_tmp; CREATE TABLE lt_seed_counts_tmp (t VARCHAR(64) NOT NULL PRIMARY KEY, n BIGINT NOT NULL)" || return 1
+  for t in $tables; do
+    mysql -e "INSERT INTO lt_seed_counts_tmp VALUES ('$t', (SELECT COUNT(*) FROM \`$t\`))" || return 1
   done
+  # 시드 뒤에 Flyway 가 마이그레이션을 더했는지 알려고 순번도 남긴다
+  mysql -e "INSERT INTO lt_seed_counts_tmp VALUES ('~flyway', (SELECT MAX(installed_rank) FROM flyway_schema_history)); RENAME TABLE lt_seed_counts_tmp TO lt_seed_counts" || return 1
   mysql -N -e "SELECT 'snapshot tables', COUNT(*) FROM lt_seed_counts"
 }
 truncate_empty() {
-  local t n=0
-  for t in $(mysql -N -e "SELECT t FROM lt_seed_counts WHERE n = 0"); do
-    mysql -e "SET FOREIGN_KEY_CHECKS = 0; TRUNCATE TABLE \`$t\`"; n=$((n + 1))
+  local t n=0 empties
+  empties=$(mysql -N -e "SELECT t FROM lt_seed_counts WHERE n = 0") || return 1
+  for t in $empties; do
+    mysql -e "SET FOREIGN_KEY_CHECKS = 0; TRUNCATE TABLE \`$t\`" || return 1
+    n=$((n + 1))
   done
   echo "rewind truncated $n"
 }
+# 지난 기록을 넣은 시드가 끝까지 만들어져 있고 그 뒤 마이그레이션이 없었으면 꼴과 시드 날을 돌려준다. 아니면 아무것도 돌려주지 않는다
+seeded_state() {
+  [ "$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('lt_seed', 'lt_seed_counts')")" = 2 ] || return 0
+  mysql -N -e "SELECT CONCAT(s.shape, '|', s.seed_date) FROM lt_seed s JOIN lt_seed_counts c ON c.t = '~flyway'
+    AND c.n = (SELECT MAX(installed_rank) FROM flyway_schema_history)"
+}
 verify_counts() {
-  local t was now bad=0
-  for t in $(count_tables); do
-    was=$(mysql -N -e "SELECT n FROM lt_seed_counts WHERE t = '$t'")
+  local t was now bad=0 tables
+  tables=$(count_tables) || return 1
+  for t in $tables; do
+    was=$(mysql -N -e "SELECT n FROM lt_seed_counts WHERE t = '$t'") || return 1
     # 시드 뒤에 새로 생긴 표는 남긴 값이 없다. 행이 없어야 한다
-    now=$(mysql -N -e "SELECT COUNT(*) FROM \`$t\`")
+    now=$(mysql -N -e "SELECT COUNT(*) FROM \`$t\`") || return 1
     [ "$now" = "${was:-0}" ] && continue
     case " ${REWIND_ALLOW:-} " in *" $t "*) echo "rewind allowed $t $was -> $now"; continue ;; esac
     echo "rewind MISMATCH $t $was -> $now" >&2; bad=1
@@ -206,18 +219,22 @@ verify_counts() {
 }
 SH
 
-# 지난 기록을 넣은 같은 시드가 DB 에 남아 있으면 그 꼴을 돌려준다. 없으면 아무것도 돌려주지 않는다
-SEEDED_SH='if [ "$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '"'"'lt_seed'"'"'")" = 1 ]; then mysql -N -e "SELECT shape FROM lt_seed"; fi'
-
 # 시험이 쓴 행의 첫 날을 cut 에 둔다. 지난 기록을 넣은 시드(lt_seed)가 있으면 시드 날이다. 없으면 모든 행이 시험의 것이라 아주 이른 날을 둔다
 CUT_SH='cut=1000-01-01
 if [ "$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '"'"'lt_seed'"'"'")" = 1 ]; then cut=$(mysql -N -e "SELECT seed_date FROM lt_seed"); fi'
 
-seed_shape() { echo "$members:$SEED_STORES:$SEED_AREA_KM:$SEED_HISTORY_DAYS:$SEED_HISTORY_ROWS"; }
+# 꼴에는 생성기 파일의 해시도 넣는다. 다른 생성기가 만든 기록 위에 이 생성기가 만든 회원과 캠페인을 섞지 않는다
+seed_shape() {
+  local sum
+  sum=$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:12])' "$ROOT/loadtest/adserving/gen_data.py") || die "생성기의 해시를 읽지 못했다"
+  echo "$members:$SEED_STORES:$SEED_AREA_KM:$SEED_HISTORY_DAYS:$SEED_HISTORY_ROWS:$sum"
+}
 
 seed() {
   step seed
   local rewind="${SEED_REWIND:-}" shape
+  # 원격 명령에 값을 그대로 싣는다. 표 이름에 쓰는 문자만 받고 DB 를 바꾸기 전에 거른다
+  case "${REWIND_ALLOW:-}" in *[!A-Za-z0-9_\ ]*) die "REWIND_ALLOW 는 표 이름을 공백으로 나눠 준다" ;; esac
   shape=$(seed_shape)
   # 로컬은 지금 작업 트리의 생성기로 로컬 MySQL 에 넣는다
   if [ -n "$LOCAL" ]; then
@@ -235,6 +252,7 @@ snapshot_counts"; fi
   if [ -n "$rewind" ]; then after="verify_counts"; elif [ "$SEED_HISTORY_DAYS" -gt 0 ]; then after="snapshot_counts"; fi
   remote "$(instance app)" "$SEED_TIMEOUT" "set -euo pipefail
 $DB_ENV
+REWIND_ALLOW='${REWIND_ALLOW:-}'
 $COUNTS_SH
 ${rewind:+truncate_empty}
 rm -rf /tmp/lt && mkdir -p /tmp/lt && cd /tmp/lt
@@ -252,16 +270,19 @@ select 'batch', status from batch_execution_log where business_date = '\$D' and 
 # 회차의 출발점이다. 지난 기록을 넣은 같은 꼴의 시드가 있으면 기록을 두고 시험일 행만 되돌리고(rewind), 아니면 데이터베이스를 다시 만들어 시드를 처음부터 넣는다.
 # 버전의 첫 회차는 switch --fresh-db 가 방금 데이터베이스를 새로 만들었으니 시드를 처음부터 넣는다
 reset_round() {
-  local kept=""
+  local kept="" want
   if [ -z "${RESET_KEEP_SERVERS:-}" ] && [ "$SEED_HISTORY_DAYS" -gt 0 ]; then
-    kept=$(db_run "$SEEDED_SH" | tail -1)
+    kept=$(db_run "$COUNTS_SH
+seeded_state" | tail -1)
   fi
-  if [ -n "$kept" ] && [ "$kept" = "$(seed_shape)" ]; then
+  # 시드 날이 오늘이 아니면 다시 만든다. 영업일이 바뀌면 전날의 배치 기록이 남고 보관 기간이 지난 접속 위치가 빠지며, 30일의 창이 하루 밀린다
+  want="$(seed_shape)|$(TZ=Asia/Seoul date +%F)"
+  if [ -n "$kept" ] && [ "$kept" = "$want" ]; then
     echo "reset 은 지난 기록을 두고 시험일 이후의 행만 되돌린다(rewind)"
     RESET_KEEP_DB=1 reset_state
     SEED_REWIND=1 seed
   else
-    [ -z "$kept" ] || echo "남은 시드의 꼴($kept)이 지금 값과 달라 데이터베이스를 다시 만든다"
+    [ -z "$kept" ] || echo "남은 시드($kept)가 지금 값($want)과 달라 데이터베이스를 다시 만든다"
     reset_state
     seed
   fi
@@ -550,6 +571,8 @@ JWT_SECRET=\"\$JWT\" python3 /tmp/lt-prepare.py http://localhost:8080 \$(TZ=Asia
     ( loadgen "$LOADGEN_TIMEOUT" "ulimit -n 250000 2> /dev/null || true
 # 옛 커밋에는 피드만 보내는 시나리오가 없다. 없으면 피드를 보내지 않고 성공처럼 끝나므로 여기서 멈춘다
 [ -f loadtest/adserving/$scenario.js ] || { echo \"scenario-missing loadtest/adserving/$scenario.js 가 이 ref 에 없다. LOADTEST_REF 로 #1127 뒤의 ref 를 준다\"; exit 2; }
+# 옛 ref 의 k6 는 AREA_KM 을 읽지 않고 한 변 1km 에서 요청한다. 시드는 넓게 흩었으므로 성공한 것처럼 끝나 조건이 어긋난다
+$( [ "$SEED_AREA_KM" = 0 ] || echo "grep -q AREA_KM loadtest/adserving/feed_common.js || { echo 'scenario-missing loadtest/adserving/feed_common.js 가 AREA_KM 을 읽지 않는다. LOADTEST_REF 로 #37 뒤의 ref 를 준다'; exit 2; }" )
 start=\$(ms)
 # 원격의 OUT 은 회차 사이에 남는다. 같은 이름으로 다시 돌다 k6 가 요약을 쓰기 전에 멈추면 앞 회차의 요약을 읽게 되어 먼저 지운다(#1329)
 rm -f \$OUT/summary-$name.json

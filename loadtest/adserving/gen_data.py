@@ -248,7 +248,7 @@ SELECT bd, mid, ROUND({CENTER[0]} + (MOD(mid * 7919, 10007) / 10007 - 0.5) * 2 *
        ROUND({CENTER[1]} + (MOD(mid * 104729, 10009) / 10009 - 0.5) * 2 * {half} / 88, 3), t, t
   FROM (SELECT DATE_SUB(@d, INTERVAL @k DAY) AS bd, {B + 1} + (n + @k * {ACTIVE}) % {args.members} AS mid,
                TIMESTAMP(DATE_SUB(@d, INTERVAL @k DAY), '10:00:00') + INTERVAL n SECOND AS t
-          FROM lt_seq WHERE n < {ACTIVE}) s;
+          FROM lt_seq WHERE n < {min(ACTIVE, args.members)}) s;
 ''')
     w('DROP TABLE lt_digit, lt_seq;\n')
     # 지난 기록을 넣은 날과 꼴이다. rewind 가 이 날짜 이후의 행만 시험이 쓴 것으로 보고 지운다
