@@ -169,23 +169,34 @@ $1"
 # 지난 기록을 넣은 시드를 시험일 행만 되돌려 다시 쓰는 장치다(rewind). 회차마다 데이터베이스를 다시 만들고 기록을 다시 넣는 데는 시드가 커서 오래 걸린다.
 # 시드 직후 표마다 행 수를 lt_seed_counts 에 남긴다. 되돌릴 때 그때 비어 있던 표는 시험이 쓴 것뿐이라 모두 비우고(분석의 event_log, 쿠폰 재고처럼 시드 목록에 없는 표를 이것이 잡는다),
 # 지난 기록 표 셋은 시드의 rewind 가 시험일 이후 행만 지운다. 끝나면 행 수가 남긴 값과 같은지 본다. 다르면 멈춘다.
-# 일부러 달라지는 표(앱이 스스로 쌓는 표)는 REWIND_ALLOW 에 표 이름을 공백으로 준다. 큰 기록 표 셋과 Flyway 기록, lt_ 로 시작하는 보조 표는 세지 않는다.
+# 일부러 달라지는 표(앱이 스스로 쌓는 표)는 REWIND_ALLOW 에 표 이름을 공백으로 준다. 큰 기록 표 셋과 Flyway 이력 표(flyway_), lt_ 로 시작하는 보조 표는 세지 않는다.
 #
 IFS= read -r -d '' COUNTS_SH <<'SH' || true
+# 앱은 도메인마다 flyway_history_{도메인}, 기준 데이터는 flyway_history_base 를 쓴다(DomainFlywayMigrator). 이력 표 전체의 이름과 행 수로 지문을 만든다.
+# 시드 뒤에 마이그레이션이 더해지면 행 수가 늘어 지문이 달라진다. 이력 표가 하나도 없으면 빈 지문이다
+flyway_fp() {
+  local t tabs lines=""
+  tabs=$(mysql -N -e "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE 'flyway\\_%' ORDER BY TABLE_NAME") || return 1
+  for t in $tabs; do
+    lines="$lines$t:$(mysql -N -e "SELECT COUNT(*) FROM \`$t\`") " || return 1
+  done
+  mysql -N -e "SELECT MD5('$lines')"
+}
 count_tables() {
   mysql -N -e "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'
-    AND TABLE_NAME NOT IN ('serve_log', 'impression_log', 'swipe_log', 'flyway_schema_history') AND TABLE_NAME NOT LIKE 'lt\\_%'"
+    AND TABLE_NAME NOT IN ('serve_log', 'impression_log', 'swipe_log') AND TABLE_NAME NOT LIKE 'lt\\_%' AND TABLE_NAME NOT LIKE 'flyway\\_%'"
 }
 snapshot_counts() {
-  local t tables
+  local t tables fp
   tables=$(count_tables) || return 1
   # 임시 표에 다 채운 뒤 이름을 바꾼다. 중간에 끊기면 lt_seed_counts 가 없어 다음 reset 이 기준 상태로 쓰지 않는다
   mysql -e "DROP TABLE IF EXISTS lt_seed_counts; DROP TABLE IF EXISTS lt_seed_counts_tmp; CREATE TABLE lt_seed_counts_tmp (t VARCHAR(64) NOT NULL PRIMARY KEY, n BIGINT NOT NULL)" || return 1
   for t in $tables; do
     mysql -e "INSERT INTO lt_seed_counts_tmp VALUES ('$t', (SELECT COUNT(*) FROM \`$t\`))" || return 1
   done
-  # 시드 뒤에 Flyway 가 마이그레이션을 더했는지 알려고 순번도 남긴다
-  mysql -e "INSERT INTO lt_seed_counts_tmp VALUES ('~flyway', (SELECT MAX(installed_rank) FROM flyway_schema_history)); RENAME TABLE lt_seed_counts_tmp TO lt_seed_counts" || return 1
+  # 시드 뒤에 Flyway 가 마이그레이션을 더했는지 알려고 이력 표의 지문도 남긴다
+  fp=$(flyway_fp) || return 1
+  mysql -e "INSERT INTO lt_seed_counts_tmp VALUES ('~flyway:$fp', 1); RENAME TABLE lt_seed_counts_tmp TO lt_seed_counts" || return 1
   mysql -N -e "SELECT 'snapshot tables', COUNT(*) FROM lt_seed_counts"
 }
 truncate_empty() {
@@ -199,9 +210,10 @@ truncate_empty() {
 }
 # 지난 기록을 넣은 시드가 끝까지 만들어져 있고 그 뒤 마이그레이션이 없었으면 꼴과 시드 날을 돌려준다. 아니면 아무것도 돌려주지 않는다
 seeded_state() {
+  local fp
   [ "$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('lt_seed', 'lt_seed_counts')")" = 2 ] || return 0
-  mysql -N -e "SELECT CONCAT(s.shape, '|', s.seed_date) FROM lt_seed s JOIN lt_seed_counts c ON c.t = '~flyway'
-    AND c.n = (SELECT MAX(installed_rank) FROM flyway_schema_history)"
+  fp=$(flyway_fp) || return 1
+  mysql -N -e "SELECT CONCAT(s.shape, '|', s.seed_date) FROM lt_seed s WHERE EXISTS (SELECT 1 FROM lt_seed_counts WHERE t = '~flyway:$fp')"
 }
 verify_counts() {
   local t was now bad=0 tables
