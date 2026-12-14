@@ -15,16 +15,16 @@ TABLES = ('ad_candidate', 'feed_filter', 'feed_filter_category', 'feed_visit_dai
           'impression_log', 'serve_log', 'swipe_log', 'wishlist')
 
 
-def catalog():
-    text = Path(__file__).with_name('queries.sql').read_text()
-    parts = re.split(r'^-- query: ([a-z_]+) (read|plan)\s*$', text, flags=re.M)
+def catalog(path=None):
+    text = (path or Path(__file__).with_name('queries.sql')).read_text()
+    parts = re.split(r'^-- query: ([a-z_][a-z0-9_]*) (read|plan)\s*$', text, flags=re.M)
     queries = {}
     for i in range(1, len(parts), 3):
         name, kind, sql = parts[i:i + 3]
         sql = sql.strip().removesuffix(';')
         if name in queries or ';' in sql:
             raise ValueError(f'쿼리가 중복되거나 여러 문장이다: {name}')
-        if not sql.startswith('SELECT ' if kind == 'read' else ('UPDATE ', 'DELETE ')):
+        if not sql.upper().startswith('SELECT ' if kind == 'read' else ('UPDATE ', 'DELETE ')):
             raise ValueError(f'허용하지 않는 쿼리다: {name}')
         queries[name] = (kind, sql)
     return queries
@@ -64,6 +64,7 @@ def render(sql, values):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--list', action='store_true', help='DB에 접속하지 않고 대상 쿼리를 나열한다')
+    parser.add_argument('--query-file', type=Path, help='실제 API에서 수집한 고정 SQL 목록을 사용한다')
     parser.add_argument('--container', default='lunchcatch-local-mysql-1')
     parser.add_argument('--database', default='lunchcatch')
     parser.add_argument('--user', default='root')
@@ -81,7 +82,7 @@ def main():
     parser.add_argument('--cache-state', choices=('unspecified', 'repeated', 'after-restart'), default='unspecified')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
-    queries = catalog()
+    queries = catalog(args.query_file)
     if args.list:
         for name, (kind, _) in queries.items():
             print(f'{name}\t{kind}')
@@ -147,7 +148,8 @@ def main():
                  'GROUP BY business_date, action ORDER BY business_date, action'))
         manifest = dict(source_commit=subprocess.check_output(['git', '-C', str(Path(__file__).parent),
                        'rev-parse', 'HEAD'], text=True).strip(),
-                        sql_sha256=hashlib.sha256(Path(__file__).with_name('queries.sql').read_bytes()).hexdigest(),
+                        sql_sha256=hashlib.sha256((args.query_file or Path(__file__).with_name('queries.sql')).read_bytes()).hexdigest(),
+                        tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                         container=args.container, database=args.database, repeat=args.repeat,
                         cache_state=args.cache_state, plan_only=args.plan_only, parameters=values,
                         queries=selected)

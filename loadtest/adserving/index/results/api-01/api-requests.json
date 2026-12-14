@@ -1,0 +1,525 @@
+[
+  {
+    "label": "feed-cold",
+    "method": "GET",
+    "path": "/v1/feed?latitude=37.5563&longitude=126.9220",
+    "input": null,
+    "started_at": "2026-12-14T15:15:42.991864+00:00",
+    "status": 200,
+    "response": {
+      "code": "SUCCESS",
+      "message": "요청이 성공적으로 처리되었습니다.",
+      "data": {
+        "status": "SERVING",
+        "feedId": "01a2751f-b93b-7124-a4f2-b270d43bab8e",
+        "radiusM": 1000,
+        "nextFeedAvailableAt": "2026-12-15T00:15:43.035447631+09:00",
+        "cards": [
+          {
+            "serveId": "01a2751f-b93b-7789-9c04-120826c4868a",
+            "servedAt": "2026-12-15T00:15:43.035+09:00",
+            "campaignId": 30000040,
+            "storeId": 30000040,
+            "storeName": "ë¶€í•˜ê°€ê²Œ40",
+            "categoryCode": "KOREAN",
+            "distanceM": 907,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 1000
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30000040/poster"
+          },
+          {
+            "serveId": "01a2751f-b93b-7981-9d78-13e3c690cfa5",
+            "servedAt": "2026-12-15T00:15:43.035+09:00",
+            "campaignId": 30008028,
+            "storeId": 30008028,
+            "storeName": "ë¶€í•˜ê°€ê²Œ8028",
+            "categoryCode": "CHINESE",
+            "distanceM": 26,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 2500
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30008028/poster"
+          },
+          {
+            "serveId": "01a2751f-b93b-7152-861c-a1eab09d121d",
+            "servedAt": "2026-12-15T00:15:43.035+09:00",
+            "campaignId": 30005474,
+            "storeId": 30005474,
+            "storeName": "ë¶€í•˜ê°€ê²Œ5474",
+            "categoryCode": "JAPANESE",
+            "distanceM": 29,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 3000
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30005474/poster"
+          },
+          {
+            "serveId": "01a2751f-b93b-74ae-9d5b-901cae7a437a",
+            "servedAt": "2026-12-15T00:15:43.035+09:00",
+            "campaignId": 30000075,
+            "storeId": 30000075,
+            "storeName": "ë¶€í•˜ê°€ê²Œ75",
+            "categoryCode": "KOREAN",
+            "distanceM": 204,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 1000
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30000075/poster"
+          },
+          {
+            "serveId": "01a2751f-b93b-7019-befa-4ab9ac0c4ef0",
+            "servedAt": "2026-12-15T00:15:43.035+09:00",
+            "campaignId": 30002051,
+            "storeId": 30002051,
+            "storeName": "ë¶€í•˜ê°€ê²Œ2051",
+            "categoryCode": "JAPANESE",
+            "distanceM": 93,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 1500
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30002051/poster"
+          },
+          {
+            "serveId": "01a2751f-b93b-7833-9e7a-10cf8ae2d75f",
+            "servedAt": "2026-12-15T00:15:43.035+09:00",
+            "campaignId": 30006669,
+            "storeId": 30006669,
+            "storeName": "ë¶€í•˜ê°€ê²Œ6669",
+            "categoryCode": "KOREAN",
+            "distanceM": 132,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 3000
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30006669/poster"
+          },
+          {
+            "serveId": "01a2751f-b93b-7ff1-b844-f4814c4ab0a4",
+            "servedAt": "2026-12-15T00:15:43.035+09:00",
+            "campaignId": 30000124,
+            "storeId": 30000124,
+            "storeName": "ë¶€í•˜ê°€ê²Œ124",
+            "categoryCode": "KOREAN",
+            "distanceM": 394,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 3000
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30000124/poster"
+          },
+          {
+            "serveId": "01a2751f-b93b-7546-8fa1-7f034e5f1b0f",
+            "servedAt": "2026-12-15T00:15:43.035+09:00",
+            "campaignId": 30009639,
+            "storeId": 30009639,
+            "storeName": "ë¶€í•˜ê°€ê²Œ9639",
+            "categoryCode": "JAPANESE",
+            "distanceM": 227,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 3000
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30009639/poster"
+          },
+          {
+            "serveId": "01a2751f-b93b-7af5-91bf-ae6cb15da901",
+            "servedAt": "2026-12-15T00:15:43.035+09:00",
+            "campaignId": 30002974,
+            "storeId": 30002974,
+            "storeName": "ë¶€í•˜ê°€ê²Œ2974",
+            "categoryCode": "CHINESE",
+            "distanceM": 265,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 3000
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30002974/poster"
+          },
+          {
+            "serveId": "01a2751f-b93b-7384-84e8-b2da4d59ce9a",
+            "servedAt": "2026-12-15T00:15:43.035+09:00",
+            "campaignId": 30002239,
+            "storeId": 30002239,
+            "storeName": "ë¶€í•˜ê°€ê²Œ2239",
+            "categoryCode": "CHINESE",
+            "distanceM": 318,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 3000
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30002239/poster"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "label": "feed-warm",
+    "method": "GET",
+    "path": "/v1/feed?latitude=37.5563&longitude=126.9220",
+    "input": null,
+    "started_at": "2026-12-14T15:15:43.875160+00:00",
+    "status": 200,
+    "response": {
+      "code": "SUCCESS",
+      "message": "요청이 성공적으로 처리되었습니다.",
+      "data": {
+        "status": "SERVING",
+        "feedId": "01a2751f-bc89-78e5-874b-0434e2a348b3",
+        "radiusM": 1000,
+        "nextFeedAvailableAt": "2026-12-15T00:15:43.881306506+09:00",
+        "cards": [
+          {
+            "serveId": "01a2751f-bc89-7ac0-bc28-774e616387a5",
+            "servedAt": "2026-12-15T00:15:43.881+09:00",
+            "campaignId": 30000140,
+            "storeId": 30000140,
+            "storeName": "ë¶€í•˜ê°€ê²Œ140",
+            "categoryCode": "JAPANESE",
+            "distanceM": 849,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 1000
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30000140/poster"
+          },
+          {
+            "serveId": "01a2751f-bc89-76e7-b9fa-c418d34f16e6",
+            "servedAt": "2026-12-15T00:15:43.881+09:00",
+            "campaignId": 30006396,
+            "storeId": 30006396,
+            "storeName": "ë¶€í•˜ê°€ê²Œ6396",
+            "categoryCode": "KOREAN",
+            "distanceM": 79,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 1500
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30006396/poster"
+          },
+          {
+            "serveId": "01a2751f-bc89-7287-a743-fbbdb477527d",
+            "servedAt": "2026-12-15T00:15:43.881+09:00",
+            "campaignId": 30007852,
+            "storeId": 30007852,
+            "storeName": "ë¶€í•˜ê°€ê²Œ7852",
+            "categoryCode": "KOREAN",
+            "distanceM": 198,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 2000
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30007852/poster"
+          },
+          {
+            "serveId": "01a2751f-bc89-7137-b52e-355b41426ff5",
+            "servedAt": "2026-12-15T00:15:43.881+09:00",
+            "campaignId": 30000202,
+            "storeId": 30000202,
+            "storeName": "ë¶€í•˜ê°€ê²Œ202",
+            "categoryCode": "CHINESE",
+            "distanceM": 930,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 2000
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30000202/poster"
+          },
+          {
+            "serveId": "01a2751f-bc89-7d35-8947-645d06f8e6bb",
+            "servedAt": "2026-12-15T00:15:43.881+09:00",
+            "campaignId": 30003178,
+            "storeId": 30003178,
+            "storeName": "ë¶€í•˜ê°€ê²Œ3178",
+            "categoryCode": "JAPANESE",
+            "distanceM": 294,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 2500
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30003178/poster"
+          },
+          {
+            "serveId": "01a2751f-bc89-769c-8bd1-9c7b2376b8b9",
+            "servedAt": "2026-12-15T00:15:43.881+09:00",
+            "campaignId": 30002618,
+            "storeId": 30002618,
+            "storeName": "ë¶€í•˜ê°€ê²Œ2618",
+            "categoryCode": "JAPANESE",
+            "distanceM": 327,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 2500
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30002618/poster"
+          },
+          {
+            "serveId": "01a2751f-bc89-77b4-842f-6ba02c5a6a62",
+            "servedAt": "2026-12-15T00:15:43.881+09:00",
+            "campaignId": 30000279,
+            "storeId": 30000279,
+            "storeName": "ë¶€í•˜ê°€ê²Œ279",
+            "categoryCode": "CHINESE",
+            "distanceM": 939,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 3000
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30000279/poster"
+          },
+          {
+            "serveId": "01a2751f-bc89-7d03-aa70-5cf637071272",
+            "servedAt": "2026-12-15T00:15:43.881+09:00",
+            "campaignId": 30002714,
+            "storeId": 30002714,
+            "storeName": "ë¶€í•˜ê°€ê²Œ2714",
+            "categoryCode": "KOREAN",
+            "distanceM": 334,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 3000
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30002714/poster"
+          },
+          {
+            "serveId": "01a2751f-bc89-713e-837b-0ac528df0b87",
+            "servedAt": "2026-12-15T00:15:43.881+09:00",
+            "campaignId": 30002429,
+            "storeId": 30002429,
+            "storeName": "ë¶€í•˜ê°€ê²Œ2429",
+            "categoryCode": "JAPANESE",
+            "distanceM": 340,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 3000
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30002429/poster"
+          },
+          {
+            "serveId": "01a2751f-bc89-7665-8942-b9a5c76ce612",
+            "servedAt": "2026-12-15T00:15:43.881+09:00",
+            "campaignId": 30003814,
+            "storeId": 30003814,
+            "storeName": "ë¶€í•˜ê°€ê²Œ3814",
+            "categoryCode": "CHINESE",
+            "distanceM": 366,
+            "discount": {
+              "target": "ALL",
+              "type": "AMOUNT",
+              "value": 3000
+            },
+            "issueOpenTime": "11:00",
+            "usableStartTime": "11:30",
+            "usableEndTime": "15:00",
+            "issueQuantity": 10,
+            "posterUrl": "/v1/campaigns/30003814/poster"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "label": "impression",
+    "method": "POST",
+    "path": "/v1/impressions",
+    "input": {
+      "serveId": "01a2751f-b93b-7789-9c04-120826c4868a",
+      "campaignId": 30000040,
+      "displayedAt": "2026-12-15T00:15:43.961476+09:00",
+      "latitude": 37.5563,
+      "longitude": 126.922,
+      "viewedMs": 2000
+    },
+    "started_at": "2026-12-14T15:15:43.961505+00:00",
+    "status": 202,
+    "response": {
+      "code": "SUCCESS",
+      "message": "요청이 성공적으로 처리되었습니다.",
+      "data": {
+        "validity": "VALID",
+        "invalidReason": null
+      }
+    }
+  },
+  {
+    "label": "swipe-WISH",
+    "method": "POST",
+    "path": "/v1/swipes",
+    "input": {
+      "serveId": "01a2751f-b93b-7789-9c04-120826c4868a",
+      "campaignId": 30000040,
+      "action": "WISH",
+      "occurredAt": "2026-12-15T00:15:43.961476+09:00"
+    },
+    "started_at": "2026-12-14T15:15:44.026505+00:00",
+    "status": 200,
+    "response": {
+      "code": "SUCCESS",
+      "message": "요청이 성공적으로 처리되었습니다.",
+      "data": {
+        "applied": true
+      }
+    }
+  },
+  {
+    "label": "swipe-WISH-duplicate",
+    "method": "POST",
+    "path": "/v1/swipes",
+    "input": {
+      "serveId": "01a2751f-b93b-7789-9c04-120826c4868a",
+      "campaignId": 30000040,
+      "action": "WISH",
+      "occurredAt": "2026-12-15T00:15:43.961476+09:00"
+    },
+    "started_at": "2026-12-14T15:15:44.136478+00:00",
+    "status": 200,
+    "response": {
+      "code": "SUCCESS",
+      "message": "요청이 성공적으로 처리되었습니다.",
+      "data": {
+        "applied": false
+      }
+    }
+  },
+  {
+    "label": "swipe-PASS",
+    "method": "POST",
+    "path": "/v1/swipes",
+    "input": {
+      "serveId": "01a2751f-b93b-7981-9d78-13e3c690cfa5",
+      "campaignId": 30008028,
+      "action": "PASS",
+      "occurredAt": "2026-12-15T00:15:43.961476+09:00"
+    },
+    "started_at": "2026-12-14T15:15:44.151114+00:00",
+    "status": 200,
+    "response": {
+      "code": "SUCCESS",
+      "message": "요청이 성공적으로 처리되었습니다.",
+      "data": {
+        "applied": true
+      }
+    }
+  },
+  {
+    "label": "swipe-PASS-duplicate",
+    "method": "POST",
+    "path": "/v1/swipes",
+    "input": {
+      "serveId": "01a2751f-b93b-7981-9d78-13e3c690cfa5",
+      "campaignId": 30008028,
+      "action": "PASS",
+      "occurredAt": "2026-12-15T00:15:43.961476+09:00"
+    },
+    "started_at": "2026-12-14T15:15:44.171364+00:00",
+    "status": 200,
+    "response": {
+      "code": "SUCCESS",
+      "message": "요청이 성공적으로 처리되었습니다.",
+      "data": {
+        "applied": false
+      }
+    }
+  }
+]

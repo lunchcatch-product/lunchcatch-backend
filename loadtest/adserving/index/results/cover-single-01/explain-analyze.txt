@@ -1,0 +1,26 @@
+[1-current]
+-> Table scan on <temporary>  (actual time=0.292..0.292 rows=7 loops=1)
+    -> Aggregate using temporary table  (actual time=0.291..0.291 rows=7 loops=1)
+        -> Filter: (sl1_0.`action` = 'WISH')  (cost=183 rows=15.2) (actual time=0.0447..0.245 rows=46 loops=1)
+            -> Index range scan on sl1_0 using idx_swipe_member_date over (member_id = 30012001 AND '2026-11-16' <= business_date <= '2026-12-15'), with index condition: ((sl1_0.member_id = 30012001) and (sl1_0.business_date between '2026-11-16' and '2026-12-15'))  (cost=183 rows=152) (actual time=0.0437..0.235 rows=152 loops=1)
+
+
+[2-cover]
+-> Table scan on <temporary>  (actual time=0.118..0.119 rows=7 loops=1)
+    -> Aggregate using temporary table  (actual time=0.117..0.117 rows=7 loops=1)
+        -> Filter: ((sl1_0.`action` = 'WISH') and (sl1_0.member_id = 30012001) and (sl1_0.business_date between '2026-11-16' and '2026-12-15'))  (cost=36.4 rows=15.2) (actual time=0.0549..0.0916 rows=46 loops=1)
+            -> Covering index range scan on sl1_0 using idx_swipe_member_date over (member_id = 30012001 AND '2026-11-16' <= business_date <= '2026-12-15' AND action = 'WISH')  (cost=36.4 rows=152) (actual time=0.0277..0.0709 rows=152 loops=1)
+
+
+[3-cover]
+-> Table scan on <temporary>  (actual time=0.11..0.11 rows=7 loops=1)
+    -> Aggregate using temporary table  (actual time=0.109..0.109 rows=7 loops=1)
+        -> Filter: ((sl1_0.`action` = 'WISH') and (sl1_0.member_id = 30012001) and (sl1_0.business_date between '2026-11-16' and '2026-12-15'))  (cost=36.4 rows=15.2) (actual time=0.0297..0.0657 rows=46 loops=1)
+            -> Covering index range scan on sl1_0 using idx_swipe_member_date over (member_id = 30012001 AND '2026-11-16' <= business_date <= '2026-12-15' AND action = 'WISH')  (cost=36.4 rows=152) (actual time=0.0143..0.0445 rows=152 loops=1)
+
+
+[4-current]
+-> Table scan on <temporary>  (actual time=0.277..0.278 rows=7 loops=1)
+    -> Aggregate using temporary table  (actual time=0.276..0.276 rows=7 loops=1)
+        -> Filter: (sl1_0.`action` = 'WISH')  (cost=183 rows=15.2) (actual time=0.0445..0.244 rows=46 loops=1)
+            -> Index range scan on sl1_0 using idx_swipe_member_date over (member_id = 30012001 AND '2026-11-16' <= business_date <= '2026-12-15'), with index condition: ((sl1_0.member_id = 30012001) and (sl1_0.business_date between '2026-11-16' and '2026-12-15'))  (cost=183 rows=152) (actual time=0.0433..0.233 rows=152 loops=1)

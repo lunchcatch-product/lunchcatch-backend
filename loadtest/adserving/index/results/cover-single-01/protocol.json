@@ -1,0 +1,18 @@
+{
+  "day": "2026-12-15",
+  "order": [
+    "current",
+    "cover",
+    "cover",
+    "current"
+  ],
+  "warmup_api_requests": 100,
+  "measured_api_requests": 1000,
+  "wish_requests": 300,
+  "pass_requests": 700,
+  "read_repeats": 500,
+  "input_sha256": "2f88f1eb9ef2ad9a5f262fbdd7eede5937eefcbac62678663d28fdceed2ae40b",
+  "read_boundary": "EXPLAIN ANALYZE server root completion milliseconds",
+  "write_boundary": "sequential HTTP request milliseconds including response parsing; same persistent connection",
+  "limitation": "weighted difference mixes SQL and HTTP boundaries; comparison estimate, not API end-to-end latency or p99; repeated-cache local conditions"
+}
