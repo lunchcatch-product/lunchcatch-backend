@@ -213,9 +213,11 @@ truncate_empty() {
 }
 # 지난 기록을 넣은 시드가 끝까지 만들어져 있고 그 뒤 마이그레이션이 없었으면 꼴과 시드 날을 돌려준다. 아니면 아무것도 돌려주지 않는다
 seeded_state() {
-  local fp have
-  have=$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('lt_seed', 'lt_seed_counts')") || return 1
-  [ "$have" = 2 ] || return 0
+  local fp have ready
+  have=$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('lt_seed', 'lt_seed_counts', 'lt_seed_status')") || return 1
+  [ "$have" = 3 ] || return 0
+  ready=$(mysql -N -e "SELECT ready FROM lt_seed_status") || return 1
+  [ "$ready" = 1 ] || return 0
   fp=$(flyway_fp) || return 1
   mysql -N -e "SELECT CONCAT(s.shape, '|', s.seed_date) FROM lt_seed s WHERE EXISTS (SELECT 1 FROM lt_seed_counts WHERE t = '~flyway:$fp')"
 }
@@ -233,35 +235,92 @@ verify_counts() {
   [ "$bad" = 0 ] || { echo "시험이 쓴 행이 남은 표가 있다. 위 표를 시드의 지우기에 더하거나, 앱이 스스로 쌓는 표면 REWIND_ALLOW 에 준다" >&2; return 1; }
   echo "rewind verified"
 }
+# 날짜 판정은 서버를 멈추기 전과 실제 복원 전후에 한다. 실행 중 자정을 넘으면 완료 상태를 공개하지 않는다.
+assert_seed_day() {
+  [ "$1" = "$(TZ=Asia/Seoul date +%F)" ] || { echo "시드 실행 중 영업일이 바뀌었다. 전체 초기화가 필요하다" >&2; return 1; }
+}
+begin_seed() {
+  local day="$1" expected="$2" current
+  assert_seed_day "$day" || return 1
+  if [ -n "$expected" ]; then
+    current=$(seeded_state) || return 1
+    [ "$current" = "$expected" ] || { echo "완료된 같은 시드가 아니다. 전체 초기화가 필요하다" >&2; return 1; }
+  fi
+  # 데이터 변경 전에 재사용을 막는다. 복원과 검증이 모두 끝날 때만 다시 허용한다.
+  mysql -e "CREATE TABLE IF NOT EXISTS lt_seed_status (ready TINYINT NOT NULL); DELETE FROM lt_seed_status; INSERT INTO lt_seed_status VALUES (0)" || return 1
+  [ -n "$expected" ] || mysql -e "DROP TABLE IF EXISTS lt_seed_counts" || return 1
+}
+finish_seed() {
+  assert_seed_day "$1" || return 1
+  mysql -e "UPDATE lt_seed_status SET ready = 1"
+}
+
 SH
 
 # 시험이 쓴 행의 첫 날을 cut 에 둔다. 지난 기록을 넣은 시드(lt_seed)가 있으면 시드 날이다. 없으면 모든 행이 시험의 것이라 아주 이른 날을 둔다
+# shellcheck disable=SC2016
 CUT_SH='cut=1000-01-01
-has_seed=$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '"'"'lt_seed'"'"'")
-if [ "$has_seed" = 1 ]; then cut=$(mysql -N -e "SELECT seed_date FROM lt_seed"); [ -n "$cut" ] || { echo "lt_seed 가 비었다" >&2; exit 1; }; fi'
+has_status=$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '\''lt_seed_status'\''")
+if [ "$has_status" = 1 ]; then
+  ready=$(mysql -N -e "SELECT ready FROM lt_seed_status")
+  [ "$ready" = 1 ] || { echo "시드 또는 복원이 미완료다. clean 대신 전체 초기화가 필요하다" >&2; exit 1; }
+fi
+has_seed=$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '\''lt_seed'\''")
+if [ "$has_seed" = 1 ]; then
+  [ "$has_status" = 1 ] || { echo "완료 상태가 없는 이전 시드다. 전체 초기화가 필요하다" >&2; exit 1; }
+  cut=$(mysql -N -e "SELECT seed_date FROM lt_seed")
+  [ -n "$cut" ] || { echo "lt_seed 가 비었다" >&2; exit 1; }
+fi'
+
+# 호스트 대수가 바뀌어도 같은 역할의 이미지가 같으면 재사용한다. 실행 중인 실제 이미지 ID를 확인한다.
+image_fingerprint() {
+  local role id ids image lines=""
+  for role in app batch; do
+    if [ -n "$LOCAL" ]; then
+      image=$(docker inspect "$LOCAL_PROJECT-$role-1" --format '{{.Image}}') || return 1
+      lines="$lines$role:$image"$'\n'
+    else
+      ids=$(instances "$role") || return 1
+      [ -n "$ids" ] || return 1
+      for id in $ids; do
+        image=$(remote "$id" 120 "docker inspect $PROJECT --format '{{.Image}}'") || return 1
+        [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+        lines="$lines$role:$image"$'\n'
+      done
+    fi
+  done
+  printf '%s' "$lines" | LC_ALL=C sort -u | python3 -I -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:12])'
+}
 
 # 꼴에는 생성기 파일의 해시도 넣는다. 다른 생성기가 만든 기록 위에 이 생성기가 만든 회원과 캠페인을 섞지 않는다
 seed_shape() {
-  local sum
+  local sum images
   sum=$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:12])' "$ROOT/loadtest/adserving/gen_data.py") || die "생성기의 해시를 읽지 못했다"
-  echo "$members:$SEED_STORES:$SEED_AREA_KM:$SEED_HISTORY_DAYS:$SEED_HISTORY_ROWS:$sum"
+  images="${rewind_images:-$(image_fingerprint)}" || die "실행 이미지 ID를 읽지 못했다"
+  echo "$members:$SEED_STORES:$SEED_AREA_KM:$SEED_HISTORY_DAYS:$SEED_HISTORY_ROWS:$sum:$images"
 }
 
 seed() {
   step seed
-  local rewind="${SEED_REWIND:-}" shape
+  local rewind="${SEED_REWIND:-}" shape seed_day expected=""
   # 원격 명령에 값을 그대로 싣는다. 표 이름에 쓰는 문자만 받고 DB 를 바꾸기 전에 거른다
   case "${REWIND_ALLOW:-}" in *[!A-Za-z0-9_\ ]*) die "REWIND_ALLOW 는 표 이름을 공백으로 나눠 준다" ;; esac
   shape=$(seed_shape)
+  seed_day="${rewind_day:-$(TZ=Asia/Seoul date +%F)}"
+  [ -z "$rewind" ] || expected="$shape|$seed_day"
   # 로컬은 지금 작업 트리의 생성기로 로컬 MySQL 에 넣는다
   if [ -n "$LOCAL" ]; then
+    db_run "$COUNTS_SH
+begin_seed '$seed_day' '$expected'"
     [ -z "$rewind" ] || db_run "$COUNTS_SH
 truncate_empty"
-    python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
+    python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$seed_day" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
       --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --shape "$shape" ${rewind:+--rewind} | local_mysql
     if [ -n "$rewind" ]; then db_run "$COUNTS_SH
 verify_counts"; elif [ "$SEED_HISTORY_DAYS" -gt 0 ]; then db_run "$COUNTS_SH
 snapshot_counts"; fi
+    db_run "$COUNTS_SH
+finish_seed '$seed_day'"
     local_mysql -N -e "select 'member', count(*) from member where member_id >= 30000001;"
     return
   fi
@@ -272,15 +331,17 @@ $DB_ENV
 ${stop_seed_app:+systemctl stop $PROJECT}
 REWIND_ALLOW='${REWIND_ALLOW:-}'
 $COUNTS_SH
+begin_seed '$seed_day' '$expected'
 ${rewind:+truncate_empty}
 rm -rf /tmp/lt && mkdir -p /tmp/lt && cd /tmp/lt
 cat > gen.py <<'PY'
 $(cat "$ROOT/loadtest/adserving/gen_data.py")
 PY
-docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" --members $members --stores $SEED_STORES --area-km $SEED_AREA_KM \
+docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"$seed_day\" --members $members --stores $SEED_STORES --area-km $SEED_AREA_KM \
   --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --shape $shape ${rewind:+--rewind} > seed.sql
 mysql < seed.sql
 $after
+finish_seed '$seed_day'
 mysql -N -e \"select 'member', count(*) from member where member_id >= 30000001;
 select 'batch', status from batch_execution_log where business_date = '\$D' and job_name = 'DAILY_0000';\""
 }
@@ -288,13 +349,15 @@ select 'batch', status from batch_execution_log where business_date = '\$D' and 
 # 회차의 출발점이다. 지난 기록을 넣은 같은 꼴의 시드가 있으면 기록을 두고 시험일 행만 되돌리고(rewind), 아니면 데이터베이스를 다시 만들어 시드를 처음부터 넣는다.
 # 버전의 첫 회차는 switch --fresh-db 가 방금 데이터베이스를 새로 만들었으니 시드를 처음부터 넣는다
 reset_round() {
-  local kept="" want apps batches id seed_instance stop_seed_app
+  local kept="" want apps batches id seed_instance stop_seed_app rewind_day rewind_images
   if [ -z "${RESET_KEEP_SERVERS:-}" ] && [ "$SEED_HISTORY_DAYS" -gt 0 ]; then
     kept=$(db_run "$COUNTS_SH
 seeded_state" | tail -1)
   fi
   # 시드 날이 오늘이 아니면 다시 만든다. 영업일이 바뀌면 전날의 배치 기록이 남고 보관 기간이 지난 접속 위치가 빠지며, 30일의 창이 하루 밀린다
-  want="$(seed_shape)|$(TZ=Asia/Seoul date +%F)"
+  rewind_day=$(TZ=Asia/Seoul date +%F)
+  rewind_images=$(image_fingerprint) || die "실행 이미지 ID를 읽지 못했다"
+  want="$(seed_shape)|$rewind_day"
   if [ -n "$kept" ] && [ "$kept" = "$want" ]; then
     echo "reset 은 지난 기록을 두고 시험일 이후의 행만 되돌린다(rewind)"
     # 복원 전에 입력과 대상 서버를 확인한다. 모든 쓰기를 멈춘 뒤 시드를 넣고 검증해야 앞 회차의 릴레이가 다음 회차를 바꾸지 않는다.

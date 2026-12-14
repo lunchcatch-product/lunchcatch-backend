@@ -82,6 +82,12 @@ SET @d = DATE('{args.date}');
 SET @lo = {B + 1};
 SET @hi = {B + 999_999};
 
+-- 실행기가 스냅샷과 검증까지 끝낸 뒤 ready를 1로 바꾼다. 중간에 끊기면 clean과 재사용을 막는다.
+CREATE TABLE IF NOT EXISTS lt_seed_status (ready TINYINT NOT NULL);
+DELETE FROM lt_seed_status;
+INSERT INTO lt_seed_status VALUES (0);
+{'' if args.rewind else 'DROP TABLE IF EXISTS lt_seed_counts;'}
+
 -- 1. 지우기
 DELETE FROM deduction_result WHERE campaign_id BETWEEN @lo AND @hi;
 {history_delete}DELETE FROM ad_candidate WHERE campaign_id BETWEEN @lo AND @hi;
