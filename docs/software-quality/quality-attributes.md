@@ -1,7 +1,7 @@
 # 백엔드 소프트웨어 품질 속성
 
 이 디렉터리는 백엔드 개발에서 고려해야 할 품질 속성(비기능 요구사항)을 정리한다.
-이 문서(quality-attributes.md)는 진입점 역할을 하며, 표준 모델과의 매핑과 각 속성 문서로의 링크를 담는다.
+품질 목표를 정하거나 설계를 검토할 때는 이 문서에서 해당 품질 속성을 찾는다. 각 속성의 가이드는 점검 기준을 정의하며, 근거 문서는 기준을 정한 이유와 적용 예시를 설명한다.
 
 대상 기술 스택은 Java, Spring, MySQL 8.4를 기준으로 한다.
 특정 서비스나 도메인에 종속되지 않는 공통 백엔드 문서이며, 예시는 아래 범용 어휘로 표기한다.
@@ -36,8 +36,8 @@
 
 ## 이 문서가 다루는 것
 
-기능 요구사항이 "무엇을 하는가"라면, 품질 속성은 "얼마나 잘 하는가"를 규정한다.
-요청을 받아 저장하는 기능 자체는 어렵지 않지만, 초당 3000건을 200ms 안에 처리하면서, 동시 요청에서 수량이 어긋나지 않게 하고, 6개월 뒤에도 안전하게 고칠 수 있게 만드는 것이 어렵다.
+기능 요구사항은 제공할 기능을 정의한다. 품질 속성은 그 기능이 충족해야 할 성능, 신뢰성, 보안 등의 수준을 정의한다.
+예를 들어 요청을 받아 저장하는 기능에는 초당 3000건을 200ms 안에 처리하는 성능 목표가 붙을 수 있다. 동시 요청에서도 수량을 정확히 유지하고 6개월 뒤에도 안전하게 수정할 수 있어야 한다는 요구도 품질 속성에 해당한다.
 장애와 재작성 비용의 대부분은 기능이 아니라 이 영역에서 발생한다.
 
 기준 모델은 ISO/IEC 25010:2023 제품 품질 모델이다.
@@ -50,19 +50,19 @@
 
 ## 문서 구성
 
-| 품질 속성 | 문서 | 백엔드 체감 비중 |
-|-----------|------|------------------|
-| 기능 적합성 | [qa-functional-suitability-rationale.md](./qa-functional-suitability-rationale.md) | 높음 |
-| 성능 효율성 | [qa-performance-efficiency-rationale.md](./qa-performance-efficiency-rationale.md) | 매우 높음 |
-| 신뢰성 | [qa-reliability-rationale.md](./qa-reliability-rationale.md) | 매우 높음 |
-| 보안 | [qa-security-rationale.md](./qa-security-rationale.md) | 매우 높음 |
-| 유지보수성 | [qa-maintainability-rationale.md](./qa-maintainability-rationale.md) | 매우 높음 |
-| 유연성과 확장성 | [qa-flexibility-rationale.md](./qa-flexibility-rationale.md) | 높음 |
-| 호환성 | [qa-compatibility-rationale.md](./qa-compatibility-rationale.md) | 높음 |
-| 데이터 정합성 | [qa-data-integrity-rationale.md](./qa-data-integrity-rationale.md) | 매우 높음 |
-| 관측 가능성 | [qa-observability-rationale.md](./qa-observability-rationale.md) | 높음 |
-| 인시던트 대응과 복구 | [qa-incident-response-rationale.md](./qa-incident-response-rationale.md) | 매우 높음 |
-| 속성 간 트레이드오프 | [qa-tradeoffs-rationale.md](./qa-tradeoffs-rationale.md) | 설계 판단 기준 |
+| 품질 속성 | 점검 기준 | 기준의 근거 | 백엔드 체감 비중 |
+|-----------|-----------|-------------|------------------|
+| 기능 적합성 | [점검 기준](./qa-functional-suitability-guideline.md) | [근거](./qa-functional-suitability-rationale.md) | 높음 |
+| 성능 효율성 | [점검 기준](./qa-performance-efficiency-guideline.md) | [근거](./qa-performance-efficiency-rationale.md) | 매우 높음 |
+| 신뢰성 | [점검 기준](./qa-reliability-guideline.md) | [근거](./qa-reliability-rationale.md) | 매우 높음 |
+| 보안 | [점검 기준](./qa-security-guideline.md) | [근거](./qa-security-rationale.md) | 매우 높음 |
+| 유지보수성 | [점검 기준](./qa-maintainability-guideline.md) | [근거](./qa-maintainability-rationale.md) | 매우 높음 |
+| 유연성과 확장성 | [점검 기준](./qa-flexibility-guideline.md) | [근거](./qa-flexibility-rationale.md) | 높음 |
+| 호환성 | [점검 기준](./qa-compatibility-guideline.md) | [근거](./qa-compatibility-rationale.md) | 높음 |
+| 데이터 정합성 | [점검 기준](./qa-data-integrity-guideline.md) | [근거](./qa-data-integrity-rationale.md) | 매우 높음 |
+| 관측 가능성 | [점검 기준](./qa-observability-guideline.md) | [근거](./qa-observability-rationale.md) | 높음 |
+| 인시던트 대응과 복구 | [점검 기준](./qa-incident-response-guideline.md) | [근거](./qa-incident-response-rationale.md) | 매우 높음 |
+| 속성 간 트레이드오프 | [점검 기준](./qa-tradeoffs-guideline.md) | [근거](./qa-tradeoffs-rationale.md) | 설계 판단 기준 |
 
 자동 리뷰가 이 문서군을 어떻게 쓰는지는 [../CODEREVIEW.md](../CODEREVIEW.md) 가 정한다.
 
@@ -77,7 +77,7 @@ ISO 25010의 복구성(recoverability)은 시스템이 **복구 가능한 성질
 그래서 RPO와 RTO를 정하는 것은 신뢰성 문서에 들어가지만, 그 RTO 안에 실제로 복구해 내는 절차는 어디에도 들어가지 않는다.
 
 또한 장애 한복판에서 읽는 문서는 설계 검토용 문서와 형식이 완전히 달라야 한다.
-짧고, 순서대로 실행 가능하고, 되돌릴 수 없는 조작이 표시되어 있어야 한다.
+장애 대응 문서는 짧아야 하며 순서대로 실행할 수 있어야 한다. 되돌릴 수 없는 조작도 명확히 표시해야 한다.
 성격이 다른 문서를 속성 문서에 끼워 넣으면 둘 다 쓸모가 떨어진다.
 
 ## 데이터 정합성과 관측 가능성을 별도로 둔 이유
@@ -90,7 +90,7 @@ ISO 25010의 복구성(recoverability)은 시스템이 **복구 가능한 성질
 ## 이 문서군의 사용 시점
 
 품질 속성은 코드 한 줄을 보고 판단하기 어렵고 시스템 구성 단위에서 결정된다.
-따라서 이 문서군은 코드 리뷰의 지적 기준이 아니라, 다음 시점의 검토 기준으로 쓴다.
+따라서 시스템 구성에 관한 항목은 다음 시점에 검토한다. PR에서 판정할 수 있는 항목의 범위는 아래의 점검 항목 레벨 표기를 따른다.
 
 1. 신규 기능 설계 시 목표 수치(지연시간, 가용성, 정합성 수준)를 정할 때
 2. 아키텍처 결정 기록(ADR)에서 대안을 비교할 때
@@ -111,12 +111,12 @@ ISO 25010의 복구성(recoverability)은 시스템이 **복구 가능한 성질
 | `[인프라]` | 설정, 배포, 실행 환경 | 인프라 변경, 배포 준비 | 개발자와 운영 담당 |
 | `[프로세스]` | 정기 점검과 대응 절차 | 분기 점검, 사후 분석 | 팀 전체 |
 
-**층위는 판정 대상이 무엇인지를 말하는 것이지, PR 에서 보는지 아닌지를 말하는 것이 아니다.**
+**층위는 판정할 산출물의 종류를 구분한다. PR에서 판정할 수 있는지는 변경된 산출물과 판단에 필요한 정보에 따라 정한다.**
 `[설계]` 항목이라도 그 산출물이 PR 에 들어오면 PR 에서 판정된다. 마이그레이션 SQL 파일이
 데이터 모델 결정을 담고 오는 것이 그 예다.
 
 PR 에서 무엇을 판정할지는 저장소 루트의 `.coderabbit.yaml` 이 정한다.
-바꾼 파일 경로가 어느 가이드를 켤지 고르고, 그 지시가 어느 층위를 볼지 정한다.
+자동 리뷰는 PR이 바꾼 파일의 경로에 따라 가이드를 선택한다. 각 경로에 지정한 지시가 점검할 층위를 정한다.
 
 자동 리뷰가 보는 범위는 이렇다.
 
@@ -128,8 +128,8 @@ PR 에서 무엇을 판정할지는 저장소 루트의 `.coderabbit.yaml` 이 �
 | `[프로세스]` 51개 | 없다 | 기록을 봐야 하므로 정기 점검 |
 
 **기준은 "파일 하나로 판정되는가" 다.** `DI-3-01`(UNIQUE 제약)은 마이그레이션 파일만 보고
-답할 수 있어 열었고, `REL-2-02`(타임아웃이 상위 호출자보다 짧은가)는 호출 사슬 전체를
-알아야 해서 열지 않았다. 열지 않은 항목은 설계 리뷰와 ADR, 인프라 변경, 정기 점검에서
+판정할 수 있어 자동 리뷰에 포함했다. `REL-2-02`(타임아웃이 상위 호출자보다 짧은가)는 호출 사슬 전체를
+알아야 하므로 자동 리뷰에 포함하지 않았다. 자동 리뷰에 포함하지 않은 항목은 설계 리뷰와 ADR, 인프라 변경, 정기 점검에서
 사람이 판정한다. **그 절차는 아직 만들어지지 않았다.**
 
 층위를 붙일 때는 **판정 대상이 어느 산출물인가**로 정한다.

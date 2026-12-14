@@ -1,9 +1,9 @@
 # 성능 효율성 점검 항목의 근거
 
 판정용 항목 목록은 [qa-performance-efficiency-guideline.md](./qa-performance-efficiency-guideline.md) 에 있다.
-이 문서는 왜 그 기준인지와 예시를 담는다.
+이 문서는 점검 기준을 정한 이유와 적용 예시를 설명한다.
 
-주어진 조건에서 사용한 자원 대비 성능을 뜻한다.
+성능 효율성은 주어진 조건에서 사용한 자원 대비 성능을 뜻한다.
 
 하위 특성
 * **시간 반응성(time behaviour)**: 응답시간과 처리 시간
