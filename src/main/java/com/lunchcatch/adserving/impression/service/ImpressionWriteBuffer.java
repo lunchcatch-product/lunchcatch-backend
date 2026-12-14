@@ -1,7 +1,6 @@
 package com.lunchcatch.adserving.impression.service;
 
 import com.lunchcatch.adserving.config.ImpressionWriteBufferProperties;
-import com.lunchcatch.adserving.contract.ImpressionServedEvent;
 import com.lunchcatch.adserving.feed.repository.ImpressionCountRepository;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
 import com.lunchcatch.adserving.impression.entity.ImpressionLogId;
@@ -18,14 +17,12 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -60,18 +57,11 @@ public class ImpressionWriteBuffer implements SmartLifecycle {
     // 새로 저장한 무효 노출의 사유(reason)별 수다
     static final String INVALID_METRIC = "adserving_impression_invalid_total";
 
-    /*
-     * 같은 노출이 다시 처리돼도 분석이 하나로 거르게 serveId 로 만든다.
-     * 유효 노출은 serve 의 주인 것뿐이라 사용자를 넣지 않는다.
-     */
-    private static final String EVENT_ID_PREFIX = "impression:";
-
     private final ImpressionWriteBufferProperties properties;
     private final BlockingQueue<QueuedImpression> queue;
     private final ReentrantLock writing = new ReentrantLock();
     private final ImpressionLogRepository impressions;
     private final ImpressionCountRepository counts;
-    private final ApplicationEventPublisher publisher;
     private final TransactionTemplate transactions;
     private final MeterRegistry meterRegistry;
     private final Counter soldOut;
@@ -83,14 +73,13 @@ public class ImpressionWriteBuffer implements SmartLifecycle {
     private Thread worker;
 
     public ImpressionWriteBuffer(ImpressionLogRepository impressions, ImpressionCountRepository counts,
-                                 ApplicationEventPublisher publisher, TransactionTemplate transactions,
-                                 MeterRegistry meterRegistry, BacklogMetrics backlogMetrics,
+                                 TransactionTemplate transactions, MeterRegistry meterRegistry,
+                                 BacklogMetrics backlogMetrics,
                                  ImpressionWriteBufferProperties properties) {
         this.properties = properties;
         this.queue = new ArrayBlockingQueue<>(properties.capacity());
         this.impressions = impressions;
         this.counts = counts;
-        this.publisher = publisher;
         this.transactions = transactions;
         this.meterRegistry = meterRegistry;
         meterRegistry.gaugeCollectionSize(QUEUE_METRIC, List.of(), queue);
@@ -154,8 +143,7 @@ public class ImpressionWriteBuffer implements SmartLifecycle {
     }
 
     /*
-     * 한 트랜잭션으로 묶음을 넣고 새로 들어간 유효 노출의 퍼널 이벤트를 발행한다.
-     * 이벤트는 트랜잭션 안에서 발행한다. 수신자가 AFTER_COMMIT 으로 받아 롤백된 묶음의 노출은 넘어가지 않는다.
+     * 한 트랜잭션으로 묶음을 넣고 새로 들어간 노출을 가린다.
      * 카운터는 되돌릴 수 없어 커밋된 뒤에 올린다(장애 처리 가이드 "롤백 안 되는 효과").
      * 커밋했으면 true 다. 커밋 뒤의 카운터가 실패해도 다시 쓰지 않는다.
      */
@@ -168,13 +156,10 @@ public class ImpressionWriteBuffer implements SmartLifecycle {
                         .toList());
                 // 같은 키가 묶음에 둘이면 저장소가 처음 것만 넣으므로 처음 것만 센다.
                 Set<ImpressionLogId> seen = new HashSet<>();
-                List<QueuedImpression> inserts = batch.stream()
+                return batch.stream()
                         .filter(impression -> seen.add(impression.log().getId()))
                         .filter(impression -> inserted.contains(impression.log().getId()))
                         .toList();
-                inserts.stream().filter(impression -> impression.log().isValid())
-                        .forEach(impression -> publisher.publishEvent(event(impression.log())));
-                return inserts;
             });
         } catch (RuntimeException e) {
             log.error("event=ADSERVING_IMPRESSION_WRITE_FAILED rowCount={} fallback=RETRY_BATCH", batch.size(), e);
@@ -199,12 +184,6 @@ public class ImpressionWriteBuffer implements SmartLifecycle {
             }
         }
         return true;
-    }
-
-    private static ImpressionServedEvent event(ImpressionLog log) {
-        UUID serveId = log.getId().getServeId();
-        return new ImpressionServedEvent(EVENT_ID_PREFIX + serveId, log.getDisplayedAt(), log.getId().getMemberId(),
-                log.getCampaignId(), log.getStoreId(), serveId);
     }
 
     /*

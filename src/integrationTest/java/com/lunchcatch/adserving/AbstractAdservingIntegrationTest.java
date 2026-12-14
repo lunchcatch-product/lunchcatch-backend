@@ -1,7 +1,6 @@
 package com.lunchcatch.adserving;
 
 import com.lunchcatch.IntegrationTestSupport;
-import com.lunchcatch.adserving.contract.ImpressionServedEvent;
 import com.lunchcatch.adserving.contract.SwipedEvent;
 import com.lunchcatch.adserving.engine.service.CandidateCache;
 import com.lunchcatch.adserving.feed.service.MemberInfoCache;
@@ -22,7 +21,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.event.EventListener;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -87,26 +85,6 @@ abstract class AbstractAdservingIntegrationTest extends IntegrationTestSupport {
     static class FunnelEventRecorder {
 
         private final List<Object> events = new CopyOnWriteArrayList<>();
-        private volatile Runnable duringImpressionPublish = () -> {
-        };
-
-        /*
-         * 노출 저장 큐는 묶음 트랜잭션 안에서 이벤트를 발행한다. 이 수신자는 그 자리에서 돌아 묶음 저장 트랜잭션을 실패시킨다.
-         * 묶음 저장이 롤백되는 경우를 재현하려는 것이다.
-         */
-        @EventListener
-        void during(ImpressionServedEvent event) {
-            duringImpressionPublish.run();
-        }
-
-        void whileImpressionPublishing(Runnable action) {
-            duringImpressionPublish = action;
-        }
-
-        @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-        void on(ImpressionServedEvent event) {
-            events.add(event);
-        }
 
         @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
         void on(SwipedEvent event) {
@@ -119,8 +97,6 @@ abstract class AbstractAdservingIntegrationTest extends IntegrationTestSupport {
 
         void clear() {
             events.clear();
-            duringImpressionPublish = () -> {
-            };
         }
     }
 }

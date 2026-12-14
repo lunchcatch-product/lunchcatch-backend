@@ -1,8 +1,8 @@
 # AWS 아키텍처
 
-원본은 [lc-infra `docs/architecture/`](https://github.com/lunch-catch/lc-infra/tree/main/docs/architecture) 다. 이 문서는 그 그림을 그대로 불러온다. 그림을 고칠 때는 lc-infra 에서 고치면 여기에도 바로 반영된다.
+운영과 개발 환경의 AWS 구성을 확인할 때 읽는다. 구성도의 원본은 [lc-infra `docs/architecture/`](https://github.com/lunch-catch/lc-infra/tree/main/docs/architecture)에 있다. 이 문서는 원본 이미지를 불러오므로 lc-infra에서 이미지를 수정하면 여기에도 반영된다.
 
-구역별 구성, draw.io 원본, 고치는 법은 원본 문서에 있다.
+구역별 구성 설명, draw.io 원본과 수정 방법은 lc-infra의 원본 문서에서 확인한다.
 
 ## 운영
 

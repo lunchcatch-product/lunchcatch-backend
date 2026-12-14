@@ -2,8 +2,8 @@
 
 장애가 났을 때 사람이 무엇을 어떤 순서로 하는지를 다룬다.
 
-**이 문서는 판정용이다.** 항목과 판정 기준만 담고, 왜 그 기준인지와 절차 예시는
-[qa-incident-response-rationale.md](./qa-incident-response-rationale.md) 에 있다.
+이 문서는 장애 대응 절차를 점검할 항목과 판정 기준을 정의한다. 기준을 정한 이유와 절차 예시는
+[qa-incident-response-rationale.md](./qa-incident-response-rationale.md)에서 설명한다.
 
 복구 가능한 성질을 설계하는 것은 [qa-reliability-guideline.md](./qa-reliability-guideline.md) 6장이 다룬다.
 

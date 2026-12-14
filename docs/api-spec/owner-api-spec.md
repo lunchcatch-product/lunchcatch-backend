@@ -103,14 +103,19 @@
 | status | string | 예 | 아니요 | ONBOARDING 또는 ACTIVE |
 | tutorialViewed | boolean | ACTIVE일 때만 | 아니요 | ONBOARDING 응답에서는 필드 자체를 생략 |
 
-- 로그인마다 별도 세션을 발급하므로 같은 계정으로 여러 기기에서 동시에 사용할 수 있다. 기존 기기의 로그인은 유지한다.
-- 같은 브라우저의 탭은 인증 쿠키를 공유한다. 새 탭은 `GET /v1/owner/me`로 로그인 상태를 복원한다.
-- ONBOARDING이면 프론트에서 입점 등록 화면으로 이동한다.
-- ACTIVE이며 `tutorialViewed: false`이면 최초 튜토리얼을 표시하고, 완료 시 아래 PATCH API를 호출한다.
-- `tutorialViewed: true`이면 최초 튜토리얼을 다시 표시하지 않는다.
-- Access Token·Refresh Token은 HttpOnly 쿠키로만 전달하며 응답 본문에 포함하지 않는다. 프론트는 토큰을 직접 읽거나 Authorization 헤더에 넣지 않는다.
-- 쿠키의 Path·보관 시간·Secure·SameSite 등은 [공통 인증 명세](auth-api-spec.md)를 따른다.
-- `status`는 로그인 시점의 값이며 이후 요청의 접근 권한을 보장하지 않는다. 가게 최종 등록 후 상태 반영만을 위한 토큰 재발급은 필요하지 않다.
+로그인마다 별도 세션을 발급하므로 같은 계정으로 여러 기기에서 동시에 사용할 수 있다. 기존 기기의 로그인은 유지한다. 같은 브라우저의 탭은 인증 쿠키를 공유하며, 새 탭은 `GET /v1/owner/me`로 로그인 상태를 복원한다.
+
+프론트는 로그인 응답에 따라 다음 화면을 표시한다.
+
+| 응답 조건 | 프론트 처리 |
+|---|---|
+| `status: ONBOARDING` | 입점 등록 화면으로 이동한다 |
+| `status: ACTIVE`, `tutorialViewed: false` | 최초 튜토리얼을 표시하고 완료 시 아래 PATCH API를 호출한다 |
+| `status: ACTIVE`, `tutorialViewed: true` | 최초 튜토리얼을 다시 표시하지 않는다 |
+
+Access Token과 Refresh Token은 HttpOnly 쿠키로만 전달하며 응답 본문에 포함하지 않는다. 프론트는 토큰을 직접 읽거나 Authorization 헤더에 넣지 않는다. 쿠키의 Path, 보관 시간, Secure와 SameSite 설정은 [공통 인증 명세](auth-api-spec.md)를 따른다.
+
+`status`는 로그인 시점의 값이며 이후 요청의 접근 권한을 보장하지 않는다. 가게 최종 등록 후 상태 반영만을 위한 토큰 재발급은 필요하지 않다.
 
 ### 오류
 
@@ -189,7 +194,7 @@
 | 401 | AUTH-005 | 인증 쿠키 누락, 유효하지 않거나 만료·무효화된 Access Token, 점주 계정 없음 |
 | 403 | AUTH-006 | 점주가 아닌 역할 |
 
-registrationStep은 TERMS, STORE_INFO, LOCATION, HOURS, IMAGES, MENU 중 하나다. ONBOARDING 점주의 진행 상태가 아직 없으면 TERMS를 반환한다. 단계의 입력값이나 이전 단계 전체 데이터는 포함하지 않는다.
+`registrationStep`은 `TERMS`, `STORE_INFO`, `LOCATION`, `HOURS`, `IMAGES`, `MENU` 중 하나다. `ONBOARDING` 점주의 진행 상태가 아직 없으면 `TERMS`를 반환한다. 단계의 입력값이나 이전 단계 전체 데이터는 포함하지 않는다.
 
 조회는 점주 상태나 튜토리얼 확인 여부를 변경하지 않는다. 토큰 재발급과 쿠키 갱신도 수행하지 않는다.
 Access Token 만료 시 프론트는 기존 재발급 API를 사용한 뒤 조회를 다시 요청한다.
