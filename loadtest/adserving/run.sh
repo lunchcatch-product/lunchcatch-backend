@@ -32,6 +32,9 @@
 # drain 은 노출이 남아 있으면 멈춘다. 회차 사이에 clean 을 부른다(#1283).
 # 시나리오와 시드 생성기는 떠 있는 앱과 같은 커밋(SSM current-sha)에서 받는다. 값이 없으면 develop 이다.
 # LOADTEST_REF 로 브랜치나 커밋을 따로 고를 수 있다.
+# 시드의 가게 수와 지난 기록은 SEED_STORES(기본 1000), SEED_HISTORY_DAYS(기본 0), SEED_HISTORY_ROWS(기본 600000)로 바꾼다(#1589).
+# SEED_AREA_KM 을 주면 회원과 가게, k6 의 요청 위치를 한 변이 그 길이(km)인 정사각형에 흩는다. 주지 않으면 지금처럼 중심 가까이 둔다.
+# seed, reset 과 그것을 부르는 version, plan 이 같은 값을 쓴다. 지난 기록을 넣으면 seed 의 원격 명령 상한이 SEED_TIMEOUT(기본 900초)이다.
 set -euo pipefail
 
 LOCAL=""
@@ -56,6 +59,11 @@ K6_API_ROUTES='feed=GET /v1/feed,impression=POST /v1/impressions'
 WARMUP_SECONDS=240
 # run 이 시작 번호부터 쓰는 회원 수다. 한 회원은 60초에 6번까지 피드를 받아 초당 피드 x 10 보다 커야 한다(feed_common.js)
 RUN_MEMBERS=10000
+SEED_STORES="${SEED_STORES:-1000}"
+SEED_HISTORY_DAYS="${SEED_HISTORY_DAYS:-0}"
+SEED_HISTORY_ROWS="${SEED_HISTORY_ROWS:-600000}"
+SEED_AREA_KM="${SEED_AREA_KM:-0}"
+SEED_TIMEOUT="${SEED_TIMEOUT:-900}"
 # version 이 쓰는 값이다(#1306). 그날 00:00 묶음을 다시 돌린다
 PREPARE_STEP=1
 # 따로 준 결과 문서는 시나리오가 바꾸지 않는다
@@ -149,15 +157,17 @@ seed() {
   step seed
   # 로컬은 지금 작업 트리의 생성기로 로컬 MySQL 에 넣는다
   if [ -n "$LOCAL" ]; then
-    python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores 1000 | local_mysql
+    python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
+      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" | local_mysql
     local_mysql -N -e "select 'member', count(*) from member where member_id >= 30000001;"
     return
   fi
-  remote "$(instance app)" 900 "set -euo pipefail
+  remote "$(instance app)" "$SEED_TIMEOUT" "set -euo pipefail
 $DB_ENV
 rm -rf /tmp/lt && mkdir -p /tmp/lt && cd /tmp/lt
 curl -fsSL https://raw.githubusercontent.com/lunch-catch/lc-backend/$REF/loadtest/adserving/gen_data.py -o gen.py
-docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" --members $members --stores 1000 > seed.sql
+docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" --members $members --stores $SEED_STORES --area-km $SEED_AREA_KM \
+  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS > seed.sql
 mysql < seed.sql
 mysql -N -e \"select 'member', count(*) from member where member_id >= 30000001;
 select 'batch', status from batch_execution_log where business_date = '\$D' and job_name = 'DAILY_0000';\""
@@ -453,7 +463,7 @@ start=\$(ms)
 rm -f \$OUT/summary-$name.json
 k6 run -q -o experimental-prometheus-rw --tag testid=adserving-$name \\
   -e BASE_URL=\"\$BASE_URL\" -e JWT_SECRET=\"\$JWT\" -e FEED_RATE=$rate -e WARMUP_SECONDS=$warmup -e RAMP_UP_SECONDS=$RAMP_SECONDS -e DURATION=$hold \\
-  -e MEMBERS=$RUN_MEMBERS -e MEMBER_BASE=$base -e PRE_VUS=200 -e MAX_VUS=2000 \\
+  -e MEMBERS=$RUN_MEMBERS -e MEMBER_BASE=$base -e AREA_KM=$( [ "$SEED_AREA_KM" = 0 ] && echo 1 || echo "$SEED_AREA_KM") -e PRE_VUS=200 -e MAX_VUS=2000 \\
   --summary-export \$OUT/summary-$name.json loadtest/adserving/$scenario.js > \$OUT/k6-$name.log 2>&1 || true
 echo \"window \$start \$(ms)\"
 $(hold_line_cmd "\$OUT/k6-$name.log" "$warmup" "$hold_ms")

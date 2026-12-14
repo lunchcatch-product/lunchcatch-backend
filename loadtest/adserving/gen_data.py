@@ -22,6 +22,10 @@ p.add_argument('--members', type=int, default=5000)
 p.add_argument('--stores', type=int, default=1000)
 p.add_argument('--daily-budget', type=int, default=1_000_000, help='캠페인 하루 예산(포인트). 시험 중 예약액에 닿지 않게 크게 둔다')
 p.add_argument('--seed', type=int, default=997)
+p.add_argument('--area-km', type=float, default=0,
+               help='회원과 가게를 흩을 정사각형의 한 변(km). 0 이면 회원은 중심 1km, 가게는 1.5km 안에 둔다(#1589)')
+p.add_argument('--history-days', type=int, default=0, help='측정일 앞에 쌓아 둘 서빙, 노출, 스와이프 기록의 일수(#1589)')
+p.add_argument('--history-rows', type=int, default=600_000, help='쌓아 둘 기록의 표마다 하루 행 수')
 args = p.parse_args()
 rnd = random.Random(args.seed)
 out = []
@@ -90,7 +94,7 @@ rows('member', ['member_id', 'provider_user_id', 'nickname', 'status', 'last_log
       for m in members])
 profiles = []
 for m in members:
-    lat, lng = near(1.0)
+    lat, lng = near(args.area_km / 2 if args.area_km else 1.0)
     profiles.append([str(m), str(m), q(['MALE', 'FEMALE'][m % 2]), q(AGES[m % 4]), "'회사'", q(f'서울 마포구 부하로 {m - B}'),
                      f'{lat:.7f}', f'{lng:.7f}', at, at, at])
 rows('member_profile', ['member_profile_id', 'member_id', 'gender', 'age_group', 'location_nickname', 'road_address',
@@ -103,7 +107,7 @@ rows('owner', ['owner_id', 'email', 'password_hash', 'role', 'status', 'tutorial
        at, at] for o in owners])
 stores = []
 for o in owners:
-    lat, lng = near(1.5)
+    lat, lng = near(args.area_km / 2 if args.area_km else 1.5)
     stores.append([str(o), str(o), q(f'부하가게{o - B}'), q(CATEGORIES[o % len(CATEGORIES)]), q(f'부하대표{o - B}'),
                    q(f'02-000-{(o - B) % 10000:04d}'), q(f'서울 마포구 부하대로 {o - B}'), f'{lat:.7f}', f'{lng:.7f}',
                    q(f'loadtest-{o}'), q(f'{(o - B) % 10**10:010d}'), "'VERIFIED'", at, '1', at, at, at])
@@ -170,5 +174,51 @@ INSERT INTO batch_execution_log (job_name, business_date, status, finished_at, f
 VALUES ('DAILY_0000', @d, 'FAILED', NOW(6), 'loadtest: 재실행으로 돌린다', NULL, 'loadtest', NOW(6), NOW(6));
 COMMIT;
 ''')
+
+if args.history_days > 0:
+    #
+    # 8. 측정일 앞의 서빙, 노출, 스와이프 기록(#1589). 표가 버퍼 풀보다 커진 상태에서 재려고 쌓는다.
+    # 수가 커서 SQL 글로 만들지 않고 번호 표(lt_seq)로 MySQL 이 행을 만든다.
+    # 하루치를 10:00 부터 4시간에 고르게 펴고 serve_id 앞 6바이트를 그 시각(밀리초)으로 둔다. 운영의 UUIDv7 처럼 시간 순으로 쌓인다.
+    # 노출은 이미 정산에 넘긴 것으로 둔다. 비워 두면 릴레이가 지난 노출을 넘기려 들어 측정이 틀어진다.
+    #
+    n_rows = args.history_rows
+    step_ms = 4 * 3600 * 1000 // n_rows
+    cats = ', '.join(q(c) for c in CATEGORIES)
+    w(f'''
+-- 8. 지난 기록 {args.history_days}일, 표마다 하루 {n_rows}행
+DROP TABLE IF EXISTS lt_digit, lt_seq;
+CREATE TABLE lt_digit (d INT PRIMARY KEY);
+INSERT INTO lt_digit VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9);
+CREATE TABLE lt_seq (n INT PRIMARY KEY);
+INSERT INTO lt_seq
+SELECT a.d + 10 * b.d + 100 * c.d + 1000 * e.d + 10000 * f.d + 100000 * g.d + 1000000 * h.d
+FROM lt_digit a, lt_digit b, lt_digit c, lt_digit e, lt_digit f, lt_digit g, lt_digit h
+WHERE a.d + 10 * b.d + 100 * c.d + 1000 * e.d + 10000 * f.d + 100000 * g.d + 1000000 * h.d < {n_rows};
+''')
+    # 카드 열 장이 피드 하나다. 회원은 피드마다 차례로, 캠페인은 카드마다 차례로 돈다
+    cols = (f"n, DATE_SUB(@d, INTERVAL @k DAY) AS bd, "
+            f"TIMESTAMP(DATE_SUB(@d, INTERVAL @k DAY), '10:00:00') + INTERVAL n * {step_ms} * 1000 MICROSECOND AS t, "
+            f"UNHEX(CONCAT(LPAD(HEX(@t0 + n * {step_ms}), 12, '0'), LPAD(HEX(@k), 4, '0'), LPAD(HEX(n), 16, '0'))) AS sid, "
+            f"UNHEX(CONCAT(LPAD(HEX(@t0 + (n DIV 10) * 10 * {step_ms}), 12, '0'), LPAD(HEX(@k), 4, '0'), 'f', LPAD(HEX(n DIV 10), 15, '0'))) AS fid, "
+            f"{B + 1} + (n DIV 10) % {args.members} AS mid, {B + 1} + n % {args.stores} AS cid")
+    chunk = 100_000
+    for k in range(args.history_days, 0, -1):
+        w(f"SET @k = {k};\nSET @t0 = UNIX_TIMESTAMP(TIMESTAMP(DATE_SUB(@d, INTERVAL @k DAY), '10:00:00')) * 1000;\n")
+        for lo in range(0, n_rows, chunk):
+            src = f'(SELECT {cols} FROM lt_seq WHERE n BETWEEN {lo} AND {min(lo + chunk, n_rows) - 1}) s'
+            w(f'''INSERT INTO serve_log (serve_id, business_date, feed_id, member_id, campaign_id, store_id, slot_type, slot_position,
+                       served_at, created_at, updated_at)
+SELECT sid, bd, fid, mid, cid, cid, IF(n % 2 = 0, 'ALLOCATION', 'RELEVANCE'), n % 10 + 1, t, t, t FROM {src};
+INSERT INTO impression_log (serve_id, member_id, business_date, campaign_id, store_id, slot_type, slot_position, displayed_at,
+                            lat_rounded, lng_rounded, validity, invalid_reason, sold_out, viewed_ms, created_at, updated_at,
+                            dispatched_at, dispatch_attempts)
+SELECT sid, mid, bd, cid, cid, IF(n % 2 = 0, 'ALLOCATION', 'RELEVANCE'), n % 10 + 1, t, {CENTER[0]:.3f}, {CENTER[1]:.3f},
+       'VALID', NULL, 0, 1500, t + INTERVAL 1 SECOND, t + INTERVAL 1 SECOND, t + INTERVAL 2 SECOND, 0 FROM {src};
+INSERT INTO swipe_log (serve_id, member_id, business_date, campaign_id, category_code, action, occurred_at, created_at, updated_at)
+SELECT sid, mid, bd, cid, ELT(cid % {len(CATEGORIES)} + 1, {cats}), IF(n % 2 = 0, 'WISH', 'PASS'),
+       t + INTERVAL 3 SECOND, t + INTERVAL 3 SECOND, t + INTERVAL 3 SECOND FROM {src};
+''')
+    w('DROP TABLE lt_digit, lt_seq;\n')
 
 print('\n'.join(out))
