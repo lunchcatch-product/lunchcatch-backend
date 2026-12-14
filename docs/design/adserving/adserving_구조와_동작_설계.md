@@ -203,6 +203,47 @@ impression/
 | DB 제약으로 막을 것과 코드로 막을 것 | 같은 카드가 `serve_log` 에 두 번 들어가는 것은 PK(`serve_id`)와 `INSERT IGNORE` 로, 같은 날 두 번째 접속 위치는 PK(`business_date`, `member_id`)와 `INSERT IGNORE` 로 막는다. 같은 노출의 두 번째 저장은 `impression_log` 의 PK(`serve_id`, `member_id`)와 `INSERT IGNORE` 로, 같은 카드의 두 번째 스와이프는 `swipe_log` 의 같은 PK 로, 같은 캠페인의 두 번째 찜은 `uk_wishlist_member_campaign` 으로 막는다. 노출은 묶음을 넣은 뒤 같은 트랜잭션에서 그 키들의 `created_at` 을 읽어 그 노출을 받은 시각과 같은 행을 처음 저장으로 가른다. 배치 INSERT 가 행마다의 결과를 돌려주지 않아서다. 요청은 저장된 노출을 미리 읽지 않고(#1044) 같은 노출의 두 번째 저장은 PK 가 막는다 |
 | 이력 | 해당 없음. 당일 광고 후보의 `sold_out_at` 은 한 번만 채워지고 다시 바뀌지 않는다. `serve_log`, `feed_visit_daily`, `impression_log`, `swipe_log` 는 쌓기만 하고 고치지 않는다. `wishlist` 는 지울 때 행을 지우고, 캠페인이 끝나면 `campaign_ended_at` 을 한 번만 채운 뒤 3일 뒤 지운다 |
 
+### MySQL 인덱스
+
+[인덱스 설계 가이드 8장](../인덱스_설계_가이드.md#8-설계서에-적는-표)의 형식으로 기본 키와 유일 제약을 포함한다.
+인덱스 목록은 [마이그레이션](../../../src/main/resources/db/migration/adserving/)의 V1 ~ V13을 기준으로 한다.
+아래 쿼리는 각 인덱스로 읽도록 설계한 쿼리다. 운영 규모에서 실행 계획과 실제 크기를 측정한 결과는 아니다.
+
+크기는 다음 가정으로 계산한다. GB와 MB는 각각 10억 바이트와 100만 바이트다.
+
+- 로그의 하루 행 수는 [시스템 설계 부록 E](../시스템_설계.md#e-저장-공간4)의 566,450건을 쓴다. 서빙·노출·스와이프의 13개월은 계산을 위해 395일로 잡아 테이블마다 약 2억 2,375만 행이다.
+- 접속 위치는 [시스템 설계 부록 A](../시스템_설계.md)의 DAU 11,329명 모두가 하루 한 번 피드를 읽는다고 가정한다. 8일이면 약 9만 행이다.
+- `C`는 하루 후보 수, `F`는 필터를 저장한 회원 수, `K`는 저장한 필터 업종의 총수, `W`는 남아 있는 찜의 총수다. 이 네 값은 규모 목표가 없어 식으로 남긴다. 후보는 D-7부터 D까지 남아 최대 `8C`행이다. 찜은 진행 중인 캠페인에 고정 만료가 없으므로 하루 찜 수에 3일을 곱하지 않는다.
+- 보조 인덱스는 인덱스 열과 중복되지 않는 PK 열에 항목 헤더 5B를 더한다. 순차 삽입은 페이지 여유 1.5배, 분산 삽입은 2배를 가정한다. nullable 열의 표시와 내부 페이지 등은 생략한 예산 추정이다.
+- PK의 리프에는 행 본문이 함께 들어간다. PK 크기의 `R`은 해당 테이블의 평균 행 크기(B, 행 헤더 포함, 페이지 여유 제외)다. 문자열 길이를 측정하지 않았으므로 전체 크기는 `R`을 넣는 식으로 적는다. 보조 인덱스 크기와 PK 크기를 합해야 테이블의 저장 공간이 된다.
+
+| 테이블 | 인덱스와 열 | 사용하는 쿼리 | 인덱스 항목의 삽입 위치 | 보관 기간의 인덱스 크기 | 제거할 조건 |
+|---|---|---|---|---|---|
+| `ad_candidate` | `PRIMARY (business_date, campaign_id)` | `findByIdBusinessDate`로 캐시가 없거나 읽을 때 5초가 지났으면 그날 후보를 읽는다. 찜 조회와 상태·소진 통보는 날짜와 캠페인으로 읽거나 갱신한다. 하루 한 번 지난 후보를 지운다 | 순차 삽입. 새 영업일 범위 안에서는 캠페인 순서에 따라 분산된다 | 약 `8C × R × 2 B`. 후보 1만 개/일이면 `0.16R MB` | 제거하지 않는다. 날짜별 후보의 유일성과 갱신 대상을 보장한다 |
+| `feed_filter` | `PRIMARY (member_id)` | 필터 조회마다 `findById`로 읽는다. 피드는 필터 캐시가 없거나 읽지 못하면 조회한다. 저장마다 upsert로 같은 회원의 행을 갱신한다 | 분산 삽입 | 약 `F × R × 2 B`. 100만 행이면 `2R MB` | 제거하지 않는다. 회원별 필터 한 행을 보장한다 |
+| `feed_filter_category` | `PRIMARY (member_id, category_code)` | 필터 조회와 피드의 필터 캐시 미스마다 `findCategoryCodes`로 읽는다. 저장마다 `deleteAllByMemberId`로 지운 뒤 다시 넣는다 | 분산 삽입 | 약 `K × R × 2 B`. 100만 행이면 `2R MB` | 제거하지 않는다. 회원별 업종 중복을 막고 부모 필터를 참조하는 FK의 앞 열을 제공한다 |
+| `feed_visit_daily` | `PRIMARY (business_date, member_id)` | 하루 한 번 `forEachPointBetween`으로 D-7 ~ D-1의 위치를 읽어 대상 인원을 센다. 02:00에 지난 행을 1,000행씩 지운다. 첫 접속 중복은 INSERT IGNORE로 막는다 | 순차 삽입. 당일 범위 안에서는 회원별로 분산된다 | 약 `90,632 × R × 2 B`, 즉 `0.181R MB` | 제거하지 않는다. 회원의 영업일별 첫 위치 한 행을 보장한다 |
+| `impression_log` | `PRIMARY (serve_id, member_id)` | 노출 저장 묶음마다 키 목록의 `created_at`을 읽어 처음 저장한 행을 가른다. 릴레이는 처리한 키를 갱신한다 | 분산 삽입. 정상 UUIDv7도 지연 도착하며 무효 요청의 serve ID는 서버가 발급한 값이 아닐 수 있다 | 약 `223,747,750 × R × 2 B`, 즉 `0.447R GB` | 제거하지 않는다. 같은 회원의 같은 노출이 두 번 저장되는 것을 막는다 |
+| `impression_log` | `idx_imp_date_reason (business_date, invalid_reason)` | 일별 분석 호출마다 캠페인·시간·슬롯·회원별 노출을 센다. 유효 회원 목록도 날짜와 NULL 사유로 읽는다. 02:00에 지난 행을 1,000행씩 지운다 | 순차 삽입. 당일 범위 안에서는 사유와 serve ID에 따라 분산된다 | 항목 약 33B, 여유 2배로 약 14.8GB | 날짜별 집계와 유효 회원 조회가 원본을 읽지 않고 보관 기간 삭제도 다른 키 범위로 바뀌면 제거한다 |
+| `impression_log` | `idx_imp_dispatch (dispatched_at, created_at)` | 릴레이가 실행될 때 `findPending`으로 미발행 노출을 받은 순서대로 읽는다. 기본 실행 간격은 앞 실행 종료 뒤 1초다. `countPending`은 실행 중 간격을 두고 밀린 수를 센다 | 분산 삽입. NULL 범위에 넣고 발행 완료 시각으로 키를 옮긴다 | 항목 최대 약 45B, 여유 2배로 약 20.1GB. 발행이 끝난 행도 인덱스에 남는다 | 정산에 넘길 노출을 별도 저장소에서 읽고 밀린 수의 집계도 옮기면 제거한다 |
+| `serve_log` | `PRIMARY (serve_id)` | 읽는 쿼리는 없다. 저장 묶음마다 INSERT IGNORE의 중복 판정에 쓴다 | 순차 삽입(UUIDv7). 비동기 묶음의 도착 순서는 일부 뒤바뀔 수 있다 | 약 `223,747,750 × R × 1.5 B`, 즉 `0.336R GB` | 제거하지 않는다. 같은 카드의 중복 저장을 막는다 |
+| `serve_log` | `idx_serve_date (business_date)` | 02:00에 `deleteBusinessDateBefore`로 보관 기간이 지난 행을 1,000행씩 지운다 | 순차 삽입 | 항목 약 24B, 약 8.1GB | 삭제 쿼리가 영업일 경계를 보장하는 serve ID 범위로 바뀌면 제거한다 |
+| `swipe_log` | `PRIMARY (serve_id, member_id)` | 읽는 쿼리는 없다. 스와이프마다 INSERT IGNORE의 중복 판정에 쓴다 | 분산 삽입. 카드 발급 순서와 스와이프 순서가 다르다 | 약 `223,747,750 × R × 2 B`, 즉 `0.447R GB` | 제거하지 않는다. 회원이 같은 카드를 두 번 넘겨도 한 행만 남긴다 |
+| `swipe_log` | `idx_swipe_date (business_date)` | 일별 분석 호출마다 `countWishesByCampaign`과 `countPassesByCampaign`으로 캠페인별 찜·패스를 센다. `countWishesByMember`로 회원별 찜을 세고 `findSwipedMemberIds`로 중복 없는 스와이프 회원 ID를 읽는다. 02:00에 지난 행을 1,000행씩 지운다 | 순차 삽입. 같은 날에는 serve ID 순서에 따라 분산된다 | 항목 약 32B, 여유 2배로 약 14.3GB | 캠페인별 찜·패스와 회원별 찜·스와이프 회원 조회가 원본을 읽지 않고 보관 기간 삭제도 다른 키 범위로 바뀌면 제거한다 |
+| `swipe_log` | `idx_swipe_member_date (member_id, business_date)` | 회원의 30일 찜 캐시가 없거나 읽지 못하면 `countWishesByCategory`로 D-29 ~ D의 WISH를 업종별로 센다. 찜 스와이프 뒤에는 캐시를 지운다 | 분산 삽입 | 항목 약 32B, 여유 2배로 약 14.3GB | 30일 업종 선호도를 사전 집계하고 캐시를 잃어도 이 조회 없이 복구하면 제거한다 |
+| `wishlist` | `PRIMARY (wishlist_id)` | 단독으로 읽는 쿼리는 없다. 찜 삭제 등 행 변경 시 PK로 행을 식별한다 | 순차 삽입(AUTO_INCREMENT) | 약 `W × R × 1.5 B`. 100만 행이면 `1.5R MB` | 제거하지 않는다. 찜 행의 식별자다 |
+| `wishlist` | `idx_wishlist_campaign (campaign_id)` | 캠페인 종료 통보와 찜 저장 뒤 종료 확인 때 `markCampaignEnded`로 해당 캠페인의 행을 갱신한다 | 분산 삽입 | 항목 약 21B, 약 `W × 42 B`. 100만 행이면 약 42MB | 캠페인 종료 표시를 행마다 쓰지 않는 구조로 바뀌면 제거한다 |
+| `wishlist` | `idx_wishlist_campaign_ended (campaign_ended_at)` | 하루 한 번 `deleteByCampaignEndedAtBefore`로 기준 시각 전에 끝난 찜을 지운다 | 분산 삽입. 처음에는 NULL이고 종료 통보 때 시각 범위로 키를 옮긴다 | 항목 최대 약 21B, 약 `W × 42 B`. 100만 행이면 약 42MB. 종료 전 행도 포함한다 | 끝난 찜 삭제가 다른 키 범위로 바뀌면 제거한다 |
+| `wishlist` | `uk_wishlist_member_campaign (member_id, campaign_id)` | 찜 목록·추가·삭제 요청과 쿠폰의 찜 조회 호출마다 회원과 캠페인으로 읽거나 지운다. 일괄 조회는 회원 500명까지 받는다. 목록의 시각 내림차순은 따로 정렬한다 | 분산 삽입 | 항목 약 29B, 약 `W × 58 B`. 100만 행이면 약 58MB | 제거하지 않는다. 회원이 같은 캠페인을 두 번 찜하지 못하게 한다 |
+
+`idx_swipe_member_date`는 최근 30일만 읽어도 보관한 13개월 전체의 항목을 유지한다. `idx_swipe_date`의 스와이프 회원 ID 조회는 PK에 포함된 `member_id`를 사용해 인덱스만으로 읽도록 설계했다. 찜·패스 집계는 `action`과 집계할 열이 필요해 행 본문도 읽는다.
+
+날짜가 앞 열이어도 같은 날의 뒤 열이 흩어지면 당일 범위 안에서 분산된다. 위 추정은 그 인덱스에 여유 2배를 적용했다.
+PK의 `R`과 `C`, `F`, `K`, `W`는 부하 시험 데이터나 운영 통계로 채운다. 실제 인덱스 크기는 가이드 5장의 `mysql.innodb_index_stats` 조회로 측정한다.
+버퍼 풀과 비교할 때는 분산 삽입 인덱스뿐 아니라 함께 사용하는 테이블과 인덱스의 크기도 포함한다.
+
+### Valkey 데이터
+
 | 데이터 | 키 | 만료 | 원본 | 읽는 곳 |
 |---|---|---|---|---|
 | 피드 요청 시각 | `adserving:feedRequests:{memberId}` 정렬 집합. 점수가 요청 시각(ms) | 마지막 요청 뒤 60초 | 없다. 잃으면 그 60초의 횟수가 비워진다 | `FeedRateLimitRepository` |
