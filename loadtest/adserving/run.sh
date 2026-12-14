@@ -299,6 +299,8 @@ seeded_state" | tail -1)
     echo "reset 은 지난 기록을 두고 시험일 이후의 행만 되돌린다(rewind)"
     # 복원 전에 입력과 대상 서버를 확인한다. 모든 쓰기를 멈춘 뒤 시드를 넣고 검증해야 앞 회차의 릴레이가 다음 회차를 바꾸지 않는다.
     case "${REWIND_ALLOW:-}" in *[!A-Za-z0-9_\ ]*) die "REWIND_ALLOW 는 표 이름을 공백으로 나눠 준다" ;; esac
+    # 중지 이후 실패는 종료 코드 75로 상위 실행기에 알린다. 자식 셸의 변수는 부모에게 전달되지 않는다.
+    trap 'exit 75' EXIT
     if [ -n "$LOCAL" ]; then
       docker stop "$LOCAL_PROJECT-app-1" "$LOCAL_PROJECT-batch-1" > /dev/null
       SEED_REWIND=1 seed
@@ -318,6 +320,7 @@ systemctl stop $PROJECT"
       stop_seed_app=1 SEED_REWIND=1 seed
     fi
     reset_state keep-db
+    trap - EXIT
   else
     [ -z "$kept" ] || echo "남은 시드($kept)가 지금 값($want)과 달라 데이터베이스를 다시 만든다"
     reset_state

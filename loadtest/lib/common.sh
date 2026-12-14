@@ -837,11 +837,18 @@ record_scaling() {
 # 회차 하나를 같은 조건에서 시작한다(#1361). 데이터를 처음 상태로 되돌리고, 도메인이 PREPARE_STEP 을 1 로 두면 prepare 도 부른다
 # 셋째 인자가 keep 이면 switch --fresh-db 가 방금 데이터베이스를 다시 만들고 다시 띄운 것이라 reset 이 다시 띄우지 않는다(#1578)
 fresh_run() {
-  local self="$1" name="$2" keep="${3:-}"
+  local self="$1" name="$2" keep="${3:-}" rc
   step app-count "$name"
   start_app_count
   step reset "$name"
-  RESET_KEEP_SERVERS="$keep" "$self" ${LOCAL:+--local} reset || die "$name 앞의 reset 이 실패했다"
+  if RESET_KEEP_SERVERS="$keep" "$self" ${LOCAL:+--local} reset; then
+    :
+  else
+    rc=$?
+    # reset 의 75는 서버 중지 이후 초기화가 끝나지 않았다는 뜻이다. EXIT 처리기도 서버 대수와 자동 교체를 건드리지 않는다.
+    [ "$rc" -ne 75 ] || RESET_INCOMPLETE=1
+    die "$name 앞의 reset 이 실패했다"
+  fi
   [ "${PREPARE_STEP:-}" != 1 ] || { step prepare "$name"; "$self" ${LOCAL:+--local} prepare; } || die "$name 앞의 prepare 가 실패했다"
 }
 
@@ -1328,6 +1335,11 @@ run_capacity() {
 # API 서버를 운영 값으로 되돌린다. 실패해도 위의 결과는 남는다. 두 번 불려도 한 번만 한다
 capacity_restore() {
   [ -n "${APP_PIN:-}" ] || return 0
+  if [ -n "${RESET_INCOMPLETE:-}" ]; then
+    echo "WARN: 초기화가 끝나지 않아 API 서버 대수와 자동 교체를 복구하지 않는다. 시험 환경을 확인하고 전체 초기화를 수행한다" >&2
+    unset APP_PIN
+    return 0
+  fi
   APP_PIN=""
   ( start_app_count ) || echo "WARN: API 서버를 운영 값(min $APP_MIN, max $APP_MAX)으로 되돌리지 못했다. 손으로 되돌린다" >&2
   unset APP_PIN
