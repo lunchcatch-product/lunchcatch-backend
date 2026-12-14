@@ -11,7 +11,7 @@ import java.util.List;
  */
 public interface AdservingStatsQueryService {
 
-    // 영업일의 캠페인별 노출과 찜 건수다. 캠페인 ID 오름차순이고 그날 노출도 찜도 없는 캠페인은 결과에 없다
+    // 영업일의 캠페인별 노출과 찜, 패스 건수다. 캠페인 ID 오름차순이고 그날 노출도 찜도 패스도 없는 캠페인은 결과에 없다
     List<CampaignImpressionStats> campaignStats(LocalDate businessDate);
 
     // 영업일의 캠페인과 회원별 무효 노출 건수다. 무효 노출이 있는 조합만 캠페인 ID, 회원 ID 오름차순으로 전부 돌려준다
@@ -28,4 +28,16 @@ public interface AdservingStatsQueryService {
      * 유효 노출에는 쿠폰 소진 뒤 노출도 든다.
      */
     List<Long> validImpressionMemberIds(LocalDate businessDate);
+
+    /*
+     * 영업일에 피드 카드에서 찜한 회원마다 찜 건수다.
+     * 찜이 있는 회원만 회원 ID 오름차순으로 돌려준다.
+     */
+    List<MemberWishCount> memberWishCounts(LocalDate businessDate);
+
+    /*
+     * 영업일에 피드 카드를 찜하거나 넘긴 회원 ID다.
+     * 중복이 없고 순서는 정하지 않는다. 그런 회원이 없으면 빈 리스트다.
+     */
+    List<Long> swipedMemberIds(LocalDate businessDate);
 }
