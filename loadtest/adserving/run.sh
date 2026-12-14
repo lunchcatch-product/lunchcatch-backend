@@ -32,7 +32,7 @@
 # drain 은 노출이 남아 있으면 멈춘다. 회차 사이에 clean 을 부른다(#1283).
 # 시나리오와 시드 생성기는 떠 있는 앱과 같은 커밋(SSM current-sha)에서 받는다. 값이 없으면 develop 이다.
 # LOADTEST_REF 로 브랜치나 커밋을 따로 고를 수 있다.
-# 시드는 시스템 설계의 규모다. 가게 수 SEED_STORES(기본 10000), 지난 기록의 일수 SEED_HISTORY_DAYS(기본 7)와 하루 행 수 SEED_HISTORY_ROWS(기본 600000)로 바꾼다(#37).
+# 시드는 시스템 설계의 규모다. 가게 수 SEED_STORES(기본 10000), 지난 기록의 일수 SEED_HISTORY_DAYS(기본 30)와 하루 행 수 SEED_HISTORY_ROWS(기본 600000)로 바꾼다(#37).
 # SEED_AREA_KM(기본 6.3)은 회원과 가게, k6 의 요청 위치를 흩는 정사각형의 한 변(km)이다. 0 이면 중심 가까이 둔다.
 # 로컬에서 빠르게 돌릴 때는 SEED_STORES=1000 SEED_AREA_KM=0 SEED_HISTORY_DAYS=0 으로 기록이 없는 작은 시드를 쓴다.
 # seed, reset 과 그것을 부르는 version, plan 이 같은 값을 쓴다. 지난 기록을 넣으면 seed 의 원격 명령 상한이 SEED_TIMEOUT(기본 900초)이다.
@@ -61,7 +61,7 @@ WARMUP_SECONDS=240
 # run 이 시작 번호부터 쓰는 회원 수다. 한 회원은 60초에 6번까지 피드를 받아 초당 피드 x 10 보다 커야 한다(feed_common.js)
 RUN_MEMBERS=10000
 SEED_STORES="${SEED_STORES:-10000}"
-SEED_HISTORY_DAYS="${SEED_HISTORY_DAYS:-7}"
+SEED_HISTORY_DAYS="${SEED_HISTORY_DAYS:-30}"
 SEED_HISTORY_ROWS="${SEED_HISTORY_ROWS:-600000}"
 SEED_AREA_KM="${SEED_AREA_KM:-6.3}"
 SEED_TIMEOUT="${SEED_TIMEOUT:-900}"
