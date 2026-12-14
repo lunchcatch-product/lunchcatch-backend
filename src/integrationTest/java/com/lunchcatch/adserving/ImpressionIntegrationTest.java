@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -16,11 +17,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.lunchcatch.adserving.contract.ImpressionServedEvent;
+import com.lunchcatch.adserving.config.ImpressionWriteBufferProperties;
 import com.lunchcatch.adserving.engine.SlotLabels;
+import com.lunchcatch.adserving.feed.repository.ImpressionCountRepository;
 import com.lunchcatch.adserving.feed.repository.ServeRecord;
 import com.lunchcatch.adserving.feed.repository.ServeRecordRepository;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
+import com.lunchcatch.adserving.impression.repository.ImpressionLogRepository;
 import com.lunchcatch.adserving.impression.service.ImpressionDispatchService;
 import com.lunchcatch.adserving.impression.service.ImpressionWriteBuffer;
 import com.lunchcatch.adserving.impression.service.QueuedImpression;
@@ -29,12 +32,14 @@ import com.lunchcatch.auth.Role;
 import com.lunchcatch.billing.contract.DeductionOutcome;
 import com.lunchcatch.billing.contract.DeductionRequest;
 import com.lunchcatch.billing.contract.DeductionStatus;
+import com.lunchcatch.global.config.BacklogMetrics;
 import com.lunchcatch.global.config.ClockConfig;
 import com.lunchcatch.member.contract.AgeGroup;
 import com.lunchcatch.member.contract.Gender;
 import com.lunchcatch.member.contract.MemberInfo;
 import com.lunchcatch.member.contract.MemberStatus;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -45,6 +50,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -55,6 +61,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.MediaType;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /*
  * POST /v1/impressions 를 HTTP 입구부터 MySQL 의 impression_log 와 Valkey 의 카운터까지 본다.
@@ -76,6 +83,10 @@ class ImpressionIntegrationTest extends AbstractAdservingIntegrationTest {
     @Autowired ImpressionDispatchService dispatch;
     @Autowired ImpressionWriteBuffer writeBuffer;
     @Autowired MeterRegistry meterRegistry;
+    @Autowired ImpressionLogRepository impressions;
+    @Autowired ImpressionCountRepository counts;
+    @Autowired TransactionTemplate transactions;
+    @Autowired ImpressionWriteBufferProperties properties;
 
     private final UUID serveId = UUID.randomUUID();
     private final AtomicBoolean dispatchedInTransaction = new AtomicBoolean(true);
@@ -413,15 +424,14 @@ class ImpressionIntegrationTest extends AbstractAdservingIntegrationTest {
 
         assertThat(rows()).isEqualTo(1);
         assertThat(counter()).isEqualTo("1");
-        assertThat(funnelEvents.received(ImpressionServedEvent.class)).hasSize(1);
     }
 
     /*
      * 다른 서버의 묶음이 같은 노출을 먼저 저장했다. 이 묶음의 INSERT IGNORE 는 넘어가고 행의 받은 시각이 달라 새로 들어간 것으로 보지 않는다.
-     * 카운터와 이벤트를 다시 내지 않는지 본다.
+     * 카운터를 다시 올리지 않는지 본다.
      */
     @Test
-    void 다른_묶음이_먼저_저장한_노출은_세지_않고_이벤트도_내지_않는다() {
+    void 다른_묶음이_먼저_저장한_노출은_세지_않는다() {
         LocalDateTime first = LocalDateTime.ofInstant(NOW, ClockConfig.ZONE).minusNanos(1_000);
         jdbcTemplate.update("""
                 INSERT INTO impression_log (serve_id, member_id, business_date, campaign_id, store_id, slot_type, slot_position,
@@ -437,7 +447,6 @@ class ImpressionIntegrationTest extends AbstractAdservingIntegrationTest {
 
         assertThat(rows()).isEqualTo(1);
         assertThat(counter()).isNull();
-        assertThat(funnelEvents.received(ImpressionServedEvent.class)).isEmpty();
     }
 
     // 같은 카드를 다시 보내도 저장된 무효 노출은 하나라 한 번만 센다(#1512)
@@ -474,39 +483,29 @@ class ImpressionIntegrationTest extends AbstractAdservingIntegrationTest {
         assertThat(counter()).isNull();
     }
 
+    // 행을 넣은 뒤 같은 트랜잭션에서 실패하게 저장소를 감싼 큐를 따로 만든다. 스파이 빈으로 바꾸면 컨텍스트가 하나 더 뜬다
     @Test
-    void 묶음_저장이_롤백되면_응답은_202_이고_행도_카운터도_이벤트도_남지_않는다() throws Exception {
-        funnelEvents.whileImpressionPublishing(() -> {
+    void 묶음_저장이_롤백되면_행도_카운터도_남지_않는다() {
+        AtomicLong rowsBeforeFailure = new AtomicLong();
+        ImpressionLogRepository failing = mock(ImpressionLogRepository.class);
+        when(failing.insertAllIgnore(anyList())).thenAnswer(invocation -> {
+            impressions.insertAllIgnore(invocation.getArgument(0));
+            rowsBeforeFailure.set(rows());
             throw new IllegalStateException("저장 중 실패");
         });
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        ImpressionWriteBuffer failingBuffer = new ImpressionWriteBuffer(failing, counts, transactions, registry,
+                new BacklogMetrics(registry, clock), properties);
+        ImpressionLog valid = ImpressionLog.valid(serveId, MEMBER_ID, TODAY,
+                new ImpressionLog.Placement(101L, 55L, SlotLabels.ALLOCATION, 1),
+                new ImpressionLog.Sighting(LocalDateTime.ofInstant(NOW, ClockConfig.ZONE), 37.4979, 127.0276, null), false);
 
-        send(body(serveId, 101L), Role.MEMBER).andExpect(status().isAccepted());
-        writeBuffer.flush();
+        failingBuffer.offer(new QueuedImpression(valid, LocalDateTime.ofInstant(NOW, ClockConfig.ZONE), false));
+        failingBuffer.flush();
 
+        assertThat(rowsBeforeFailure).hasValue(1);
         assertThat(rows()).isZero();
         assertThat(counter()).isNull();
-        assertThat(funnelEvents.received(ImpressionServedEvent.class)).isEmpty();
-    }
-
-    @Test
-    void 유효_노출을_처음_저장하면_커밋_뒤_노출_이벤트가_한_번_넘어가고_다시_보내면_넘어가지_않는다() throws Exception {
-        send(body(serveId, 101L), Role.MEMBER).andExpect(status().isAccepted());
-        writeBuffer.flush();
-        resendLater();
-        send(body(serveId, 101L), Role.MEMBER).andExpect(status().isAccepted());
-        writeBuffer.flush();
-
-        assertThat(funnelEvents.received(ImpressionServedEvent.class)).containsExactly(new ImpressionServedEvent(
-                "impression:" + serveId, LocalDateTime.of(2026, 10, 1, 10, 15, 31, 880_000_000), MEMBER_ID, 101L, 55L,
-                serveId));
-    }
-
-    @Test
-    void 무효_노출은_이벤트가_넘어가지_않는다() throws Exception {
-        send(body(UUID.randomUUID(), 101L), Role.MEMBER).andExpect(status().isAccepted());
-        writeBuffer.flush();
-
-        assertThat(funnelEvents.received(ImpressionServedEvent.class)).isEmpty();
     }
 
     @ParameterizedTest
