@@ -30,6 +30,8 @@ class CampaignPendingBudgetJobTest {
         job.run(businessDate);
 
         assertThat(job.jobName()).isEqualTo("CAMPAIGN_APPLY_PENDING_BUDGET");
+        // 점주가 낮에 바꾼 예산은 다음 영업일부터 적용한다. 낮에 다시 돌면 그날 바로 적용된다(#1544)
+        assertThat(job.rerunAfterEarlierStep()).isFalse();
         assertThat(CampaignPendingBudgetJob.class.getAnnotation(Order.class).value()).isEqualTo(35);
         verify(transitions).applyPendingDailyBudgets(businessDate);
     }

@@ -16,6 +16,7 @@ import com.lunchcatch.ops.entity.BatchExecutionLog;
 import com.lunchcatch.ops.entity.BatchStatus;
 import com.lunchcatch.ops.repository.BatchExecutionLogRepository;
 import com.lunchcatch.ops.scheduler.BatchAlert;
+import com.lunchcatch.ops.scheduler.BatchJobRegistry;
 import com.lunchcatch.ops.scheduler.BatchServerId;
 import com.lunchcatch.ops.scheduler.StepOutcome;
 import java.time.Clock;
@@ -684,6 +685,29 @@ class BatchExecutionServiceTest {
         when(logs.restartFailed(JOB, DATE, REQUESTED, NOW)).thenReturn(0);
 
         assertThat(service.requestRetry(JOB, DATE)).isFalse();
+    }
+
+    @Test
+    @DisplayName("묶음이 내 것이면 성공한 뒤 단계를 이유와 함께 되돌린다")
+    void 뒤_단계_재실행_표시() {
+        List<String> steps = List.of(JOB, "NEXT_STEP");
+        when(logs.renew(BatchJobRegistry.BUNDLE, DATE, ME, null, NOW)).thenReturn(1);
+        when(logs.reopenSucceeded(steps, DATE, "앞 단계를 다시 돌려 이 단계도 다시 돌린다", NOW)).thenReturn(2);
+
+        assertThat(service.requireRerun(steps, DATE)).isTrue();
+
+        verify(logs).reopenSucceeded(steps, DATE, "앞 단계를 다시 돌려 이 단계도 다시 돌린다", NOW);
+    }
+
+    // 멈췄다 깨어난 서버가, 이어받은 서버가 이미 끝낸 단계를 실패로 되돌리지 않게 한다
+    @Test
+    @DisplayName("묶음이 내 것이 아니면 뒤 단계를 되돌리지 않는다")
+    void 묶음을_잃으면_뒤_단계를_되돌리지_않는다() {
+        when(logs.renew(BatchJobRegistry.BUNDLE, DATE, ME, null, NOW)).thenReturn(0);
+
+        assertThat(service.requireRerun(List.of(JOB), DATE)).isFalse();
+
+        verify(logs, never()).reopenSucceeded(any(), any(), any(), any());
     }
 
     @Test
