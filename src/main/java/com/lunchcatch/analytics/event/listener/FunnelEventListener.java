@@ -21,7 +21,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 /*
  * 광고 서빙과 쿠폰이 발행한 퍼널 이벤트 5종을 받아 event_log 에 기록한다.
  *
- * 유효 노출(ImpressionServedEvent)은 받지 않는다. 노출마다 한 행을 쓰는 것이 노출 유입 중 DB 쓰기 시간의
+ * 유효 노출은 이벤트로 받지 않는다. 노출마다 한 행을 쓰는 것이 노출 유입 중 DB 쓰기 시간의
  * 33% 를 차지했다(#1500). 분석이 노출을 세야 하면 광고 서빙의 집계 조회(AdservingStatsQueryService)로 읽는다.
  *
  * 모든 수신 메서드는 AFTER_COMMIT 이다. 발행한 쪽의 트랜잭션이 롤백되면 이벤트도 받지 않는다. 일반

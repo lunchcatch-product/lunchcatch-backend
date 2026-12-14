@@ -2,7 +2,6 @@ package com.lunchcatch.analytics;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.lunchcatch.adserving.contract.ImpressionServedEvent;
 import com.lunchcatch.adserving.contract.SwipeAction;
 import com.lunchcatch.adserving.contract.SwipedEvent;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -55,31 +54,9 @@ class FunnelEventBatchIntegrationTest extends AbstractAnalyticsIntegrationTest {
                 .isEqualTo(2);
     }
 
-    /*
-     * 노출 뒤에 보낸 패스가 쓰인 것을 보고 나서 센다.
-     * 기록하는 스레드가 둘이라 노출이 다른 묶음에 들었으면 늦게 쓰일 수 있어 묶음 주기(기본 1초)를 한 번 더 기다린다.
-     */
-    @Test
-    void 유효_노출_이벤트는_event_log_에_쓰지_않는다() throws Exception {
-        UUID serveId = UUID.randomUUID();
-
-        publisher.publishEvent(new ImpressionServedEvent("impression:" + serveId, OCCURRED_AT, MEMBER, 11L, 13L, serveId));
-        publisher.publishEvent(pass(serveId));
-
-        waitUntil(() -> rows("pass") == 1);
-        Thread.sleep(1_500);
-        assertThat(rows("pass")).isEqualTo(1);
-        assertThat(rows("impression")).isZero();
-    }
-
     private SwipedEvent pass(UUID serveId) {
         return new SwipedEvent("swipe:" + serveId + ":" + MEMBER, OCCURRED_AT, MEMBER, 11L, 13L, serveId,
                 SwipeAction.PASS, null);
-    }
-
-    private long rows(String eventType) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM event_log WHERE member_id = ? AND event_type = ?",
-                Long.class, MEMBER, eventType);
     }
 
     private double count(String result) {
