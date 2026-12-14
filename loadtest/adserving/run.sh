@@ -65,7 +65,7 @@ SEED_HISTORY_DAYS="${SEED_HISTORY_DAYS:-30}"
 SEED_HISTORY_ROWS="${SEED_HISTORY_ROWS:-600000}"
 SEED_AREA_KM="${SEED_AREA_KM:-6.3}"
 # 0, 0.0, 00 은 모두 근거리 모드다. 한 번 정규화해 시드와 요청 범위, k6 호환성 검사가 같은 모드를 쓴다
-case "$SEED_AREA_KM" in ''|*[!0-9.]*) echo "SEED_AREA_KM 은 숫자(km)로 준다" >&2; exit 1 ;; esac
+[[ "$SEED_AREA_KM" =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]] || { echo "SEED_AREA_KM 은 숫자(km)로 준다" >&2; exit 1; }
 if [ "$(awk -v a="$SEED_AREA_KM" 'BEGIN { print (a + 0 == 0) }')" = 1 ]; then SEED_AREA_KM=0; fi
 SEED_TIMEOUT="${SEED_TIMEOUT:-900}"
 # version 이 쓰는 값이다(#1306). 그날 00:00 묶음을 다시 돌린다
@@ -267,8 +267,9 @@ snapshot_counts"; fi
   fi
   local after=""
   if [ -n "$rewind" ]; then after="verify_counts"; elif [ "$SEED_HISTORY_DAYS" -gt 0 ]; then after="snapshot_counts"; fi
-  remote "$(instance app)" "$SEED_TIMEOUT" "set -euo pipefail
+  remote "${seed_instance:-$(instance app)}" "$SEED_TIMEOUT" "set -euo pipefail
 $DB_ENV
+${stop_seed_app:+systemctl stop $PROJECT}
 REWIND_ALLOW='${REWIND_ALLOW:-}'
 $COUNTS_SH
 ${rewind:+truncate_empty}
@@ -287,7 +288,7 @@ select 'batch', status from batch_execution_log where business_date = '\$D' and 
 # 회차의 출발점이다. 지난 기록을 넣은 같은 꼴의 시드가 있으면 기록을 두고 시험일 행만 되돌리고(rewind), 아니면 데이터베이스를 다시 만들어 시드를 처음부터 넣는다.
 # 버전의 첫 회차는 switch --fresh-db 가 방금 데이터베이스를 새로 만들었으니 시드를 처음부터 넣는다
 reset_round() {
-  local kept="" want
+  local kept="" want apps batches id seed_instance stop_seed_app
   if [ -z "${RESET_KEEP_SERVERS:-}" ] && [ "$SEED_HISTORY_DAYS" -gt 0 ]; then
     kept=$(db_run "$COUNTS_SH
 seeded_state" | tail -1)
@@ -296,11 +297,27 @@ seeded_state" | tail -1)
   want="$(seed_shape)|$(TZ=Asia/Seoul date +%F)"
   if [ -n "$kept" ] && [ "$kept" = "$want" ]; then
     echo "reset 은 지난 기록을 두고 시험일 이후의 행만 되돌린다(rewind)"
-    # 서버를 다시 띄우기 전에 앞 회차의 미발행 노출을 릴레이가 집지 않게 포기로 표시한다. 새 릴레이가 지우기 전의 행을 정산에 넘기지 않는다
-    db_run "$CUT_SH
-mysql -e \"UPDATE impression_log SET dispatch_abandoned_at = NOW(6) WHERE dispatched_at IS NULL AND dispatch_abandoned_at IS NULL AND business_date >= '\$cut'\""
+    # 복원 전에 입력과 대상 서버를 확인한다. 모든 쓰기를 멈춘 뒤 시드를 넣고 검증해야 앞 회차의 릴레이가 다음 회차를 바꾸지 않는다.
+    case "${REWIND_ALLOW:-}" in *[!A-Za-z0-9_\ ]*) die "REWIND_ALLOW 는 표 이름을 공백으로 나눠 준다" ;; esac
+    if [ -n "$LOCAL" ]; then
+      docker stop "$LOCAL_PROJECT-app-1" "$LOCAL_PROJECT-batch-1" > /dev/null
+      SEED_REWIND=1 seed
+    else
+      apps=$(instances app) || die "API 서버를 찾지 못했다"
+      batches=$(instances batch) || die "배치 서버를 찾지 못했다"
+      [ -n "$apps" ] && [ -n "$batches" ] || die "떠 있는 API 서버와 배치 서버가 필요하다"
+      seed_instance=$(printf '%s\n' "$apps" | awk '{print $1; exit}')
+      # shellcheck disable=SC2086
+      aws autoscaling suspend-processes --auto-scaling-group-name "$PROJECT-app" --scaling-processes $SCALING_PAUSE
+      for id in $batches $apps; do
+        [ "$id" = "$seed_instance" ] && continue
+        remote "$id" 1800 "set -euo pipefail
+systemctl stop $PROJECT"
+      done
+      # 시드를 넣는 서버는 DB 접속 정보를 읽은 같은 셸에서 멈춘다. 서비스 종료 때 컨테이너가 삭제돼도 접속 정보를 잃지 않는다.
+      stop_seed_app=1 SEED_REWIND=1 seed
+    fi
     reset_state keep-db
-    SEED_REWIND=1 seed
   else
     [ -z "$kept" ] || echo "남은 시드($kept)가 지금 값($want)과 달라 데이터베이스를 다시 만든다"
     reset_state
