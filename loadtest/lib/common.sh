@@ -263,7 +263,7 @@ SH
 # 그 사이 앱과 배치의 쿼리는 실패한다. 다시 뜨는 동안 헬스체크가 실패해 오토스케일링 그룹이 서버를 바꾸지 않게 교체를 멈춰 둔다(switch 와 같은 방법).
 #
 reset_state() {
-  local svc i id pids rc apps batches keep_db="${1:-}"
+  local svc i id pids rc apps batches
   #
   # switch --fresh-db 가 방금 데이터베이스를 다시 만들고 모든 서버를 다시 띄웠으면 다시 띄우지 않고 Valkey 만 비운다(#1578).
   # 측정의 첫 회차가 그렇다. 다시 띄우기를 두 번 하면 회차마다 몇 분이 더 든다
@@ -279,9 +279,7 @@ reset_state() {
     return
   fi
   if [ -n "$LOCAL" ]; then
-    # 첫 인자가 keep-db 면 데이터베이스는 두고 서버만 다시 띄운다. 도메인의 시드가 시험이 쓴 행만 되돌릴 때 호출자가 직접 준다.
-    # 환경변수로 받지 않아 다른 도메인의 reset 이 물려받아 데이터베이스를 지키지 않는다
-    if [ "$keep_db" = keep-db ]; then docker stop "$LOCAL_PROJECT-app-1" "$LOCAL_PROJECT-batch-1" > /dev/null; else recreate_database; fi
+    recreate_database
     step restart
     docker start "$LOCAL_PROJECT-app-1" "$LOCAL_PROJECT-batch-1" > /dev/null
     for svc in app batch; do
@@ -295,7 +293,7 @@ reset_state() {
   batches=$(instances batch) || die "배치 서버를 찾지 못했다. member-env.sh status 로 환경을 확인한다"
   [ -n "$apps" ] || die "떠 있는 API 서버가 없다"
   [ -n "$batches" ] || die "떠 있는 배치 서버가 없다"
-  [ "$keep_db" = keep-db ] || recreate_database
+  recreate_database
   # shellcheck disable=SC2086
   aws autoscaling suspend-processes --auto-scaling-group-name "$PROJECT-app" --scaling-processes $SCALING_PAUSE
   step restart
@@ -837,18 +835,11 @@ record_scaling() {
 # 회차 하나를 같은 조건에서 시작한다(#1361). 데이터를 처음 상태로 되돌리고, 도메인이 PREPARE_STEP 을 1 로 두면 prepare 도 부른다
 # 셋째 인자가 keep 이면 switch --fresh-db 가 방금 데이터베이스를 다시 만들고 다시 띄운 것이라 reset 이 다시 띄우지 않는다(#1578)
 fresh_run() {
-  local self="$1" name="$2" keep="${3:-}" rc
+  local self="$1" name="$2" keep="${3:-}"
   step app-count "$name"
   start_app_count
   step reset "$name"
-  if RESET_KEEP_SERVERS="$keep" "$self" ${LOCAL:+--local} reset; then
-    :
-  else
-    rc=$?
-    # reset 의 75는 서버 중지 이후 초기화가 끝나지 않았다는 뜻이다. EXIT 처리기도 서버 대수와 자동 교체를 건드리지 않는다.
-    [ "$rc" -ne 75 ] || RESET_INCOMPLETE=1
-    die "$name 앞의 reset 이 실패했다"
-  fi
+  RESET_KEEP_SERVERS="$keep" "$self" ${LOCAL:+--local} reset || die "$name 앞의 reset 이 실패했다"
   [ "${PREPARE_STEP:-}" != 1 ] || { step prepare "$name"; "$self" ${LOCAL:+--local} prepare; } || die "$name 앞의 prepare 가 실패했다"
 }
 
@@ -1335,11 +1326,6 @@ run_capacity() {
 # API 서버를 운영 값으로 되돌린다. 실패해도 위의 결과는 남는다. 두 번 불려도 한 번만 한다
 capacity_restore() {
   [ -n "${APP_PIN:-}" ] || return 0
-  if [ -n "${RESET_INCOMPLETE:-}" ]; then
-    echo "WARN: 초기화가 끝나지 않아 API 서버 대수와 자동 교체를 복구하지 않는다. 시험 환경을 확인하고 전체 초기화를 수행한다" >&2
-    unset APP_PIN
-    return 0
-  fi
   APP_PIN=""
   ( start_app_count ) || echo "WARN: API 서버를 운영 값(min $APP_MIN, max $APP_MAX)으로 되돌리지 못했다. 손으로 되돌린다" >&2
   unset APP_PIN

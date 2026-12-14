@@ -5,6 +5,8 @@
 # 번호는 3,000만 대역(B = 30000000)이다. 다시 돌리면 그 대역의 행과 그날 배치 기록을 지우고 다시 넣는다.
 # 부하 시험 DB 와 로컬에서만 쓴다. 공유 환경의 배치 기록을 지우므로 개발과 운영에 넣지 않는다.
 import argparse
+import datetime
+import math
 import random
 
 B = 30_000_000
@@ -19,7 +21,7 @@ CHUNK = 1000
 ACTIVE = 12_000
 
 p = argparse.ArgumentParser()
-p.add_argument('--date', required=True, help='측정하는 영업일(YYYY-MM-DD)')
+p.add_argument('--date', type=datetime.date.fromisoformat, required=True, help='측정하는 영업일(YYYY-MM-DD)')
 p.add_argument('--members', type=int, default=5000)
 p.add_argument('--stores', type=int, default=1000)
 p.add_argument('--daily-budget', type=int, default=1_000_000, help='캠페인 하루 예산(포인트). 시험 중 예약액에 닿지 않게 크게 둔다')
@@ -28,10 +30,13 @@ p.add_argument('--area-km', type=float, default=0,
                help='회원과 가게를 흩을 정사각형의 한 변(km). 0 이면 회원은 중심 1km, 가게는 1.5km 안에 둔다(#1589)')
 p.add_argument('--history-days', type=int, default=0, help='측정일 앞에 쌓아 둘 서빙, 노출, 스와이프 기록의 일수(#1589)')
 p.add_argument('--history-rows', type=int, default=600_000, help='쌓아 둘 기록의 표마다 하루 행 수')
-p.add_argument('--rewind', action='store_true',
-               help='지난 기록을 그대로 두고 시험일 이후의 행만 지운 뒤 나머지 데이터를 다시 넣는다. 먼저 지난 기록을 넣은 DB 에만 쓴다')
-p.add_argument('--shape', default='', help='지난 기록을 만든 값의 꼴. lt_seed 에 남겨 rewind 가 같은 시드 위인지 가린다')
 args = p.parse_args()
+if not 1 <= args.members <= 999_999 or not 1 <= args.stores <= 999_999:
+    p.error('회원 수와 가게 수는 시험 ID 범위에 맞춰 1 ~ 999999로 준다')
+if args.history_days < 0 or not 1 <= args.history_rows <= 10_000_000:
+    p.error('기록 일수는 0 이상, 하루 행 수는 번호 표 범위에 맞춰 1 ~ 10000000으로 준다')
+if not math.isfinite(args.area_km) or args.area_km < 0:
+    p.error('넓이는 0 이상의 유한한 숫자로 준다')
 rnd = random.Random(args.seed)
 out = []
 
@@ -60,37 +65,19 @@ owners = range(B + 1, B + args.stores + 1)
 members = range(B + 1, B + args.members + 1)
 at = "TIMESTAMP(DATE_SUB(@d, INTERVAL 30 DAY), '09:00:00')"
 
-if args.rewind:
-    # 지난 기록은 시드 날(lt_seed)보다 앞이고 시험이 쓴 행은 그날 이후다. 이 날짜로 시험이 쓴 행만 지운다
-    history_delete = '''SET @cut = (SELECT seed_date FROM lt_seed);
-DELETE FROM impression_log WHERE business_date >= @cut;
-DELETE FROM swipe_log WHERE business_date >= @cut;
-DELETE FROM serve_log WHERE business_date >= @cut;
-DELETE FROM feed_visit_daily WHERE business_date >= @cut;
-DELETE FROM wishlist WHERE created_at >= @cut;
-'''
-else:
-    history_delete = '''DELETE FROM impression_log WHERE member_id BETWEEN @lo AND @hi;
-DELETE FROM swipe_log WHERE member_id BETWEEN @lo AND @hi;
-DELETE FROM wishlist WHERE member_id BETWEEN @lo AND @hi;
-DELETE FROM serve_log WHERE member_id BETWEEN @lo AND @hi;
-DELETE FROM feed_visit_daily WHERE member_id BETWEEN @lo AND @hi;
-'''
-
 w(f'''-- 광고 서빙 부하 시험 원천 데이터(loadtest/adserving/gen_data.py 가 만든다)
 SET @d = DATE('{args.date}');
 SET @lo = {B + 1};
 SET @hi = {B + 999_999};
 
--- 실행기가 스냅샷과 검증까지 끝낸 뒤 ready를 1로 바꾼다. 중간에 끊기면 clean과 재사용을 막는다.
-CREATE TABLE IF NOT EXISTS lt_seed_status (ready TINYINT NOT NULL);
-DELETE FROM lt_seed_status;
-INSERT INTO lt_seed_status VALUES (0);
-{'' if args.rewind else 'DROP TABLE IF EXISTS lt_seed_counts;'}
-
 -- 1. 지우기
 DELETE FROM deduction_result WHERE campaign_id BETWEEN @lo AND @hi;
-{history_delete}DELETE FROM ad_candidate WHERE campaign_id BETWEEN @lo AND @hi;
+DELETE FROM impression_log WHERE member_id BETWEEN @lo AND @hi;
+DELETE FROM swipe_log WHERE member_id BETWEEN @lo AND @hi;
+DELETE FROM wishlist WHERE member_id BETWEEN @lo AND @hi;
+DELETE FROM serve_log WHERE member_id BETWEEN @lo AND @hi;
+DELETE FROM feed_visit_daily WHERE member_id BETWEEN @lo AND @hi;
+DELETE FROM ad_candidate WHERE campaign_id BETWEEN @lo AND @hi;
 DELETE FROM budget_daily_plan WHERE campaign_id BETWEEN @lo AND @hi;
 DELETE FROM point_ledger WHERE owner_id BETWEEN @lo AND @hi;
 DELETE FROM payment WHERE owner_id BETWEEN @lo AND @hi;
@@ -198,7 +185,7 @@ VALUES ('DAILY_0000', @d, 'FAILED', NOW(6), 'loadtest: 재실행으로 돌린다
 COMMIT;
 ''')
 
-if args.history_days > 0 and not args.rewind:
+if args.history_days > 0:
     #
     # 8. 측정일 앞의 서빙, 노출, 스와이프 기록(#1589). 표가 버퍼 풀보다 커진 상태에서 재려고 쌓는다.
     # 수가 커서 SQL 글로 만들지 않고 번호 표(lt_seq)로 MySQL 이 행을 만든다.
@@ -257,10 +244,7 @@ SELECT bd, mid, ROUND({CENTER[0]} + (MOD(mid * 7919, 10007) / 10007 - 0.5) * 2 *
           FROM lt_seq WHERE n < {min(ACTIVE, args.members)}) s;
 ''')
     w('DROP TABLE lt_digit, lt_seq;\n')
-    # 지난 기록을 넣은 날과 꼴이다. rewind 가 이 날짜 이후의 행만 시험이 쓴 것으로 보고 지운다
-    w(f'''DROP TABLE IF EXISTS lt_seed;
-CREATE TABLE lt_seed (seed_date DATE NOT NULL, shape VARCHAR(200) NOT NULL);
-INSERT INTO lt_seed VALUES (@d, {q(args.shape)});
-''')
+    # clean 이 아닌 drain과 rows가 과거 기록을 시험일 기록과 구분할 기준 날짜다.
+    w("DROP TABLE IF EXISTS lt_seed;\nCREATE TABLE lt_seed (seed_date DATE NOT NULL);\nINSERT INTO lt_seed VALUES (@d);\n")
 
 print('\n'.join(out))
