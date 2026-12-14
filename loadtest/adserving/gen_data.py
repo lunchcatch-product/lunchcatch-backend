@@ -15,6 +15,8 @@ AGES = ['AGE_20S', 'AGE_30S', 'AGE_40S', 'AGE_50_PLUS']
 ALL_AGES = ','.join(AGES)
 DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']
 CHUNK = 1000
+# 지난 기록을 남기는 하루 활성 회원 수다. 시스템 설계 부록 A 의 1년 뒤 DAU 11,329명을 올림했다.
+ACTIVE = 12_000
 
 p = argparse.ArgumentParser()
 p.add_argument('--date', required=True, help='측정하는 영업일(YYYY-MM-DD)')
@@ -126,14 +128,14 @@ rows('store_image', ['store_image_id', 'store_id', 'upload_id', 'image_type', 'o
 rows('store_menu', ['store_menu_id', 'store_id', 'name', 'price', 'description', 'sort_order', 'created_at', 'updated_at'],
      [[str(o), str(o), q(f'부하메뉴{o - B}'), '9000', "'부하 시험 메뉴'", '1', at, at] for o in owners])
 
-w('\n-- 4. 캠페인(가게마다 하나, 어제 시작해 진행 중, 전 연령과 성별, 반경 3000, 쿠폰 수량 100. 00:00 묶음이 수량만큼 쿠폰 재고 행을 만들고 시나리오는 쿠폰을 발급하지 않아 작게 둔다)\n')
+w('\n-- 4. 캠페인(가게마다 하나, 어제 시작해 진행 중, 전 연령과 성별, 반경 3000, 쿠폰 수량 10. 00:00 묶음이 수량만큼 쿠폰 재고 행을 만들고 시나리오는 쿠폰을 발급하지 않아 작게 둔다)\n')
 start = "DATE_SUB(@d, INTERVAL 1 DAY)"
 changed = f"TIMESTAMP({start}, '00:00:00')"
 rows('campaign', ['campaign_id', 'owner_id', 'store_id', 'status', 'status_changed_at', 'paused_reason', 'discount_target_type',
                   'discount_type', 'discount_value', 'target_menu_id', 'issue_quantity', 'usable_start_time', 'usable_end_time',
                   'min_order_amount', 'notice', 'target_radius', 'target_gender', 'target_age_groups', 'daily_budget',
                   'pending_daily_budget', 'start_date', 'end_date', 'created_at', 'updated_at'],
-     [[str(o), str(o), str(o), "'ACTIVE'", changed, 'NULL', "'ALL'", "'AMOUNT'", str(1000 + (o % 5) * 500), 'NULL', '100',
+     [[str(o), str(o), str(o), "'ACTIVE'", changed, 'NULL', "'ALL'", "'AMOUNT'", str(1000 + (o % 5) * 500), 'NULL', '10',
        "'11:30:00'", "'15:00:00'", 'NULL', 'NULL', '3000', "'ALL'", q(ALL_AGES), str(args.daily_budget), 'NULL', start,
        'DATE_ADD(@d, INTERVAL 30 DAY)', at, changed] for o in owners])
 rows('campaign_status_log', ['campaign_status_log_id', 'campaign_id', 'from_status', 'to_status', 'actor_type', 'reason',
@@ -181,6 +183,8 @@ if args.history_days > 0:
     # 수가 커서 SQL 글로 만들지 않고 번호 표(lt_seq)로 MySQL 이 행을 만든다.
     # 하루치를 10:00 부터 4시간에 고르게 펴고 serve_id 앞 6바이트를 그 시각(밀리초)으로 둔다. 운영의 UUIDv7 처럼 시간 순으로 쌓인다.
     # 노출은 이미 정산에 넘긴 것으로 둔다. 비워 두면 릴레이가 지난 노출을 넘기려 들어 측정이 틀어진다.
+    # 하루에 ACTIVE 명이 기록을 남긴다. 하루 60만 행이면 한 명이 50행(피드 5번, 카드 10장)이다. 활성 회원은 날마다 ACTIVE 명씩 밀려 회원 전체를 돈다.
+    # 찜은 카드의 30%(시스템 설계 부록 B 의 #4)이고, 찜은 찜 목록에도 행으로 둔다. 접속 위치는 보관하는 7일치만 둔다.
     #
     n_rows = args.history_rows
     step_ms = 4 * 3600 * 1000 // n_rows
@@ -196,12 +200,13 @@ SELECT a.d + 10 * b.d + 100 * c.d + 1000 * e.d + 10000 * f.d + 100000 * g.d + 10
 FROM lt_digit a, lt_digit b, lt_digit c, lt_digit e, lt_digit f, lt_digit g, lt_digit h
 WHERE a.d + 10 * b.d + 100 * c.d + 1000 * e.d + 10000 * f.d + 100000 * g.d + 1000000 * h.d < {n_rows};
 ''')
-    # 카드 열 장이 피드 하나다. 회원은 피드마다 차례로, 캠페인은 카드마다 차례로 돈다
+    # 카드 열 장이 피드 하나다. 피드의 회원은 ACTIVE 명 사이를 돌고 날마다 ACTIVE 명씩 밀린다. 캠페인은 피드마다 다른 자리에서 시작해 한 피드의 카드가 서로 다르다
     cols = (f"n, DATE_SUB(@d, INTERVAL @k DAY) AS bd, "
             f"TIMESTAMP(DATE_SUB(@d, INTERVAL @k DAY), '10:00:00') + INTERVAL n * {step_ms} * 1000 MICROSECOND AS t, "
             f"UNHEX(CONCAT(LPAD(HEX(@t0 + n * {step_ms}), 12, '0'), LPAD(HEX(@k), 4, '0'), LPAD(HEX(n), 16, '0'))) AS sid, "
             f"UNHEX(CONCAT(LPAD(HEX(@t0 + (n DIV 10) * 10 * {step_ms}), 12, '0'), LPAD(HEX(@k), 4, '0'), 'f', LPAD(HEX(n DIV 10), 15, '0'))) AS fid, "
-            f"{B + 1} + (n DIV 10) % {args.members} AS mid, {B + 1} + n % {args.stores} AS cid")
+            f"{B + 1} + (((n DIV 10) % {ACTIVE}) + @k * {ACTIVE}) % {args.members} AS mid, "
+            f"{B + 1} + (n + 137 * (n DIV 10)) % {args.stores} AS cid")
     chunk = 100_000
     for k in range(args.history_days, 0, -1):
         w(f"SET @k = {k};\nSET @t0 = UNIX_TIMESTAMP(TIMESTAMP(DATE_SUB(@d, INTERVAL @k DAY), '10:00:00')) * 1000;\n")
@@ -216,8 +221,19 @@ INSERT INTO impression_log (serve_id, member_id, business_date, campaign_id, sto
 SELECT sid, mid, bd, cid, cid, IF(n % 2 = 0, 'ALLOCATION', 'RELEVANCE'), n % 10 + 1, t, {CENTER[0]:.3f}, {CENTER[1]:.3f},
        'VALID', NULL, 0, 1500, t + INTERVAL 1 SECOND, t + INTERVAL 1 SECOND, t + INTERVAL 2 SECOND, 0 FROM {src};
 INSERT INTO swipe_log (serve_id, member_id, business_date, campaign_id, category_code, action, occurred_at, created_at, updated_at)
-SELECT sid, mid, bd, cid, ELT(cid % {len(CATEGORIES)} + 1, {cats}), IF(n % 2 = 0, 'WISH', 'PASS'),
+SELECT sid, mid, bd, cid, ELT(cid % {len(CATEGORIES)} + 1, {cats}), IF(((n DIV 10) + n) % 10 < 3, 'WISH', 'PASS'),
        t + INTERVAL 3 SECOND, t + INTERVAL 3 SECOND, t + INTERVAL 3 SECOND FROM {src};
+INSERT IGNORE INTO wishlist (member_id, campaign_id, store_id, serve_id, created_at, updated_at)
+SELECT mid, cid, cid, sid, t + INTERVAL 3 SECOND, t + INTERVAL 3 SECOND FROM {src} WHERE ((n DIV 10) + n) % 10 < 3;
+''')
+        if k <= 7:
+            half = args.area_km / 2 if args.area_km else 1.0
+            w(f'''INSERT INTO feed_visit_daily (business_date, member_id, lat_rounded, lng_rounded, created_at, updated_at)
+SELECT bd, mid, ROUND({CENTER[0]} + (MOD(mid * 7919, 10007) / 10007 - 0.5) * 2 * {half} / 111, 3),
+       ROUND({CENTER[1]} + (MOD(mid * 104729, 10009) / 10009 - 0.5) * 2 * {half} / 88, 3), t, t
+  FROM (SELECT DATE_SUB(@d, INTERVAL @k DAY) AS bd, {B + 1} + (n + @k * {ACTIVE}) % {args.members} AS mid,
+               TIMESTAMP(DATE_SUB(@d, INTERVAL @k DAY), '10:00:00') + INTERVAL n SECOND AS t
+          FROM lt_seq WHERE n < {ACTIVE}) s;
 ''')
     w('DROP TABLE lt_digit, lt_seq;\n')
 
