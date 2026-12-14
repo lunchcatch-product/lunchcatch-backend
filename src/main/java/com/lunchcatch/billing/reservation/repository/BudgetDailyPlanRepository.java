@@ -106,11 +106,19 @@ public interface BudgetDailyPlanRepository extends JpaRepository<BudgetDailyPlan
     // 그 영업일의 계획 전부다. idx_budget_daily_plan_business_date 를 탄다
     List<BudgetDailyPlan> findByBusinessDate(LocalDate businessDate);
 
-    // RELEASE 가 없고 남은 해제액(하루 예산에서 그날 판정의 BILLED 단가 합을 뺀 값)이 양수인 계획의 영업일이다. 남은 몫이 0 인 계획은 해제할 것이 없어 처리를 마친 것으로 본다. 소진은 판정이 정본이다(#1294)
+    /*
+     * 해제 시각과 RELEASE 가 없고 남은 해제액(하루 예산에서 그날 판정의 BILLED 단가 합을 뺀 값)이 양수인 계획의 영업일이다.
+     * 남은 몫이 0 인 계획은 해제할 것이 없어 처리를 마친 것으로 본다. 소진은 판정이 정본이다(#1294).
+     *
+     * 해제 시각이 적힌 계획을 먼저 뺀다(#84). 빼지 않으면 지난 계획 전부의 소진을 날마다 다시 세어 시간이 쌓인 기간에 비례해 는다.
+     * 해제는 남은 금액의 RELEASE 와 해제 시각을 한 트랜잭션에서 적으므로, 해제 시각이 있으면 더 해제할 것이 없다.
+     * RELEASE 검사도 남긴다. 해제 시각이 생기기 전의 계획이 해제 시각 없이 남아 있을 수 있다.
+     */
     @Query("""
             select distinct p.businessDate
               from BudgetDailyPlan p
              where p.businessDate < :before
+               and p.releasedAt is null
                and not exists (
                    select l.id from PointLedger l
                     where l.campaignId = p.campaignId
