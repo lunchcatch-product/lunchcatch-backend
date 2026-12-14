@@ -263,7 +263,7 @@ SH
 # 그 사이 앱과 배치의 쿼리는 실패한다. 다시 뜨는 동안 헬스체크가 실패해 오토스케일링 그룹이 서버를 바꾸지 않게 교체를 멈춰 둔다(switch 와 같은 방법).
 #
 reset_state() {
-  local svc i id pids rc apps batches
+  local svc i id pids rc apps batches keep_db="${1:-}"
   #
   # switch --fresh-db 가 방금 데이터베이스를 다시 만들고 모든 서버를 다시 띄웠으면 다시 띄우지 않고 Valkey 만 비운다(#1578).
   # 측정의 첫 회차가 그렇다. 다시 띄우기를 두 번 하면 회차마다 몇 분이 더 든다
@@ -279,8 +279,9 @@ reset_state() {
     return
   fi
   if [ -n "$LOCAL" ]; then
-    # RESET_KEEP_DB 면 데이터베이스는 두고 서버만 다시 띄운다. 도메인의 시드가 시험이 쓴 행만 되돌릴 때 쓴다
-    if [ -n "${RESET_KEEP_DB:-}" ]; then docker stop "$LOCAL_PROJECT-app-1" "$LOCAL_PROJECT-batch-1" > /dev/null; else recreate_database; fi
+    # 첫 인자가 keep-db 면 데이터베이스는 두고 서버만 다시 띄운다. 도메인의 시드가 시험이 쓴 행만 되돌릴 때 호출자가 직접 준다.
+    # 환경변수로 받지 않아 다른 도메인의 reset 이 물려받아 데이터베이스를 지키지 않는다
+    if [ "$keep_db" = keep-db ]; then docker stop "$LOCAL_PROJECT-app-1" "$LOCAL_PROJECT-batch-1" > /dev/null; else recreate_database; fi
     step restart
     docker start "$LOCAL_PROJECT-app-1" "$LOCAL_PROJECT-batch-1" > /dev/null
     for svc in app batch; do
@@ -294,7 +295,7 @@ reset_state() {
   batches=$(instances batch) || die "배치 서버를 찾지 못했다. member-env.sh status 로 환경을 확인한다"
   [ -n "$apps" ] || die "떠 있는 API 서버가 없다"
   [ -n "$batches" ] || die "떠 있는 배치 서버가 없다"
-  [ -n "${RESET_KEEP_DB:-}" ] || recreate_database
+  [ "$keep_db" = keep-db ] || recreate_database
   # shellcheck disable=SC2086
   aws autoscaling suspend-processes --auto-scaling-group-name "$PROJECT-app" --scaling-processes $SCALING_PAUSE
   step restart

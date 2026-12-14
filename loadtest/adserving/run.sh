@@ -64,6 +64,9 @@ SEED_STORES="${SEED_STORES:-10000}"
 SEED_HISTORY_DAYS="${SEED_HISTORY_DAYS:-30}"
 SEED_HISTORY_ROWS="${SEED_HISTORY_ROWS:-600000}"
 SEED_AREA_KM="${SEED_AREA_KM:-6.3}"
+# 0, 0.0, 00 은 모두 근거리 모드다. 한 번 정규화해 시드와 요청 범위, k6 호환성 검사가 같은 모드를 쓴다
+case "$SEED_AREA_KM" in ''|*[!0-9.]*) echo "SEED_AREA_KM 은 숫자(km)로 준다" >&2; exit 1 ;; esac
+if [ "$(awk -v a="$SEED_AREA_KM" 'BEGIN { print (a + 0 == 0) }')" = 1 ]; then SEED_AREA_KM=0; fi
 SEED_TIMEOUT="${SEED_TIMEOUT:-900}"
 # version 이 쓰는 값이다(#1306). 그날 00:00 묶음을 다시 돌린다
 PREPARE_STEP=1
@@ -210,8 +213,9 @@ truncate_empty() {
 }
 # 지난 기록을 넣은 시드가 끝까지 만들어져 있고 그 뒤 마이그레이션이 없었으면 꼴과 시드 날을 돌려준다. 아니면 아무것도 돌려주지 않는다
 seeded_state() {
-  local fp
-  [ "$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('lt_seed', 'lt_seed_counts')")" = 2 ] || return 0
+  local fp have
+  have=$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('lt_seed', 'lt_seed_counts')") || return 1
+  [ "$have" = 2 ] || return 0
   fp=$(flyway_fp) || return 1
   mysql -N -e "SELECT CONCAT(s.shape, '|', s.seed_date) FROM lt_seed s WHERE EXISTS (SELECT 1 FROM lt_seed_counts WHERE t = '~flyway:$fp')"
 }
@@ -233,7 +237,8 @@ SH
 
 # 시험이 쓴 행의 첫 날을 cut 에 둔다. 지난 기록을 넣은 시드(lt_seed)가 있으면 시드 날이다. 없으면 모든 행이 시험의 것이라 아주 이른 날을 둔다
 CUT_SH='cut=1000-01-01
-if [ "$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '"'"'lt_seed'"'"'")" = 1 ]; then cut=$(mysql -N -e "SELECT seed_date FROM lt_seed"); fi'
+has_seed=$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '"'"'lt_seed'"'"'")
+if [ "$has_seed" = 1 ]; then cut=$(mysql -N -e "SELECT seed_date FROM lt_seed"); [ -n "$cut" ] || { echo "lt_seed 가 비었다" >&2; exit 1; }; fi'
 
 # 꼴에는 생성기 파일의 해시도 넣는다. 다른 생성기가 만든 기록 위에 이 생성기가 만든 회원과 캠페인을 섞지 않는다
 seed_shape() {
@@ -291,7 +296,10 @@ seeded_state" | tail -1)
   want="$(seed_shape)|$(TZ=Asia/Seoul date +%F)"
   if [ -n "$kept" ] && [ "$kept" = "$want" ]; then
     echo "reset 은 지난 기록을 두고 시험일 이후의 행만 되돌린다(rewind)"
-    RESET_KEEP_DB=1 reset_state
+    # 서버를 다시 띄우기 전에 앞 회차의 미발행 노출을 릴레이가 집지 않게 포기로 표시한다. 새 릴레이가 지우기 전의 행을 정산에 넘기지 않는다
+    db_run "$CUT_SH
+mysql -e \"UPDATE impression_log SET dispatch_abandoned_at = NOW(6) WHERE dispatched_at IS NULL AND dispatch_abandoned_at IS NULL AND business_date >= '\$cut'\""
+    reset_state keep-db
     SEED_REWIND=1 seed
   else
     [ -z "$kept" ] || echo "남은 시드($kept)가 지금 값($want)과 달라 데이터베이스를 다시 만든다"
