@@ -32,8 +32,9 @@
 # drain 은 노출이 남아 있으면 멈춘다. 회차 사이에 clean 을 부른다(#1283).
 # 시나리오와 시드 생성기는 떠 있는 앱과 같은 커밋(SSM current-sha)에서 받는다. 값이 없으면 develop 이다.
 # LOADTEST_REF 로 브랜치나 커밋을 따로 고를 수 있다.
-# 시드의 가게 수와 지난 기록은 SEED_STORES(기본 1000), SEED_HISTORY_DAYS(기본 0), SEED_HISTORY_ROWS(기본 600000)로 바꾼다(#1589).
-# SEED_AREA_KM 을 주면 회원과 가게, k6 의 요청 위치를 한 변이 그 길이(km)인 정사각형에 흩는다. 주지 않으면 지금처럼 중심 가까이 둔다.
+# 시드는 시스템 설계의 규모다. 가게 수 SEED_STORES(기본 10000), 지난 기록의 일수 SEED_HISTORY_DAYS(기본 7)와 하루 행 수 SEED_HISTORY_ROWS(기본 600000)로 바꾼다(#37).
+# SEED_AREA_KM(기본 6.3)은 회원과 가게, k6 의 요청 위치를 흩는 정사각형의 한 변(km)이다. 0 이면 중심 가까이 둔다.
+# 로컬에서 빠르게 돌릴 때는 SEED_STORES=1000 SEED_AREA_KM=0 SEED_HISTORY_DAYS=0 으로 기록이 없는 작은 시드를 쓴다.
 # seed, reset 과 그것을 부르는 version, plan 이 같은 값을 쓴다. 지난 기록을 넣으면 seed 의 원격 명령 상한이 SEED_TIMEOUT(기본 900초)이다.
 set -euo pipefail
 
@@ -59,10 +60,10 @@ K6_API_ROUTES='feed=GET /v1/feed,impression=POST /v1/impressions'
 WARMUP_SECONDS=240
 # run 이 시작 번호부터 쓰는 회원 수다. 한 회원은 60초에 6번까지 피드를 받아 초당 피드 x 10 보다 커야 한다(feed_common.js)
 RUN_MEMBERS=10000
-SEED_STORES="${SEED_STORES:-1000}"
-SEED_HISTORY_DAYS="${SEED_HISTORY_DAYS:-0}"
+SEED_STORES="${SEED_STORES:-10000}"
+SEED_HISTORY_DAYS="${SEED_HISTORY_DAYS:-7}"
 SEED_HISTORY_ROWS="${SEED_HISTORY_ROWS:-600000}"
-SEED_AREA_KM="${SEED_AREA_KM:-0}"
+SEED_AREA_KM="${SEED_AREA_KM:-6.3}"
 SEED_TIMEOUT="${SEED_TIMEOUT:-900}"
 # version 이 쓰는 값이다(#1306). 그날 00:00 묶음을 다시 돌린다
 PREPARE_STEP=1
@@ -555,7 +556,7 @@ echo '15분 안에 가라앉지 않았다' >&2; exit 1"
     #
     # 노출 API 부하 없이 릴레이(ImpressionDispatchJob)가 대기 노출을 비우는 속도를 잰다(#1198).
     # API 서버에서 그날 유효 노출 N건을 한 트랜잭션으로 넣고, 넣은 뒤부터 남은 노출이 0 이 될 때까지를 한 구간으로 본다.
-    # 노출은 시드의 캠페인 1,000개와 회원 5,000명에 고르게 나눈다. 캠페인 하루 예산이 커서 회차마다 같은 비율로 과금된다.
+    # 노출은 시드의 캠페인 앞 1,000개와 회원 5,000명에 고르게 나눈다. 캠페인 하루 예산이 커서 회차마다 같은 비율로 과금된다.
     # 노출이 한 건이라도 남아 있으면 넣지 않고 멈춘다. 앞 회차가 남긴 판정과 원장 DEDUCT 위에서 재면 회차마다 느려져, 회차 사이에 clean 으로 비운다(#1283).
     # 도는 동안에는 넘기지 않은 노출을 idx_imp_dispatch 만으로 센다. 포기한 노출을 거르려고 행 본문을 읽으면 그 읽기가 차감과 버퍼 풀을 나눠 써 잴 대상을 늦춘다.
     # 그 수가 줄지 않을 때만 포기한 노출을 뺀 수를 다시 센다. 남은 것이 모두 포기한 노출이면 끝난 것이다.
