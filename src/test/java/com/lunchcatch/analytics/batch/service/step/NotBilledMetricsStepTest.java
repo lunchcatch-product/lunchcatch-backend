@@ -46,7 +46,7 @@ class NotBilledMetricsStepTest {
     }
 
     private static CampaignImpressionStats stats(long campaignId, long soldOutCount) {
-        return new CampaignImpressionStats(campaignId, 100, soldOutCount, 0, 0, HOURLY, Map.of(), 0);
+        return new CampaignImpressionStats(campaignId, 100, soldOutCount, 0, 0, HOURLY, Map.of(), 0, 0);
     }
 
     @Test

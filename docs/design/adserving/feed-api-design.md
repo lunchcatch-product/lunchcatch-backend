@@ -163,7 +163,7 @@ HTTP가 아니라 도메인 contract의 Java 클래스로 노출한다. 클라�
 |---|---|---|
 | `WishlistQueryService` | coupon, notification | 찜 여부와 캠페인별 회원 일괄 찜 여부(FR-080 발급 자격), 그날 서빙 가능한 캠페인을 찜한 사용자(FR-076 10:50 발송 대상) |
 | `CandidateStateUpdater` | coupon | 선착순 소진 시 당일 광고 후보에 소진 표시(FR-093) |
-| `AdservingStatsQueryService` | analytics | 영업일의 노출과 찜 건수, 유효 노출을 받은 회원 ID 를 일별 집계 배치에 내준다 |
+| `AdservingStatsQueryService` | analytics | 영업일의 노출과 찜, 패스 건수, 회원별 찜 건수, 유효 노출을 받은 회원 ID, 스와이프한 회원 ID 를 일별 집계 배치에 내준다 |
 | `SwipedEvent` | analytics | 전환 퍼널 기록(wish, pass). 비동기 |
 
 **퍼널 이벤트는 아래처럼 나간다**(#349). 유효 노출은 이벤트로 내지 않고 분석이 `AdservingStatsQueryService` 로 읽는다.
@@ -213,6 +213,10 @@ HTTP가 아니라 도메인 contract의 Java 클래스로 노출한다. 클라�
 - 순서는 정하지 않는다. 그런 회원이 없으면 빈 리스트다
 - 크기는 그날 노출을 받은 회원 수만큼이고 상한이 없다
 - 지난 영업일로 불러도 된다. `impression_log` 의 보관 기간인 13개월이 지난 날은 빈 리스트다
+- **`campaignStats` 의 `passCount` 는 그날 피드 카드에서 넘긴 건수다.** `wishCount` 와 같은 기준으로 `swipe_log` 에서 센다
+- **`memberWishCounts(businessDate)` 는 그 영업일에 찜한 회원마다 찜 건수를 돌려준다.** 분석의 회원 사용 통계가 쓴다. 찜이 없는 회원은 넣지 않고 회원 ID 오름차순이다
+- **`swipedMemberIds(businessDate)` 는 그 영업일에 찜하거나 넘긴 회원 ID 를 중복 없이 돌려준다.** 분석이 다른 이벤트의 회원과 합쳐 활성 회원을 센다. 순서는 정하지 않고 상한이 없다
+- 스와이프에서 센 값은 `swipe_log` 의 보관 기간인 13개월이 지난 날은 0 이거나 빈 리스트다
 
 ## 오류 코드를 나눈 기준
 

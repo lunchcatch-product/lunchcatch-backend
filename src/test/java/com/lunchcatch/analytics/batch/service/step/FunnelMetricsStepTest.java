@@ -53,7 +53,7 @@ class FunnelMetricsStepTest {
         List<Long> hourlyCounts = new ArrayList<>(Collections.nCopies(24, 0L));
         hourlyCounts.set(10, valid);
         return new CampaignImpressionStats(campaignId, valid, 0, expired, notOwner, hourlyCounts, Map.of("ALLOCATION", (long) valid),
-                wishFromContract);
+                wishFromContract, 0);
     }
 
     @Test

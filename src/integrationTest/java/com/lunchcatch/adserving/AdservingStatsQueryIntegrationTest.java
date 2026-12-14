@@ -6,6 +6,7 @@ import com.lunchcatch.adserving.contract.AdservingStatsQueryService;
 import com.lunchcatch.adserving.contract.CampaignImpressionStats;
 import com.lunchcatch.adserving.contract.CampaignMemberConcentration;
 import com.lunchcatch.adserving.contract.MemberInvalidImpressionCount;
+import com.lunchcatch.adserving.contract.MemberWishCount;
 import java.nio.ByteBuffer;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -54,8 +55,8 @@ class AdservingStatsQueryIntegrationTest extends AbstractAdservingIntegrationTes
         List<CampaignImpressionStats> result = adservingStatsQueryService.campaignStats(DATE);
 
         assertThat(result).containsExactly(
-                new CampaignImpressionStats(CAMPAIGN, 3, 1, 2, 1, hours(10, 1, 11, 1, 12, 1), Map.of("ALLOCATION", 1L, "RELEVANCE", 2L), 0),
-                new CampaignImpressionStats(OTHER_CAMPAIGN, 1, 0, 0, 0, hours(10, 1), Map.of("ALLOCATION", 1L), 0));
+                new CampaignImpressionStats(CAMPAIGN, 3, 1, 2, 1, hours(10, 1, 11, 1, 12, 1), Map.of("ALLOCATION", 1L, "RELEVANCE", 2L), 0, 0),
+                new CampaignImpressionStats(OTHER_CAMPAIGN, 1, 0, 0, 0, hours(10, 1), Map.of("ALLOCATION", 1L), 0, 0));
         CampaignImpressionStats stats = result.getFirst();
         assertThat(stats.hourlyCounts().stream().mapToLong(Long::longValue).sum()).isEqualTo(stats.validCount());
         assertThat(stats.slotCounts().values().stream().mapToLong(Long::longValue).sum()).isEqualTo(stats.validCount());
@@ -81,21 +82,66 @@ class AdservingStatsQueryIntegrationTest extends AbstractAdservingIntegrationTes
         valid(CAMPAIGN, 3004L, "ALLOCATION", false, LocalTime.of(23, 59));
 
         assertThat(adservingStatsQueryService.campaignStats(DATE)).containsExactly(
-                new CampaignImpressionStats(CAMPAIGN, 4, 0, 0, 0, hours(0, 1, 9, 1, 13, 1, 23, 1), Map.of("ALLOCATION", 4L), 0));
+                new CampaignImpressionStats(CAMPAIGN, 4, 0, 0, 0, hours(0, 1, 9, 1, 13, 1, 23, 1), Map.of("ALLOCATION", 4L), 0, 0));
     }
 
     @Test
-    void 그날_피드_카드의_찜만_세고_패스와_다른_날은_세지_않는다() {
+    void 그날_피드_카드의_찜과_패스를_따로_세고_다른_날은_세지_않는다() {
         valid(CAMPAIGN, 3001L, "ALLOCATION", false, LocalTime.of(10, 5));
         swipe(CAMPAIGN, 3001L, DATE, "WISH");
         swipe(CAMPAIGN, 3002L, DATE, "WISH");
         swipe(CAMPAIGN, 3003L, DATE, "PASS");
         swipe(CAMPAIGN, 3004L, DATE.minusDays(1), "WISH");
+        swipe(CAMPAIGN, 3005L, DATE.minusDays(1), "PASS");
         swipe(OTHER_CAMPAIGN, 3001L, DATE, "WISH");
+        swipe(OTHER_CAMPAIGN, 3002L, DATE, "PASS");
 
         assertThat(adservingStatsQueryService.campaignStats(DATE)).containsExactly(
-                new CampaignImpressionStats(CAMPAIGN, 1, 0, 0, 0, hours(10, 1), Map.of("ALLOCATION", 1L), 2),
-                new CampaignImpressionStats(OTHER_CAMPAIGN, 0, 0, 0, 0, hours(), Map.of(), 1));
+                new CampaignImpressionStats(CAMPAIGN, 1, 0, 0, 0, hours(10, 1), Map.of("ALLOCATION", 1L), 2, 1),
+                new CampaignImpressionStats(OTHER_CAMPAIGN, 0, 0, 0, 0, hours(), Map.of(), 1, 1));
+    }
+
+    @Test
+    void 노출과_찜_없이_패스만_있는_캠페인도_집계한다() {
+        swipe(CAMPAIGN, 3001L, DATE, "PASS");
+        swipe(CAMPAIGN, 3002L, DATE, "PASS");
+
+        assertThat(adservingStatsQueryService.campaignStats(DATE)).containsExactly(
+                new CampaignImpressionStats(CAMPAIGN, 0, 0, 0, 0, hours(), Map.of(), 0, 2));
+    }
+
+    @Test
+    void 다른_날의_스와이프만_있으면_회원별_찜과_스와이프_회원은_빈_목록이다() {
+        swipe(CAMPAIGN, 3001L, DATE.minusDays(1), "WISH");
+        swipe(CAMPAIGN, 3002L, DATE.plusDays(1), "PASS");
+
+        assertThat(adservingStatsQueryService.memberWishCounts(DATE)).isEmpty();
+        assertThat(adservingStatsQueryService.swipedMemberIds(DATE)).isEmpty();
+    }
+
+    @Test
+    void 그날_회원별_찜만_세어_회원_ID_순으로_돌려주고_패스만_한_회원과_다른_날은_넣지_않는다() {
+        swipe(CAMPAIGN, 3002L, DATE, "WISH");
+        swipe(OTHER_CAMPAIGN, 3002L, DATE, "WISH");
+        swipe(CAMPAIGN, 3001L, DATE, "WISH");
+        swipe(OTHER_CAMPAIGN, 3001L, DATE, "PASS");
+        swipe(CAMPAIGN, 3003L, DATE, "PASS");
+        swipe(CAMPAIGN, 3004L, DATE.minusDays(1), "WISH");
+
+        assertThat(adservingStatsQueryService.memberWishCounts(DATE)).containsExactly(
+                new MemberWishCount(3001L, 1),
+                new MemberWishCount(3002L, 2));
+    }
+
+    @Test
+    void 그날_찜하거나_넘긴_회원을_한_번씩만_돌려주고_다른_날에만_스와이프한_회원은_넣지_않는다() {
+        swipe(CAMPAIGN, 3001L, DATE, "WISH");
+        swipe(OTHER_CAMPAIGN, 3001L, DATE, "PASS");
+        swipe(CAMPAIGN, 3002L, DATE, "PASS");
+        swipe(CAMPAIGN, 3003L, DATE.minusDays(1), "WISH");
+        swipe(CAMPAIGN, 3004L, DATE.plusDays(1), "PASS");
+
+        assertThat(adservingStatsQueryService.swipedMemberIds(DATE)).containsExactlyInAnyOrder(3001L, 3002L);
     }
 
     @Test
