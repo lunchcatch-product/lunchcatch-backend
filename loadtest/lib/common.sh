@@ -279,7 +279,8 @@ reset_state() {
     return
   fi
   if [ -n "$LOCAL" ]; then
-    recreate_database
+    # RESET_KEEP_DB 면 데이터베이스는 두고 서버만 다시 띄운다. 도메인의 시드가 시험이 쓴 행만 되돌릴 때 쓴다
+    if [ -n "${RESET_KEEP_DB:-}" ]; then docker stop "$LOCAL_PROJECT-app-1" "$LOCAL_PROJECT-batch-1" > /dev/null; else recreate_database; fi
     step restart
     docker start "$LOCAL_PROJECT-app-1" "$LOCAL_PROJECT-batch-1" > /dev/null
     for svc in app batch; do
@@ -293,7 +294,7 @@ reset_state() {
   batches=$(instances batch) || die "배치 서버를 찾지 못했다. member-env.sh status 로 환경을 확인한다"
   [ -n "$apps" ] || die "떠 있는 API 서버가 없다"
   [ -n "$batches" ] || die "떠 있는 배치 서버가 없다"
-  recreate_database
+  [ -n "${RESET_KEEP_DB:-}" ] || recreate_database
   # shellcheck disable=SC2086
   aws autoscaling suspend-processes --auto-scaling-group-name "$PROJECT-app" --scaling-processes $SCALING_PAUSE
   step restart

@@ -110,9 +110,7 @@ relay_deduct_rows_per_s 릴레이가 초당 정산에 넘긴 노출 수
 
 #
 # 시드는 API 서버에서 돈다. DB 보안 그룹이 부하 생성기를 받지 않아서다(부하 시험 문서 3장).
-# API 서버에는 저장소 사본이 없어 생성기만 raw 로 받는다. 경로가 $REF 에 박히므로
-# 이 파일을 옮기면 그 커밋부터만 받힌다. 경로를 옮긴 커밋보다 앞선 ref 를 쓸 때는
-# LOADTEST_REF 를 이 커밋 이후로 준다 (#1080).
+# API 서버에는 저장소 사본이 없어 지금 작업 트리의 생성기를 명령에 실어 보낸다. 로컬과 같은 생성기로 시드를 만든다.
 #
 #
 # switch 의 선택지를 읽어 label, nopool, extra, app_extra, batch_extra 를 정한다. 셋 모두 KEY=VALUE 를 줄마다 하나씩 담는다.
@@ -154,24 +152,119 @@ switch_options() {
   done
 }
 
+#
+# 시험 DB 에 셸 명령을 보낸다. 명령은 mysql 로 그 DB 를 부른다. 로컬은 mysql 을 로컬 컨테이너로 잇고, 부하 시험 환경은 API 서버에서 돌린다.
+#
+db_run() {
+  if [ -n "$LOCAL" ]; then
+    ( mysql() { local_mysql "$@"; }; eval "$1" )
+    return
+  fi
+  remote "$(instance app)" 1200 "set -euo pipefail
+$DB_ENV
+$1"
+}
+
+#
+# 지난 기록을 넣은 시드를 시험일 행만 되돌려 다시 쓰는 장치다(rewind). 회차마다 데이터베이스를 다시 만들고 기록을 다시 넣는 데는 시드가 커서 오래 걸린다.
+# 시드 직후 표마다 행 수를 lt_seed_counts 에 남긴다. 되돌릴 때 그때 비어 있던 표는 시험이 쓴 것뿐이라 모두 비우고(분석의 event_log, 쿠폰 재고처럼 시드 목록에 없는 표를 이것이 잡는다),
+# 지난 기록 표 셋은 시드의 rewind 가 시험일 이후 행만 지운다. 끝나면 행 수가 남긴 값과 같은지 본다. 다르면 멈춘다.
+# 일부러 달라지는 표(앱이 스스로 쌓는 표)는 REWIND_ALLOW 에 표 이름을 공백으로 준다. 큰 기록 표 셋과 Flyway 기록, lt_ 로 시작하는 보조 표는 세지 않는다.
+#
+IFS= read -r -d '' COUNTS_SH <<'SH' || true
+count_tables() {
+  mysql -N -e "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'
+    AND TABLE_NAME NOT IN ('serve_log', 'impression_log', 'swipe_log', 'flyway_schema_history') AND TABLE_NAME NOT LIKE 'lt\\_%'"
+}
+snapshot_counts() {
+  local t
+  mysql -e "DROP TABLE IF EXISTS lt_seed_counts; CREATE TABLE lt_seed_counts (t VARCHAR(64) NOT NULL PRIMARY KEY, n BIGINT NOT NULL)"
+  for t in $(count_tables); do
+    mysql -e "INSERT INTO lt_seed_counts VALUES ('$t', (SELECT COUNT(*) FROM \`$t\`))"
+  done
+  mysql -N -e "SELECT 'snapshot tables', COUNT(*) FROM lt_seed_counts"
+}
+truncate_empty() {
+  local t n=0
+  for t in $(mysql -N -e "SELECT t FROM lt_seed_counts WHERE n = 0"); do
+    mysql -e "SET FOREIGN_KEY_CHECKS = 0; TRUNCATE TABLE \`$t\`"; n=$((n + 1))
+  done
+  echo "rewind truncated $n"
+}
+verify_counts() {
+  local t was now bad=0
+  for t in $(count_tables); do
+    was=$(mysql -N -e "SELECT n FROM lt_seed_counts WHERE t = '$t'")
+    # 시드 뒤에 새로 생긴 표는 남긴 값이 없다. 행이 없어야 한다
+    now=$(mysql -N -e "SELECT COUNT(*) FROM \`$t\`")
+    [ "$now" = "${was:-0}" ] && continue
+    case " ${REWIND_ALLOW:-} " in *" $t "*) echo "rewind allowed $t $was -> $now"; continue ;; esac
+    echo "rewind MISMATCH $t $was -> $now" >&2; bad=1
+  done
+  [ "$bad" = 0 ] || { echo "시험이 쓴 행이 남은 표가 있다. 위 표를 시드의 지우기에 더하거나, 앱이 스스로 쌓는 표면 REWIND_ALLOW 에 준다" >&2; return 1; }
+  echo "rewind verified"
+}
+SH
+
+# 지난 기록을 넣은 같은 시드가 DB 에 남아 있으면 그 꼴을 돌려준다. 없으면 아무것도 돌려주지 않는다
+SEEDED_SH='if [ "$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '"'"'lt_seed'"'"'")" = 1 ]; then mysql -N -e "SELECT shape FROM lt_seed"; fi'
+
+# 시험이 쓴 행의 첫 날을 cut 에 둔다. 지난 기록을 넣은 시드(lt_seed)가 있으면 시드 날이다. 없으면 모든 행이 시험의 것이라 아주 이른 날을 둔다
+CUT_SH='cut=1000-01-01
+if [ "$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '"'"'lt_seed'"'"'")" = 1 ]; then cut=$(mysql -N -e "SELECT seed_date FROM lt_seed"); fi'
+
+seed_shape() { echo "$members:$SEED_STORES:$SEED_AREA_KM:$SEED_HISTORY_DAYS:$SEED_HISTORY_ROWS"; }
+
 seed() {
   step seed
+  local rewind="${SEED_REWIND:-}" shape
+  shape=$(seed_shape)
   # 로컬은 지금 작업 트리의 생성기로 로컬 MySQL 에 넣는다
   if [ -n "$LOCAL" ]; then
+    [ -z "$rewind" ] || db_run "$COUNTS_SH
+truncate_empty"
     python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
-      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" | local_mysql
+      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --shape "$shape" ${rewind:+--rewind} | local_mysql
+    if [ -n "$rewind" ]; then db_run "$COUNTS_SH
+verify_counts"; elif [ "$SEED_HISTORY_DAYS" -gt 0 ]; then db_run "$COUNTS_SH
+snapshot_counts"; fi
     local_mysql -N -e "select 'member', count(*) from member where member_id >= 30000001;"
     return
   fi
+  local after=""
+  if [ -n "$rewind" ]; then after="verify_counts"; elif [ "$SEED_HISTORY_DAYS" -gt 0 ]; then after="snapshot_counts"; fi
   remote "$(instance app)" "$SEED_TIMEOUT" "set -euo pipefail
 $DB_ENV
+$COUNTS_SH
+${rewind:+truncate_empty}
 rm -rf /tmp/lt && mkdir -p /tmp/lt && cd /tmp/lt
-curl -fsSL https://raw.githubusercontent.com/lunch-catch/lc-backend/$REF/loadtest/adserving/gen_data.py -o gen.py
+cat > gen.py <<'PY'
+$(cat "$ROOT/loadtest/adserving/gen_data.py")
+PY
 docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" --members $members --stores $SEED_STORES --area-km $SEED_AREA_KM \
-  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS > seed.sql
+  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --shape $shape ${rewind:+--rewind} > seed.sql
 mysql < seed.sql
+$after
 mysql -N -e \"select 'member', count(*) from member where member_id >= 30000001;
 select 'batch', status from batch_execution_log where business_date = '\$D' and job_name = 'DAILY_0000';\""
+}
+
+# 회차의 출발점이다. 지난 기록을 넣은 같은 꼴의 시드가 있으면 기록을 두고 시험일 행만 되돌리고(rewind), 아니면 데이터베이스를 다시 만들어 시드를 처음부터 넣는다.
+# 버전의 첫 회차는 switch --fresh-db 가 방금 데이터베이스를 새로 만들었으니 시드를 처음부터 넣는다
+reset_round() {
+  local kept=""
+  if [ -z "${RESET_KEEP_SERVERS:-}" ] && [ "$SEED_HISTORY_DAYS" -gt 0 ]; then
+    kept=$(db_run "$SEEDED_SH" | tail -1)
+  fi
+  if [ -n "$kept" ] && [ "$kept" = "$(seed_shape)" ]; then
+    echo "reset 은 지난 기록을 두고 시험일 이후의 행만 되돌린다(rewind)"
+    RESET_KEEP_DB=1 reset_state
+    SEED_REWIND=1 seed
+  else
+    [ -z "$kept" ] || echo "남은 시드의 꼴($kept)이 지금 값과 달라 데이터베이스를 다시 만든다"
+    reset_state
+    seed
+  fi
 }
 
 # 버전 폴더는 결과 문서 옆에 시험 이름을 붙여 둔다(부하 시험 문서 8장). 서빙 버전은 이름이 serving- 으로 시작해 그대로 쓴다
@@ -271,8 +364,7 @@ case "${LOCAL:+local-}${1:-}" in
   local-reset)
     # AWS 의 reset 과 같다. 회차를 이어 돌리면 기록 표가 쌓여 뒤 회차가 부풀어, 로컬도 같은 순서로 재려고 둔다(#1265)
     members="${2:-120000}"
-    reset_state
-    seed
+    reset_round
     ;;
   local-switch)
     shift
@@ -378,8 +470,7 @@ curl -fs localhost:8081/actuator/health/readiness" &
   reset)
     # 버전 사이에 앞 버전이 쌓은 것을 지운다(부하 시험 문서 5장). 데이터베이스와 캐시를 비운 뒤 시드를 넣는다
     members="${2:-120000}"
-    reset_state
-    seed
+    reset_round
     ;;
   prepare|local-prepare)
     if [ -n "${LOCAL:-}" ]; then
@@ -517,18 +608,19 @@ grep 'level=error' \$OUT/k6-$name.log | tail -5 || true" ) > "$out" || rc=$?
   clean)
     #
     # drain 회차 사이에 앞 회차가 남긴 노출, 판정, 원장 DEDUCT 를 비운다(#1283). 비우지 않고 이어 재면 커지는 원장에 DEDUCT 를 쓰는 비용이 회차마다 늘어 조건의 효과를 가를 수 없다.
-    # 대량 DELETE 는 쌓인 환경에서 15분 가까이 걸려(#1235) 노출과 판정은 TRUNCATE 한다.
+    # 대량 DELETE 는 쌓인 환경에서 15분 가까이 걸려(#1235) 노출과 판정은 TRUNCATE 한다. 노출 표에 지난 기록을 넣은 시드는 시험일 이후의 노출만 DELETE 한다. 시험이 넣은 노출은 drain 의 건수(기본 5만)뿐이라 오래 걸리지 않는다.
     # 원장은 그날 예약이 있어야 차감이 돌아 DEDUCT 가 아닌 행만 옮겨 두고 TRUNCATE 한 뒤 되돌린다. 표를 맞바꾸면 FK 가 따라오지 않아 그 표를 그대로 비운다.
     # 생성 컬럼에는 값을 넣을 수 없어 그 컬럼을 뺀 목록으로 옮긴다. 옮겨 둔 표는 다 되돌린 뒤에만 지워, 중간에 끊겨도 남는다.
     # 다 비우고 나면 dirty 페이지와 undo 가 가라앉을 때까지 기다린다. 비운 일의 뒷정리가 다음 회차와 겹치지 않게 한다.
     #
     remote "$(instance app)" 1200 "set -euo pipefail
 $DB_ENV
+$CUT_SH
 [ \"\$(mysql -N -e \"SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'point_ledger_keep'\")\" -eq 0 ] \\
   || { echo '앞의 clean 이 남긴 point_ledger_keep 이 있다. 원장에 되돌렸는지 보고 지운 뒤 다시 부른다' >&2; exit 1; }
 keep=\$(mysql -N -e \"SELECT COUNT(*) FROM point_ledger WHERE entry_type <> 'DEDUCT'\")
-mysql -e \"TRUNCATE TABLE impression_log;
-TRUNCATE TABLE deduction_result;
+if [ \"\$cut\" = 1000-01-01 ]; then mysql -e 'TRUNCATE TABLE impression_log'; else mysql -e \"DELETE FROM impression_log WHERE business_date >= '\$cut'\"; fi
+mysql -e \"TRUNCATE TABLE deduction_result;
 SET SESSION group_concat_max_len = 65535;
 SET @cols = (SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY ORDINAL_POSITION) FROM information_schema.COLUMNS
              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'point_ledger' AND GENERATION_EXPRESSION = '');
@@ -537,7 +629,7 @@ PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 TRUNCATE TABLE point_ledger;
 SET @s = CONCAT('INSERT INTO point_ledger (', @cols, ') SELECT ', @cols, ' FROM point_ledger_keep');
 PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;\"
-left=\$(mysql -N -e \"SELECT (SELECT COUNT(*) FROM impression_log), (SELECT COUNT(*) FROM deduction_result),
+left=\$(mysql -N -e \"SELECT (SELECT COUNT(*) FROM impression_log WHERE business_date >= '\$cut'), (SELECT COUNT(*) FROM deduction_result),
   (SELECT COUNT(*) FROM point_ledger WHERE entry_type = 'DEDUCT'), (SELECT COUNT(*) FROM point_ledger)\")
 echo \"impression deduction ledger_deduct ledger: \$left\"
 [ \"\$(echo \$left | awk '{print \$1 + \$2 + \$3}')\" -eq 0 ] && [ \"\$(echo \$left | awk '{print \$4}')\" -eq \"\$keep\" ] \\
@@ -557,7 +649,7 @@ echo '15분 안에 가라앉지 않았다' >&2; exit 1"
     # 노출 API 부하 없이 릴레이(ImpressionDispatchJob)가 대기 노출을 비우는 속도를 잰다(#1198).
     # API 서버에서 그날 유효 노출 N건을 한 트랜잭션으로 넣고, 넣은 뒤부터 남은 노출이 0 이 될 때까지를 한 구간으로 본다.
     # 노출은 시드의 캠페인 앞 1,000개와 회원 5,000명에 고르게 나눈다. 캠페인 하루 예산이 커서 회차마다 같은 비율로 과금된다.
-    # 노출이 한 건이라도 남아 있으면 넣지 않고 멈춘다. 앞 회차가 남긴 판정과 원장 DEDUCT 위에서 재면 회차마다 느려져, 회차 사이에 clean 으로 비운다(#1283).
+    # 시험일의 노출이 한 건이라도 남아 있으면 넣지 않고 멈춘다. 지난 기록의 노출은 시드가 넣은 것이라 세지 않는다. 앞 회차가 남긴 판정과 원장 DEDUCT 위에서 재면 회차마다 느려져, 회차 사이에 clean 으로 비운다(#1283).
     # 도는 동안에는 넘기지 않은 노출을 idx_imp_dispatch 만으로 센다. 포기한 노출을 거르려고 행 본문을 읽으면 그 읽기가 차감과 버퍼 풀을 나눠 써 잴 대상을 늦춘다.
     # 그 수가 줄지 않을 때만 포기한 노출을 뺀 수를 다시 센다. 남은 것이 모두 포기한 노출이면 끝난 것이다.
     #
@@ -566,9 +658,10 @@ echo '15분 안에 가라앉지 않았다' >&2; exit 1"
     [ "$count" -gt 0 ] || die "건수는 양의 정수로 준다"
     out=$(remote "$(instance app)" 3900 "set -euo pipefail
 $DB_ENV
+$CUT_SH
 PENDING=\"SELECT COUNT(*) FROM impression_log WHERE dispatched_at IS NULL AND dispatch_abandoned_at IS NULL AND created_at >= TIMESTAMP(DATE_SUB('\$D', INTERVAL 1 DAY))\"
 UNSENT=\"SELECT COUNT(*) FROM impression_log WHERE dispatched_at IS NULL AND created_at >= TIMESTAMP(DATE_SUB('\$D', INTERVAL 1 DAY))\"
-[ \"\$(mysql -N -e 'SELECT EXISTS (SELECT 1 FROM impression_log)')\" -eq 0 ] || { echo '앞 회차의 노출이 남아 있다. run.sh clean 으로 비운 뒤 다시 부른다' >&2; exit 1; }
+[ \"\$(mysql -N -e \"SELECT EXISTS (SELECT 1 FROM impression_log WHERE business_date >= '\$cut')\")\" -eq 0 ] || { echo '앞 회차의 노출이 남아 있다. run.sh clean 으로 비운 뒤 다시 부른다' >&2; exit 1; }
 mysql -e \"SET SESSION time_zone = '+09:00';
 SET SESSION cte_max_recursion_depth = $count;
 INSERT INTO impression_log (serve_id, member_id, business_date, campaign_id, store_id, slot_type, slot_position, displayed_at,
@@ -599,8 +692,9 @@ echo \"1시간 안에 비우지 못했다. 남은 노출 \$left 건\" >&2; exit 
   rows)
     remote "$(instance app)" 300 "set -euo pipefail
 $DB_ENV
-mysql -N -e \"select 'serve_log', count(*) from serve_log where member_id >= 30000001;
-select 'impression', validity, count(*) from impression_log where member_id >= 30000001 group by validity;
+$CUT_SH
+mysql -N -e \"select 'serve_log', count(*) from serve_log where member_id >= 30000001 and business_date >= '\$cut';
+select 'impression', validity, count(*) from impression_log where member_id >= 30000001 and business_date >= '\$cut' group by validity;
 select 'deduction', billing_status, count(*) from deduction_result where campaign_id >= 30000001 group by billing_status;
 select 'ledger', entry_type, count(*) from point_ledger where owner_id >= 30000001 group by entry_type;\""
     ;;

@@ -28,6 +28,9 @@ p.add_argument('--area-km', type=float, default=0,
                help='회원과 가게를 흩을 정사각형의 한 변(km). 0 이면 회원은 중심 1km, 가게는 1.5km 안에 둔다(#1589)')
 p.add_argument('--history-days', type=int, default=0, help='측정일 앞에 쌓아 둘 서빙, 노출, 스와이프 기록의 일수(#1589)')
 p.add_argument('--history-rows', type=int, default=600_000, help='쌓아 둘 기록의 표마다 하루 행 수')
+p.add_argument('--rewind', action='store_true',
+               help='지난 기록을 그대로 두고 시험일 이후의 행만 지운 뒤 나머지 데이터를 다시 넣는다. 먼저 지난 기록을 넣은 DB 에만 쓴다')
+p.add_argument('--shape', default='', help='지난 기록을 만든 값의 꼴. lt_seed 에 남겨 rewind 가 같은 시드 위인지 가린다')
 args = p.parse_args()
 rnd = random.Random(args.seed)
 out = []
@@ -57,6 +60,23 @@ owners = range(B + 1, B + args.stores + 1)
 members = range(B + 1, B + args.members + 1)
 at = "TIMESTAMP(DATE_SUB(@d, INTERVAL 30 DAY), '09:00:00')"
 
+if args.rewind:
+    # 지난 기록은 시드 날(lt_seed)보다 앞이고 시험이 쓴 행은 그날 이후다. 이 날짜로 시험이 쓴 행만 지운다
+    history_delete = '''SET @cut = (SELECT seed_date FROM lt_seed);
+DELETE FROM impression_log WHERE business_date >= @cut;
+DELETE FROM swipe_log WHERE business_date >= @cut;
+DELETE FROM serve_log WHERE business_date >= @cut;
+DELETE FROM feed_visit_daily WHERE business_date >= @cut;
+DELETE FROM wishlist WHERE created_at >= @cut;
+'''
+else:
+    history_delete = '''DELETE FROM impression_log WHERE member_id BETWEEN @lo AND @hi;
+DELETE FROM swipe_log WHERE member_id BETWEEN @lo AND @hi;
+DELETE FROM wishlist WHERE member_id BETWEEN @lo AND @hi;
+DELETE FROM serve_log WHERE member_id BETWEEN @lo AND @hi;
+DELETE FROM feed_visit_daily WHERE member_id BETWEEN @lo AND @hi;
+'''
+
 w(f'''-- 광고 서빙 부하 시험 원천 데이터(loadtest/adserving/gen_data.py 가 만든다)
 SET @d = DATE('{args.date}');
 SET @lo = {B + 1};
@@ -64,12 +84,7 @@ SET @hi = {B + 999_999};
 
 -- 1. 지우기
 DELETE FROM deduction_result WHERE campaign_id BETWEEN @lo AND @hi;
-DELETE FROM impression_log WHERE member_id BETWEEN @lo AND @hi;
-DELETE FROM swipe_log WHERE member_id BETWEEN @lo AND @hi;
-DELETE FROM wishlist WHERE member_id BETWEEN @lo AND @hi;
-DELETE FROM serve_log WHERE member_id BETWEEN @lo AND @hi;
-DELETE FROM feed_visit_daily WHERE member_id BETWEEN @lo AND @hi;
-DELETE FROM ad_candidate WHERE campaign_id BETWEEN @lo AND @hi;
+{history_delete}DELETE FROM ad_candidate WHERE campaign_id BETWEEN @lo AND @hi;
 DELETE FROM budget_daily_plan WHERE campaign_id BETWEEN @lo AND @hi;
 DELETE FROM point_ledger WHERE owner_id BETWEEN @lo AND @hi;
 DELETE FROM payment WHERE owner_id BETWEEN @lo AND @hi;
@@ -177,7 +192,7 @@ VALUES ('DAILY_0000', @d, 'FAILED', NOW(6), 'loadtest: 재실행으로 돌린다
 COMMIT;
 ''')
 
-if args.history_days > 0:
+if args.history_days > 0 and not args.rewind:
     #
     # 8. 측정일 앞의 서빙, 노출, 스와이프 기록(#1589). 표가 버퍼 풀보다 커진 상태에서 재려고 쌓는다.
     # 수가 커서 SQL 글로 만들지 않고 번호 표(lt_seq)로 MySQL 이 행을 만든다.
@@ -236,5 +251,10 @@ SELECT bd, mid, ROUND({CENTER[0]} + (MOD(mid * 7919, 10007) / 10007 - 0.5) * 2 *
           FROM lt_seq WHERE n < {ACTIVE}) s;
 ''')
     w('DROP TABLE lt_digit, lt_seq;\n')
+    # 지난 기록을 넣은 날과 꼴이다. rewind 가 이 날짜 이후의 행만 시험이 쓴 것으로 보고 지운다
+    w(f'''DROP TABLE IF EXISTS lt_seed;
+CREATE TABLE lt_seed (seed_date DATE NOT NULL, shape VARCHAR(200) NOT NULL);
+INSERT INTO lt_seed VALUES (@d, {q(args.shape)});
+''')
 
 print('\n'.join(out))
