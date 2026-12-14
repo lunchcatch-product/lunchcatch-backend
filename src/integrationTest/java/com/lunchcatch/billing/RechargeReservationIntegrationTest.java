@@ -242,6 +242,26 @@ class RechargeReservationIntegrationTest extends AbstractBillingIntegrationTest 
         assertThat(campaignStatus()).isEqualTo("PAUSED");
     }
 
+    // 시계가 늦은 서버가 자정 뒤에도 전날 계획을 고르는 경우다. 해제가 끝난 계획을 늘리면 늘어난 몫을 해제하는 곳이 없다(#84)
+    @Test
+    void 해제가_끝난_계획은_늘리지_않고_충전한_포인트를_잔액에_남긴다() {
+        campaignPausedForNoPoints(10000L);
+        plan(3000L, 10L);
+        jdbc.update("update budget_daily_plan set released_at = now(6) where campaign_id = ? and business_date = ?",
+                CAMPAIGN, DAY);
+        long paymentId = requestedPayment(20000L);
+        paymentResultService.approve(paymentId, null);
+
+        retryService.reserveDue();
+
+        assertThat(jdbc.queryForObject(
+                "select daily_budget from budget_daily_plan where campaign_id = ? and business_date = ?",
+                Long.class, CAMPAIGN, DAY)).isEqualTo(3000L);
+        assertThat(jdbc.queryForObject("select sum(amount) from point_ledger where owner_id = ?", Long.class, OWNER))
+                .isEqualTo(20000L);
+        assertThat(campaignStatus()).isEqualTo("PAUSED");
+    }
+
     // 그날 재개할 기회는 지났고 00:00 예약이 그 잔액을 새 날 예산으로 배분한다
     @Test
     void 충전한_영업일이_지난_대기_행은_재예약하지_않고_EXPIRED로_닫는다() {
