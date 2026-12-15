@@ -131,12 +131,16 @@ resume_replace_when_healthy() {
 
 # 스크립트를 base64 로 실어 bash 로 돌린다. AWS-RunShellScript 는 sh 로 돌고 따옴표가 섞이면 깨진다
 remote() {
-  local id="$1" timeout="$2" script="$3" params cmd status
+  local id="$1" timeout="$2" script="$3" params cmd status deadline
   params=$(python3 -c 'import json,sys; print(json.dumps({"commands":["echo "+sys.argv[1]+" | base64 -d > /tmp/lt-job.sh && bash /tmp/lt-job.sh"],"executionTimeout":[sys.argv[2]]}))' \
     "$(printf '%s' "$script" | base64 | tr -d '\n')" "$timeout")
   cmd=$(aws ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript --parameters "$params" \
-    --timeout-seconds 600 --query Command.CommandId --output text)
+    --timeout-seconds 600 --query Command.CommandId --output text) || die "SSM 명령을 제출하지 못했다($id)"
+  [ -n "$cmd" ] && [ "$cmd" != None ] || die "SSM 명령 ID 를 받지 못했다($id)"
+  # 제출한 명령의 실행 상한(timeout)에 여유를 더한 때까지만 상태를 묻는다. 상태 조회가 계속 실패해도 끝없이 기다리지 않는다
+  deadline=$(( $(date +%s) + timeout + 300 ))
   while :; do
+    [ "$(date +%s)" -lt "$deadline" ] || die "SSM 명령이 기한 안에 끝나지 않았다($id)"
     sleep 5
     status=$(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query Status --output text 2> /dev/null || echo Pending)
     case "$status" in Pending|InProgress|Delayed) ;; *) break ;; esac

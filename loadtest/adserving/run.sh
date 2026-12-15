@@ -67,6 +67,11 @@ SEED_AREA_KM="${SEED_AREA_KM:-6.3}"
 # 0, 0.0, 00 은 모두 근거리 모드다. 한 번 정규화해 시드와 요청 범위, k6 호환성 검사가 같은 모드를 쓴다
 [[ "$SEED_AREA_KM" =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]] || { echo "SEED_AREA_KM 은 숫자(km)로 준다" >&2; exit 1; }
 if [ "$(awk -v a="$SEED_AREA_KM" 'BEGIN { print (a + 0 == 0) }')" = 1 ]; then SEED_AREA_KM=0; fi
+# 생성기가 받는 범위다. 어긋나면 DB 와 캐시를 비운 뒤가 아니라 시작할 때 막는다
+[[ "$SEED_HISTORY_DAYS" =~ ^[0-9]+$ ]] || { echo "SEED_HISTORY_DAYS 는 0 이상의 정수로 준다" >&2; exit 1; }
+if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then
+  [[ "$SEED_HISTORY_ROWS" =~ ^[0-9]+$ ]] && [ "$SEED_HISTORY_ROWS" -ge 1 ] && [ "$SEED_HISTORY_ROWS" -le 10000000 ] || { echo "SEED_HISTORY_ROWS 는 1 이상 10,000,000 이하의 정수로 준다" >&2; exit 1; }
+fi
 SEED_TIMEOUT="${SEED_TIMEOUT:-900}"
 # version 이 쓰는 값이다(#1306). 그날 00:00 묶음을 다시 돌린다
 PREPARE_STEP=1

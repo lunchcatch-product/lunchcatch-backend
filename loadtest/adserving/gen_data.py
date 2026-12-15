@@ -32,6 +32,11 @@ p.add_argument('--rewind', action='store_true',
                help='지난 기록을 그대로 두고 시험일 이후의 행만 지운 뒤 나머지 데이터를 다시 넣는다. 먼저 지난 기록을 넣은 DB 에만 쓴다')
 p.add_argument('--shape', default='', help='지난 기록을 만든 값의 꼴. lt_seed 에 남겨 rewind 가 같은 시드 위인지 가린다')
 args = p.parse_args()
+# 번호 표(lt_seq)는 7자리까지만 만든다. 범위 밖의 값은 DB 를 바꾸기 전에 막는다
+if args.history_days < 0:
+    p.error('--history-days 는 0 이상이다')
+if args.history_days > 0 and not 1 <= args.history_rows <= 10_000_000:
+    p.error('--history-rows 는 1 이상 10,000,000 이하다')
 rnd = random.Random(args.seed)
 out = []
 
@@ -70,8 +75,11 @@ DELETE FROM feed_visit_daily WHERE business_date >= @cut;
 DELETE FROM wishlist WHERE created_at >= @cut;
 '''
 else:
-    # 처음부터 넣는 시드는 지우기 전에 기준 표를 먼저 없앤다. 중간에 끊기면 지난 기록이 반쯤 지워진 채 READY 로 남지 않는다
-    history_delete = ('DROP TABLE IF EXISTS lt_seed, lt_seed_counts;\n' if args.history_days > 0 else '') + '''DELETE FROM impression_log WHERE member_id BETWEEN @lo AND @hi;
+    # 처음부터 넣는 시드는 지우기 전에 기준 표를 LOADING 으로 다시 만든다. 지우는 중이나 넣는 중에 끊겨도 표식이 없어지거나 READY 로 남지 않는다
+    history_delete = (f"""DROP TABLE IF EXISTS lt_seed, lt_seed_counts;
+CREATE TABLE lt_seed (seed_date DATE NOT NULL, shape VARCHAR(200) NOT NULL, state VARCHAR(8) NOT NULL);
+INSERT INTO lt_seed VALUES (@d, {q(args.shape)}, 'LOADING');
+""" if args.history_days > 0 else '') + '''DELETE FROM impression_log WHERE member_id BETWEEN @lo AND @hi;
 DELETE FROM swipe_log WHERE member_id BETWEEN @lo AND @hi;
 DELETE FROM wishlist WHERE member_id BETWEEN @lo AND @hi;
 DELETE FROM serve_log WHERE member_id BETWEEN @lo AND @hi;
@@ -207,10 +215,6 @@ if args.history_days > 0 and not args.rewind:
     cats = ', '.join(q(c) for c in CATEGORIES)
     w(f'''
 -- 8. 지난 기록 {args.history_days}일, 표마다 하루 {n_rows}행
--- 적재 중에는 LOADING 이다. 끝까지 만들어진 뒤에야 READY 가 되어 rewind, clean, drain 이 지난 기록을 믿는다
-DROP TABLE IF EXISTS lt_seed;
-CREATE TABLE lt_seed (seed_date DATE NOT NULL, shape VARCHAR(200) NOT NULL, state VARCHAR(8) NOT NULL);
-INSERT INTO lt_seed VALUES (@d, {q(args.shape)}, 'LOADING');
 DROP TABLE IF EXISTS lt_digit, lt_seq;
 CREATE TABLE lt_digit (d INT PRIMARY KEY);
 INSERT INTO lt_digit VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9);
