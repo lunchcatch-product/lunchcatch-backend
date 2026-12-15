@@ -68,6 +68,7 @@ SEED_AREA_KM="${SEED_AREA_KM:-6.3}"
 [[ "$SEED_AREA_KM" =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]] || { echo "SEED_AREA_KM 은 숫자(km)로 준다" >&2; exit 1; }
 if [ "$(awk -v a="$SEED_AREA_KM" 'BEGIN { print (a + 0 == 0) }')" = 1 ]; then SEED_AREA_KM=0; fi
 # 생성기가 받는 범위다. 어긋나면 DB 와 캐시를 비운 뒤가 아니라 시작할 때 막는다
+[[ "$SEED_STORES" =~ ^[0-9]+$ ]] && [ "$SEED_STORES" -ge 1 ] && [ "$SEED_STORES" -le 999999 ] || { echo "SEED_STORES 는 1 이상 999,999 이하의 정수로 준다" >&2; exit 1; }
 [[ "$SEED_HISTORY_DAYS" =~ ^[0-9]+$ ]] || { echo "SEED_HISTORY_DAYS 는 0 이상의 정수로 준다" >&2; exit 1; }
 if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then
   [[ "$SEED_HISTORY_ROWS" =~ ^[0-9]+$ ]] && [ "$SEED_HISTORY_ROWS" -ge 1 ] && [ "$SEED_HISTORY_ROWS" -le 10000000 ] || { echo "SEED_HISTORY_ROWS 는 1 이상 10,000,000 이하의 정수로 준다" >&2; exit 1; }
@@ -258,6 +259,7 @@ seed_shape() {
 seed() {
   step seed
   local shape
+  [[ "$members" =~ ^[0-9]+$ ]] && [ "$members" -ge 1 ] && [ "$members" -le 999999 ] || die "회원 수는 1 이상 999,999 이하의 정수로 준다"
   shape=$(seed_shape)
   # 로컬은 지금 작업 트리의 생성기로 로컬 MySQL 에 넣는다
   if [ -n "$LOCAL" ]; then
@@ -325,6 +327,7 @@ verify_counts"
 # rewind 가 끝나지 않으면 서버를 다시 띄운 뒤 같은 전체 reset 으로 이어 간다. 버전의 첫 회차는 switch --fresh-db 가 방금 데이터베이스를 새로 만들었으니 시드를 처음부터 넣는다
 reset_round() {
   local kept="" want
+  [[ "$members" =~ ^[0-9]+$ ]] && [ "$members" -ge 1 ] && [ "$members" -le 999999 ] || die "회원 수는 1 이상 999,999 이하의 정수로 준다"
   # 읽기만 하는 확인이다. DB 와 서버를 바꾸기 전에 입력과 시드 상태를 본다
   case "${REWIND_ALLOW:-}" in *[!A-Za-z0-9_\ ]*) die "REWIND_ALLOW 는 표 이름을 공백으로 나눠 준다" ;; esac
   if [ -z "${RESET_KEEP_SERVERS:-}" ] && [ "$SEED_HISTORY_DAYS" -gt 0 ]; then

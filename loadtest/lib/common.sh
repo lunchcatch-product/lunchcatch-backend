@@ -137,10 +137,14 @@ remote() {
   cmd=$(aws ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript --parameters "$params" \
     --timeout-seconds 600 --query Command.CommandId --output text) || die "SSM 명령을 제출하지 못했다($id)"
   [ -n "$cmd" ] && [ "$cmd" != None ] || die "SSM 명령 ID 를 받지 못했다($id)"
-  # 제출한 명령의 실행 상한(timeout)에 여유를 더한 때까지만 상태를 묻는다. 상태 조회가 계속 실패해도 끝없이 기다리지 않는다
-  deadline=$(( $(date +%s) + timeout + 300 ))
+  # SSM 이 명령을 서버에 전달하는 제한(600초)과 실행 상한(timeout)에 여유를 더한 때까지만 상태를 묻는다. SSM 은 그 안에 명령을 끝내거나 TimedOut 으로 닫는다.
+  # 상태 조회가 계속 실패해도 끝없이 기다리지 않는다. 기한이 지나면 명령을 취소해 호출자의 복구와 겹치지 않게 한다
+  deadline=$(( $(date +%s) + 600 + timeout + 300 ))
   while :; do
-    [ "$(date +%s)" -lt "$deadline" ] || die "SSM 명령이 기한 안에 끝나지 않았다($id)"
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      aws ssm cancel-command --command-id "$cmd" --instance-ids "$id" > /dev/null 2>&1 || true
+      die "SSM 명령이 기한 안에 끝나지 않아 취소를 요청했다($id, $cmd). 끝났는지 확인한 뒤에 다시 한다"
+    fi
     sleep 5
     status=$(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query Status --output text 2> /dev/null || echo Pending)
     case "$status" in Pending|InProgress|Delayed) ;; *) break ;; esac
@@ -289,7 +293,9 @@ reset_state() {
     # 환경변수로 받지 않아 다른 도메인의 reset 이 물려받아 데이터베이스를 지키지 않는다
     if [ "$keep_db" = keep-db ]; then
       # 배치(릴레이)를 먼저 멈추고 API(쓰기 버퍼)를 그다음에 멈춘다. API 는 멈추면서 큐에 남은 노출을 저장하므로 hook 은 둘이 모두 멈춘 뒤에 부른다
-      docker stop -t 60 "$LOCAL_PROJECT-batch-1" "$LOCAL_PROJECT-app-1" > /dev/null
+      # 한 명령에 둘을 주면 병렬로 멈출 수 있다. 배치가 완전히 멈춘 뒤에 API 를 멈추도록 따로 부른다
+      docker stop -t 60 "$LOCAL_PROJECT-batch-1" > /dev/null
+      docker stop -t 60 "$LOCAL_PROJECT-app-1" > /dev/null
       if [ -n "$hook" ]; then ( "$hook" "" ) || RESET_HOOK_FAILED=1; fi
     else
       recreate_database
