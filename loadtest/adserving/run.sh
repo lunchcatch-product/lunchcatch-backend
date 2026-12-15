@@ -67,11 +67,14 @@ SEED_AREA_KM="${SEED_AREA_KM:-6.3}"
 # 0, 0.0, 00 은 모두 근거리 모드다. 한 번 정규화해 시드와 요청 범위, k6 호환성 검사가 같은 모드를 쓴다
 [[ "$SEED_AREA_KM" =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]] || { echo "SEED_AREA_KM 은 숫자(km)로 준다" >&2; exit 1; }
 if [ "$(awk -v a="$SEED_AREA_KM" 'BEGIN { print (a + 0 == 0) }')" = 1 ]; then SEED_AREA_KM=0; fi
+[ "$(awk -v a="$SEED_AREA_KM" 'BEGIN { print (a + 0 < 1000) }')" = 1 ] || { echo "SEED_AREA_KM 은 1000 미만으로 준다" >&2; exit 1; }
 # 생성기가 받는 범위다. 어긋나면 DB 와 캐시를 비운 뒤가 아니라 시작할 때 막는다
 [[ "$SEED_STORES" =~ ^[0-9]+$ ]] && [ "$SEED_STORES" -ge 1 ] && [ "$SEED_STORES" -le 999999 ] || { echo "SEED_STORES 는 1 이상 999,999 이하의 정수로 준다" >&2; exit 1; }
 [[ "$SEED_HISTORY_DAYS" =~ ^[0-9]+$ ]] || { echo "SEED_HISTORY_DAYS 는 0 이상의 정수로 준다" >&2; exit 1; }
+# 하루 행 수는 일수가 0이어도 생성기에 넘기므로 정수여야 한다. 범위는 일수가 있을 때만 본다
+[[ "$SEED_HISTORY_ROWS" =~ ^[0-9]+$ ]] || { echo "SEED_HISTORY_ROWS 는 정수로 준다" >&2; exit 1; }
 if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then
-  [[ "$SEED_HISTORY_ROWS" =~ ^[0-9]+$ ]] && [ "$SEED_HISTORY_ROWS" -ge 1 ] && [ "$SEED_HISTORY_ROWS" -le 10000000 ] || { echo "SEED_HISTORY_ROWS 는 1 이상 10,000,000 이하의 정수로 준다" >&2; exit 1; }
+  [ "$SEED_HISTORY_ROWS" -ge 1 ] && [ "$SEED_HISTORY_ROWS" -le 10000000 ] || { echo "SEED_HISTORY_ROWS 는 1 이상 10,000,000 이하의 정수로 준다" >&2; exit 1; }
 fi
 SEED_TIMEOUT="${SEED_TIMEOUT:-900}"
 # version 이 쓰는 값이다(#1306). 그날 00:00 묶음을 다시 돌린다
@@ -331,8 +334,9 @@ reset_round() {
   # 읽기만 하는 확인이다. DB 와 서버를 바꾸기 전에 입력과 시드 상태를 본다
   case "${REWIND_ALLOW:-}" in *[!A-Za-z0-9_\ ]*) die "REWIND_ALLOW 는 표 이름을 공백으로 나눠 준다" ;; esac
   if [ -z "${RESET_KEEP_SERVERS:-}" ] && [ "$SEED_HISTORY_DAYS" -gt 0 ]; then
+    # 조회가 실패하면(서버 목록, SSM, DB) 상태를 알 수 없으니 전체 reset 으로 간다. 출력 끝의 빈 줄은 거른다
     kept=$(db_run "$COUNTS_SH
-seeded_state" | tail -1)
+seeded_state" | awk 'NF' | tail -1) || { echo "시드 상태를 읽지 못해 전체 reset 으로 간다" >&2; kept=""; }
   fi
   # 시드 날이 오늘이 아니면 다시 만든다. 영업일이 바뀌면 전날의 배치 기록이 남고 보관 기간이 지난 접속 위치가 빠지며, 30일의 창이 하루 밀린다
   want="$(seed_shape)|$(TZ=Asia/Seoul date +%F)"
