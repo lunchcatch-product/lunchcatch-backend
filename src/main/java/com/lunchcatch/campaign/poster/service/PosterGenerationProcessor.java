@@ -2,6 +2,7 @@ package com.lunchcatch.campaign.poster.service;
 
 import com.lunchcatch.campaign.contract.CampaignStatus;
 import com.lunchcatch.campaign.entity.Campaign;
+import com.lunchcatch.campaign.poster.PosterPromptTopicFilter;
 import com.lunchcatch.campaign.poster.client.PosterImageGenerator;
 import com.lunchcatch.campaign.poster.client.PosterImageInspection;
 import com.lunchcatch.campaign.poster.client.PosterImageInspector;
@@ -53,6 +54,7 @@ public class PosterGenerationProcessor {
     private final PosterUploadService posterUploadService;
     private final PosterImageGenerator imageGenerator;
     private final PosterImageInspector imageInspector;
+    private final PosterPromptTopicFilter topicFilter;
     private final S3Client s3Client;
     private final TransactionTemplate transactionTemplate;
     private final ExecutorService executor;
@@ -64,7 +66,8 @@ public class PosterGenerationProcessor {
     public PosterGenerationProcessor(
             PosterGenerationRepository generationRepository, CampaignRepository campaignRepository,
             PosterUploadService posterUploadService, PosterImageGenerator imageGenerator,
-            PosterImageInspector imageInspector, S3Client s3Client, TransactionTemplate transactionTemplate,
+            PosterImageInspector imageInspector, PosterPromptTopicFilter topicFilter, S3Client s3Client,
+            TransactionTemplate transactionTemplate,
             @Qualifier("posterGenerationExecutor") ExecutorService executor, Clock clock,
             PosterGenerationProperties properties, @Value("${s3.media-bucket}") String mediaBucket) {
         this.generationRepository = generationRepository;
@@ -72,6 +75,7 @@ public class PosterGenerationProcessor {
         this.posterUploadService = posterUploadService;
         this.imageGenerator = imageGenerator;
         this.imageInspector = imageInspector;
+        this.topicFilter = topicFilter;
         this.s3Client = s3Client;
         this.transactionTemplate = transactionTemplate;
         this.executor = executor;
@@ -169,8 +173,10 @@ public class PosterGenerationProcessor {
      */
     private Generated generateWithoutText(PosterGeneration generation, Path workDir, List<Path> foodPhotos,
             List<Path> venuePhotos, List<String> uploadedKeys) {
+        // 전단지와 상관없는 문구는 버리고 기본 구도로 만든다. 저장한 요청의 문구는 바꾸지 않는다
+        String prompt = topicFilter.designRequestOrNull(generation.getPrompt());
         for (int attempt = 1; attempt <= textRetries + 1; attempt++) {
-            Optional<Path> image = imageGenerator.generate(workDir, foodPhotos, venuePhotos, generation.getPrompt());
+            Optional<Path> image = imageGenerator.generate(workDir, foodPhotos, venuePhotos, prompt);
             if (image.isEmpty()) {
                 return Generated.failed(PosterGenerationFailure.GENERATION_FAILED);
             }

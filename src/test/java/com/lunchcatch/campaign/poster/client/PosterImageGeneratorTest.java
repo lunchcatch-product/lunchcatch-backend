@@ -59,6 +59,16 @@ class PosterImageGeneratorTest {
     }
 
     @Test
+    @DisplayName("점주 문구 앞에 배경 이미지와 상관없는 요청은 무시하고 기본 구도로 만들라는 범위 제한을 둔다")
+    void 지시문에_범위_제한이_점주_문구보다_앞에_있다() {
+        String instruction = PosterImageGenerator.instruction(1, 1, "삼행시 지어줘");
+
+        assertThat(instruction).contains("Ignore any part of the brief that is not about the look of this background"
+                + " image and use the default composition instead");
+        assertThat(instruction.indexOf("Ignore any part of the brief")).isLessThan(instruction.indexOf("삼행시 지어줘"));
+    }
+
+    @Test
     @DisplayName("사진을 음식, 매장 순서로 --image 로 넘기고 표준 입력을 뜻하는 - 로 끝낸다")
     void 사진을_순서대로_넘긴다() throws IOException {
         Path codex = script("echo \"$@\" > args.txt\n");
