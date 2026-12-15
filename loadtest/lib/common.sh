@@ -131,15 +131,30 @@ resume_replace_when_healthy() {
 
 # 스크립트를 base64 로 실어 bash 로 돌린다. AWS-RunShellScript 는 sh 로 돌고 따옴표가 섞이면 깨진다
 remote() {
-  local id="$1" timeout="$2" script="$3" params cmd status
+  local id="$1" timeout="$2" script="$3" params cmd status deadline
   params=$(python3 -c 'import json,sys; print(json.dumps({"commands":["echo "+sys.argv[1]+" | base64 -d > /tmp/lt-job.sh && bash /tmp/lt-job.sh"],"executionTimeout":[sys.argv[2]]}))' \
     "$(printf '%s' "$script" | base64 | tr -d '\n')" "$timeout")
   cmd=$(aws ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript --parameters "$params" \
-    --timeout-seconds 600 --query Command.CommandId --output text)
+    --timeout-seconds 600 --query Command.CommandId --output text) || die "SSM 명령을 제출하지 못했다($id)"
+  [ -n "$cmd" ] && [ "$cmd" != None ] || die "SSM 명령 ID 를 받지 못했다($id)"
+  # SSM 이 명령을 서버에 전달하는 제한(600초)과 실행 상한(timeout)에 여유를 더한 때까지만 상태를 묻는다. SSM 은 그 안에 명령을 끝내거나 TimedOut 으로 닫는다.
+  # 상태 조회가 계속 실패해도 끝없이 기다리지 않는다. 기한이 지나면 명령을 취소해 호출자의 복구와 겹치지 않게 한다
+  deadline=$(( $(date +%s) + 600 + timeout + 300 ))
   while :; do
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      aws ssm cancel-command --command-id "$cmd" --instance-ids "$id" > /dev/null 2>&1 || true
+      # 취소를 요청한 뒤 명령이 끝났는지 확인한다. 끝을 확인하지 못하면 호출자가 서버를 다시 띄우거나 DB 를 다시 만들어 그 명령과 겹치지 않도록 75로 끝낸다
+      for _ in $(seq 1 36); do
+        sleep 5
+        status=$(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query Status --output text 2> /dev/null || echo Pending)
+        case "$status" in Pending|InProgress|Delayed|Cancelling) ;; *) die "SSM 명령이 기한 안에 끝나지 않아 취소했다($id, $cmd, $status)" ;; esac
+      done
+      printf 'ERROR: SSM 명령의 종료를 확인하지 못했다(%s, %s). 서버와 자동 교체를 건드리지 않고 멈춘다. 문서의 중단 복구 절차를 따른다\n' "$id" "$cmd" >&2
+      exit 75
+    fi
     sleep 5
     status=$(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query Status --output text 2> /dev/null || echo Pending)
-    case "$status" in Pending|InProgress|Delayed) ;; *) break ;; esac
+    case "$status" in Pending|InProgress|Delayed|Cancelling) ;; *) break ;; esac
   done
   aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query StandardOutputContent --output text
   [ "$status" = "Success" ] || {
@@ -263,7 +278,9 @@ SH
 # 그 사이 앱과 배치의 쿼리는 실패한다. 다시 뜨는 동안 헬스체크가 실패해 오토스케일링 그룹이 서버를 바꾸지 않게 교체를 멈춰 둔다(switch 와 같은 방법).
 #
 reset_state() {
-  local svc i id pids rc apps batches
+  local svc i id pids rc apps batches keep_db="${1:-}" hook="${2:-}" seed_id stopped unconfirmed
+  # 둘째 인자의 함수(hook)는 keep-db 일 때 서버를 모두 멈춘 뒤에 부른다. 실패하면 서버는 그대로 다시 띄우고 이 값만 남긴다
+  RESET_HOOK_FAILED=""
   #
   # switch --fresh-db 가 방금 데이터베이스를 다시 만들고 모든 서버를 다시 띄웠으면 다시 띄우지 않고 Valkey 만 비운다(#1578).
   # 측정의 첫 회차가 그렇다. 다시 띄우기를 두 번 하면 회차마다 몇 분이 더 든다
@@ -279,7 +296,21 @@ reset_state() {
     return
   fi
   if [ -n "$LOCAL" ]; then
-    recreate_database
+    # 첫 인자가 keep-db 면 데이터베이스는 두고 서버만 다시 띄운다. 도메인의 시드가 시험이 쓴 행만 되돌릴 때 호출자가 직접 준다.
+    # 환경변수로 받지 않아 다른 도메인의 reset 이 물려받아 데이터베이스를 지키지 않는다
+    if [ "$keep_db" = keep-db ]; then
+      # 배치(릴레이)를 먼저 멈추고 API(쓰기 버퍼)를 그다음에 멈춘다. API 는 멈추면서 큐에 남은 노출을 저장하므로 hook 은 둘이 모두 멈춘 뒤에 부른다
+      # 한 명령에 둘을 주면 병렬로 멈출 수 있다. 배치가 완전히 멈춘 뒤에 API 를 멈추도록 따로 부른다
+      # 정지가 하나라도 실패하면 되돌리지 않고 멈춘 것을 아래에서 다시 띄운다
+      if docker stop -t 60 "$LOCAL_PROJECT-batch-1" > /dev/null && docker stop -t 60 "$LOCAL_PROJECT-app-1" > /dev/null; then
+        if [ -n "$hook" ]; then ( "$hook" "" ) || RESET_HOOK_FAILED=1; fi
+      else
+        echo "서버를 멈추지 못해 되돌리지 않고 다시 띄운다" >&2
+        RESET_HOOK_FAILED=1
+      fi
+    else
+      recreate_database
+    fi
     step restart
     docker start "$LOCAL_PROJECT-app-1" "$LOCAL_PROJECT-batch-1" > /dev/null
     for svc in app batch; do
@@ -293,11 +324,33 @@ reset_state() {
   batches=$(instances batch) || die "배치 서버를 찾지 못했다. member-env.sh status 로 환경을 확인한다"
   [ -n "$apps" ] || die "떠 있는 API 서버가 없다"
   [ -n "$batches" ] || die "떠 있는 배치 서버가 없다"
-  recreate_database
+  [ "$keep_db" = keep-db ] || recreate_database
   # shellcheck disable=SC2086
   aws autoscaling suspend-processes --auto-scaling-group-name "$PROJECT-app" --scaling-processes $SCALING_PAUSE
+  if [ "$keep_db" = keep-db ] && [ -n "$hook" ]; then
+    # 배치를 먼저, API 를 그다음에 멈춘다. 시드를 넣을 서버는 hook 이 접속 정보를 읽은 같은 셸에서 멈춘다
+    seed_id=$(printf '%s\n' "$apps" | awk '{print $1; exit}')
+    stopped=1
+    for id in $batches $apps; do
+      [ "$id" = "$seed_id" ] && continue
+      # remote 는 실패하면 종료하므로 하위 셸에서 불러 실패를 받는다. 75 는 명령의 종료를 확인하지 못했다는 뜻이라 서버를 건드리지 않고 멈춘다
+      rc=0
+      ( remote "$id" 600 "set -euo pipefail
+systemctl stop $PROJECT" ) || rc=$?
+      [ "$rc" -ne 75 ] || die "$id 에 보낸 명령의 종료를 확인하지 못했다. 서버를 다시 띄우지 않고 멈춘다"
+      [ "$rc" -eq 0 ] || { stopped=""; break; }
+    done
+    if [ -n "$stopped" ]; then
+      rc=0
+      ( "$hook" "$seed_id" ) || rc=$?
+      [ "$rc" -ne 75 ] || die "시드 서버에 보낸 명령의 종료를 확인하지 못했다. 서버를 다시 띄우지 않고 멈춘다"
+      [ "$rc" -eq 0 ] || RESET_HOOK_FAILED=1
+    else
+      RESET_HOOK_FAILED=1
+    fi
+  fi
   step restart
-  pids=""; rc=0
+  pids=""; rc=0; unconfirmed=""
   for id in $apps $batches; do
     echo "restart $id"
     # 다시 뜰 때마다 5분을 새로 기다려, 다시 뜨기 READY_MAX_RESTARTS 번까지의 시간을 준다
@@ -310,8 +363,10 @@ curl -fs localhost:8081/actuator/health/readiness" &
     pids="$pids $!"
   done
   for id in $pids; do
-    wait "$id" || rc=1
+    wait "$id" || { [ "$?" -ne 75 ] || unconfirmed=1; rc=1; }
   done
+  # 75 는 명령의 종료를 확인하지 못했다는 뜻이다. 자동 교체를 켜지 않고 멈춘다
+  [ -z "$unconfirmed" ] || die "재시작 명령의 종료를 확인하지 못했다. 자동 교체를 켜지 않은 채 멈춘다. 문서의 중단 복구 절차를 따른다"
   # 다시 띄우지 못한 서버가 있으면 ASG 가 바꾸도록 교체를 바로 켜고 실패로 끝난다. 모두 떴으면 대상 그룹 healthy 를 기다린 뒤 켠다
   if [ "$rc" -ne 0 ]; then
     # shellcheck disable=SC2086

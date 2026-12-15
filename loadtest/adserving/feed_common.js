@@ -22,6 +22,8 @@ const MEMBERS = Number(__ENV.MEMBERS || 10000);
 const MEMBER_BASE = Number(__ENV.MEMBER_BASE || 30000001);
 // gen_data.py 의 CENTER 와 같다
 const CENTER = [37.5563, 126.9220];
+// 요청 위치를 흩을 정사각형의 한 변(km)이다. 시드를 넓게 흩으면(gen_data.py --area-km) 같은 값을 준다(#1589)
+const AREA_KM = Number(__ENV.AREA_KM || 1);
 
 export { BASE_URL };
 
@@ -64,7 +66,7 @@ export function requestFeed() {
   const memberId = MEMBER_BASE + (exec.scenario.iterationInTest % MEMBERS);
   const phase = currentPhase();
   const headers = { Cookie: memberCookie(SECRET, memberId), 'Content-Type': 'application/json' };
-  const [lat, lng] = [CENTER[0] + (Math.random() - 0.5) / 111, CENTER[1] + (Math.random() - 0.5) / 88];
+  const [lat, lng] = [CENTER[0] + (Math.random() - 0.5) * AREA_KM / 111, CENTER[1] + (Math.random() - 0.5) * AREA_KM / 88];
 
   const feed = http.get(`${BASE_URL}/v1/feed?latitude=${lat.toFixed(6)}&longitude=${lng.toFixed(6)}`,
     { headers, tags: { api: 'feed', phase, name: 'GET /v1/feed' } });
