@@ -287,14 +287,14 @@
 |---|---|---|---|
 | `posterId` | integer | 아니오 | 포스터 ID다 |
 | `campaignId` | integer | 아니오 | 이 포스터가 속한 캠페인 ID다 |
-| `title` | string | 아니오 | 목록 검색과 정렬용 제목이다. 생성할 때의 가게명을 100자로 잘라 저장한 값이다. 템플릿으로 만든 옛 포스터는 "{가게명} - {템플릿 이름}"이다 |
+| `title` | string | 아니오 | 목록 검색과 정렬용 제목이다. 생성할 때의 가게명을 100자로 잘라 저장한 값이다 |
 | `html` | string | 아니오 | 저장된 포스터 HTML이다 |
 | `slots` | object | 아니오 | 슬롯별 현재 값이다. 편집 화면이 `html`을 파싱하지 않고 입력칸을 채우는 용도다 |
 | `slots.eventName.text` | string | 아니오 | 화면에 나가는 가게명 텍스트다 |
-| `slots.eventName.fontSizePx` | integer | 가능 | 가게명 글자 크기(px)다. 템플릿으로 만든 옛 포스터에서 템플릿이 px로 정하지 않았으면 `null`이다 |
+| `slots.eventName.fontSizePx` | integer | 가능 | 가게명 글자 크기(px)다 |
 | `slots.discount.baseText` | string | 아니오 | 쿠폰 조건으로 서버가 만든 할인 기본 문구다. 고칠 수 없다 |
 | `slots.discount.suffix` | string | 아니오 | 기본 문구 뒤에 붙인 텍스트다. 없으면 빈 문자열이다 |
-| `slots.discount.fontSizePx` | integer | 가능 | 할인 글자 크기(px)다. 템플릿으로 만든 옛 포스터에서 템플릿이 px로 정하지 않았으면 `null`이다 |
+| `slots.discount.fontSizePx` | integer | 가능 | 할인 글자 크기(px)다 |
 | `slots.period.text` | string | 아니오 | 시간 문구다. 고칠 수 없다 |
 
 **오류**
