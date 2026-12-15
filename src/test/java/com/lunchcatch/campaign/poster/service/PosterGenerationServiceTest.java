@@ -98,7 +98,7 @@ class PosterGenerationServiceTest {
     }
 
     @Test
-    @DisplayName("생성을 끄면 호출 제한을 센 뒤 요청을 FAILED POSTER-032 로 저장하고, S3 와 문구 검사와 처리기는 부르지 않는다 (임시 결정 #106)")
+    @DisplayName("생성을 끄면 호출 제한과 문구와 사진 키 범위를 검사한 뒤 요청을 FAILED POSTER-032 로 저장하고, S3 와 처리기는 부르지 않는다 (임시 결정 #106)")
     void 임시_생성을_끄면_접수하고_바로_POSTER_032_로_끝낸다() {
         service = serviceWith(false);
         givenDraftCampaign();
@@ -116,7 +116,10 @@ class PosterGenerationServiceTest {
         assertThat(response.finishedAt()).isEqualTo(NOW.atZone(ClockConfig.ZONE).toOffsetDateTime());
         verify(processor, never()).dispatch(anyLong());
         verify(rateLimiter).checkLimit(OWNER_ID);
-        verifyNoInteractions(posterUploadService, promptValidator);
+        verify(promptValidator).validate("따뜻한 가을 느낌");
+        verify(posterUploadService).validatePhotoKey(CAMPAIGN_ID, FOOD_KEY);
+        verify(posterUploadService).validatePhotoKey(CAMPAIGN_ID, VENUE_KEY);
+        verify(posterUploadService, never()).verifyUploadedPhoto(anyLong(), anyString());
     }
 
     @Test

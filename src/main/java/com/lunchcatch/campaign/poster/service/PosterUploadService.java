@@ -101,6 +101,11 @@ public class PosterUploadService {
         return new PosterImagePrepareUploadResponse(objectKey, uploadUrl);
     }
 
+    // S3 를 부르지 않고 객체 키가 이 캠페인의 업로드 경로인지만 본다(#106). 생성을 끈 동안에도 부른다.
+    public void validatePhotoKey(Long campaignId, String objectKey) {
+        validateObjectKey(campaignId, objectKey);
+    }
+
     // 포스터 생성 요청(#46)이 사진마다 트랜잭션 밖에서 부른다.
     public void verifyUploadedPhoto(Long campaignId, String objectKey) {
         validateObjectKey(campaignId, objectKey);
