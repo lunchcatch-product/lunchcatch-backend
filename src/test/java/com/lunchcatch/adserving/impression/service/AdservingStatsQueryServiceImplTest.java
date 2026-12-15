@@ -9,7 +9,9 @@ import static org.mockito.Mockito.when;
 import com.lunchcatch.adserving.contract.CampaignImpressionStats;
 import com.lunchcatch.adserving.contract.CampaignMemberConcentration;
 import com.lunchcatch.adserving.contract.MemberInvalidImpressionCount;
-import com.lunchcatch.adserving.feed.repository.CampaignWishCount;
+import com.lunchcatch.adserving.contract.MemberWishCount;
+import com.lunchcatch.adserving.feed.repository.CampaignSwipeCount;
+import com.lunchcatch.adserving.feed.repository.MemberSwipeCount;
 import com.lunchcatch.adserving.feed.repository.SwipeLogRepository;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogRepository;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogRepository.CampaignCounts;
@@ -35,7 +37,7 @@ class AdservingStatsQueryServiceImplTest {
             new AdservingStatsQueryServiceImpl(impressionLogRepository, swipeLogRepository);
 
     @Test
-    void 노출과_찜을_캠페인_ID로_합치고_한쪽만_있는_캠페인은_다른_쪽을_0으로_채운다() {
+    void 노출과_찜과_패스를_캠페인_ID로_합치고_없는_쪽은_0으로_채운다() {
         when(impressionLogRepository.countByCampaignOn(DATE)).thenReturn(List.of(
                 counts(101L, 9, 1, 2, 3),
                 counts(103L, 1, 0, 0, 0)));
@@ -44,15 +46,19 @@ class AdservingStatsQueryServiceImplTest {
         when(impressionLogRepository.countValidByCampaignAndHourOn(DATE)).thenReturn(List.of(
                 hourly(101L, 0, 1), hourly(101L, 11, 5), hourly(101L, 23, 3), hourly(103L, 10, 1)));
         when(swipeLogRepository.countWishesByCampaign(DATE)).thenReturn(List.of(
-                new CampaignWishCount(102L, 4),
-                new CampaignWishCount(101L, 2)));
+                new CampaignSwipeCount(102L, 4),
+                new CampaignSwipeCount(101L, 2)));
+        when(swipeLogRepository.countPassesByCampaign(DATE)).thenReturn(List.of(
+                new CampaignSwipeCount(101L, 6),
+                new CampaignSwipeCount(104L, 1)));
 
         List<CampaignImpressionStats> result = service.campaignStats(DATE);
 
         assertThat(result).containsExactly(
-                new CampaignImpressionStats(101L, 9, 1, 2, 3, hours(0, 1, 11, 5, 23, 3), Map.of("ALLOCATION", 4L, "RELEVANCE", 5L), 2),
-                new CampaignImpressionStats(102L, 0, 0, 0, 0, hours(), Map.of(), 4),
-                new CampaignImpressionStats(103L, 1, 0, 0, 0, hours(10, 1), Map.of("RELEVANCE", 1L), 0));
+                new CampaignImpressionStats(101L, 9, 1, 2, 3, hours(0, 1, 11, 5, 23, 3), Map.of("ALLOCATION", 4L, "RELEVANCE", 5L), 2, 6),
+                new CampaignImpressionStats(102L, 0, 0, 0, 0, hours(), Map.of(), 4, 0),
+                new CampaignImpressionStats(103L, 1, 0, 0, 0, hours(10, 1), Map.of("RELEVANCE", 1L), 0, 0),
+                new CampaignImpressionStats(104L, 0, 0, 0, 0, hours(), Map.of(), 0, 1));
     }
 
     @Test
@@ -69,11 +75,29 @@ class AdservingStatsQueryServiceImplTest {
     }
 
     @Test
-    void 그날_노출도_찜도_없으면_빈_목록이다() {
+    void 그날_노출도_찜도_패스도_없으면_빈_목록이다() {
         when(impressionLogRepository.countByCampaignOn(DATE)).thenReturn(List.of());
         when(swipeLogRepository.countWishesByCampaign(DATE)).thenReturn(List.of());
 
         assertThat(service.campaignStats(DATE)).isEmpty();
+    }
+
+    @Test
+    void 회원별_찜_수를_회원_ID_순서_그대로_돌려준다() {
+        when(swipeLogRepository.countWishesByMember(DATE)).thenReturn(List.of(
+                new MemberSwipeCount(3001L, 2),
+                new MemberSwipeCount(3005L, 1)));
+
+        assertThat(service.memberWishCounts(DATE)).containsExactly(
+                new MemberWishCount(3001L, 2),
+                new MemberWishCount(3005L, 1));
+    }
+
+    @Test
+    void 스와이프한_회원_ID를_그대로_돌려준다() {
+        when(swipeLogRepository.findSwipedMemberIds(DATE)).thenReturn(List.of(3001L, 3002L));
+
+        assertThat(service.swipedMemberIds(DATE)).containsExactly(3001L, 3002L);
     }
 
     @Test

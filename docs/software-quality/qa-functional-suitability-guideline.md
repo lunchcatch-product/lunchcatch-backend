@@ -1,9 +1,9 @@
 # 기능 적합성 점검 항목
 
-명시된 조건에서 명시된 요구를 충족하는 기능을 제공하는 정도를 뜻한다.
+기능 적합성은 명시된 조건에서 명시된 요구를 충족하는 기능을 제공하는 정도를 뜻한다.
 
-**이 문서는 판정용이다.** 항목과 판정 기준만 담고, 왜 그 기준인지와 예시 코드는
-[qa-functional-suitability-rationale.md](./qa-functional-suitability-rationale.md) 에 있다.
+이 문서는 준수 여부를 확인할 점검 항목과 판정 기준을 정의한다. 기준을 정한 이유와 예시 코드는
+[qa-functional-suitability-rationale.md](./qa-functional-suitability-rationale.md)에서 설명한다.
 
 기능 자체를 못 만드는 경우는 드물다. 문제는 거의 항상 예외 경로, 경계값, 부수 효과에서 생긴다.
 

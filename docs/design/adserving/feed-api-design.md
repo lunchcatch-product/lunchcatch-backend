@@ -163,27 +163,27 @@ HTTP가 아니라 도메인 contract의 Java 클래스로 노출한다. 클라�
 |---|---|---|
 | `WishlistQueryService` | coupon, notification | 찜 여부와 캠페인별 회원 일괄 찜 여부(FR-080 발급 자격), 그날 서빙 가능한 캠페인을 찜한 사용자(FR-076 10:50 발송 대상) |
 | `CandidateStateUpdater` | coupon | 선착순 소진 시 당일 광고 후보에 소진 표시(FR-093) |
-| `AdservingStatsQueryService` | analytics | 영업일의 노출과 찜 건수, 유효 노출을 받은 회원 ID 를 일별 집계 배치에 내준다 |
-| `ImpressionServedEvent`, `SwipedEvent` | analytics | 전환 퍼널 기록(impression, wish, pass). 비동기 |
+| `AdservingStatsQueryService` | analytics | 영업일의 노출과 찜, 패스 건수, 회원별 찜 건수, 유효 노출을 받은 회원 ID, 스와이프한 회원 ID 를 일별 집계 배치에 내준다 |
+| `SwipedEvent` | analytics | 전환 퍼널 기록(wish, pass). 비동기 |
 
-**퍼널 이벤트 두 종은 아래처럼 나간다**(#349).
+**퍼널 이벤트는 아래처럼 나간다**(#349). 유효 노출은 이벤트로 내지 않고 분석이 `AdservingStatsQueryService` 로 읽는다.
 
-| 항목 | `ImpressionServedEvent` | `SwipedEvent` |
-|---|---|---|
-| 발행하는 때 | 유효 노출을 처음 저장할 때. 무효 노출과 이미 저장된 노출은 발행하지 않는다 | 스와이프 기록이 반영될 때(`applied: true`). 이미 넘긴 카드는 발행하지 않는다 |
-| 발행하는 자리 | 노출 저장 트랜잭션 안 | 트랜잭션 밖. 기록은 이미 커밋돼 있다 |
-| `eventId` | `impression:{serveId}`. 유효 노출은 serve 의 주인 것뿐이라 사용자를 넣지 않는다 | `swipe:{serveId}:{memberId}`. 스와이프의 중복 키가 (serveId, 사용자) 다 |
-| `occurredAt` | 요청의 `displayedAt` 을 한국 시각으로 바꾼 값이다. `impression_log.displayed_at` 과 같다 | 요청의 `occurredAt` 을 한국 시각으로 바꾼 값이다. `swipe_log.occurred_at` 과 같다 |
-| 캠페인과 가게 | serve 기록의 것 | 당일 광고 후보의 것 |
-| `wishId` | 없다 | `WISH` 면 그 사용자의 그 캠페인 찜의 id 다. 가게 상세에서 먼저 찜했으면 그 찜의 id 다. `PASS` 면 `null` 이다 |
+| 항목 | `SwipedEvent` |
+|---|---|
+| 발행하는 때 | 스와이프 기록이 반영될 때(`applied: true`). 이미 넘긴 카드는 발행하지 않는다 |
+| 발행하는 자리 | 트랜잭션 밖. 기록은 이미 커밋돼 있다 |
+| `eventId` | `swipe:{serveId}:{memberId}`. 스와이프의 중복 키가 (serveId, 사용자) 다 |
+| `occurredAt` | 요청의 `occurredAt` 을 한국 시각으로 바꾼 값이다. `swipe_log.occurred_at` 과 같다 |
+| 캠페인과 가게 | 당일 광고 후보의 것 |
+| `wishId` | `WISH` 면 그 사용자의 그 캠페인 찜의 id 다. 가게 상세에서 먼저 찜했으면 그 찜의 id 다. `PASS` 면 `null` 이다 |
 
 `occurredAt` 은 클라이언트 시각이다. 퍼널은 사용자 행동의 순서를 보고, 이벤트와 원본 행의 시각이 같아야 추적할 수 있다. 미래 시각은 분석이 받을 때 보정하고, 늦은 시계로 과거에 찍힌 값은 보정되지 않는다.
 
 **수신자는 아래 조건을 지킨다.** 왜 발행자가 아니라 수신자가 커밋 뒤를 맡는지는 [구조와 동작 설계](./adserving_구조와_동작_설계.md) 7장에 있다.
 
-- `@TransactionalEventListener(phase = AFTER_COMMIT, fallbackExecution = true)` 와 `@Async` 로 받는다. 노출은 커밋된 뒤에만 넘어가고 롤백되면 넘어가지 않는다
+- `@TransactionalEventListener(phase = AFTER_COMMIT, fallbackExecution = true)` 와 `@Async` 로 받는다
 - `fallbackExecution = true` 를 빠뜨리지 않는다. 스와이프는 트랜잭션 밖에서 발행돼, 빠뜨리면 스와이프 이벤트가 오류 없이 모두 사라진다
-- 예외를 발행자에게 올리지 않는다. 실행기가 거절하면 버린다. 올리면 이미 커밋된 노출과 스와이프의 요청이 `500` 이 된다
+- 예외를 발행자에게 올리지 않는다. 실행기가 거절하면 버린다. 올리면 이미 커밋된 스와이프의 요청이 `500` 이 된다
 
 알림이 쓸 10:50 발송 대상 조회는 아직 `WishlistQueryService` 에 없다. 쿠폰이 쓰는 두 메서드와 소진 반영만 있다(#163).
 
@@ -213,6 +213,10 @@ HTTP가 아니라 도메인 contract의 Java 클래스로 노출한다. 클라�
 - 순서는 정하지 않는다. 그런 회원이 없으면 빈 리스트다
 - 크기는 그날 노출을 받은 회원 수만큼이고 상한이 없다
 - 지난 영업일로 불러도 된다. `impression_log` 의 보관 기간인 13개월이 지난 날은 빈 리스트다
+- **`campaignStats` 의 `passCount` 는 그날 피드 카드에서 넘긴 건수다.** `wishCount` 와 같은 기준으로 `swipe_log` 에서 센다
+- **`memberWishCounts(businessDate)` 는 그 영업일에 찜한 회원마다 찜 건수를 돌려준다.** 분석의 회원 사용 통계가 쓴다. 찜이 없는 회원은 넣지 않고 회원 ID 오름차순이다
+- **`swipedMemberIds(businessDate)` 는 그 영업일에 찜하거나 넘긴 회원 ID 를 중복 없이 돌려준다.** 분석이 다른 이벤트의 회원과 합쳐 활성 회원을 센다. 순서는 정하지 않고 상한이 없다
+- 스와이프에서 센 값은 `swipe_log` 의 보관 기간인 13개월이 지난 날은 0 이거나 빈 리스트다
 
 ## 오류 코드를 나눈 기준
 

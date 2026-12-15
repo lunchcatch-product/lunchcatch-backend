@@ -23,7 +23,7 @@ class ImpressionCounterRegistrationTest {
 
     @Test
     void 노출_저장의_버림_실패_유실_불일치_무효_카운터를_0으로_만든다() {
-        new ImpressionWriteBuffer(null, null, null, null, registry, new BacklogMetrics(registry, Clock.systemUTC()),
+        new ImpressionWriteBuffer(null, null, null, registry, new BacklogMetrics(registry, Clock.systemUTC()),
                 AdservingTuningDefaults.writeBuffer());
 
         assertZero(List.of(ImpressionWriteBuffer.DROPPED_METRIC, ImpressionWriteBuffer.WRITE_FAILED_METRIC,

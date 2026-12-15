@@ -1,9 +1,9 @@
 # 성능 효율성 점검 항목
 
-주어진 조건에서 사용한 자원 대비 성능을 뜻한다.
+성능 효율성은 주어진 조건에서 사용한 자원 대비 성능을 뜻한다.
 
-**이 문서는 판정용이다.** 항목과 판정 기준만 담고, 왜 그 기준인지와 예시 코드는
-[qa-performance-efficiency-rationale.md](./qa-performance-efficiency-rationale.md) 에 있다.
+이 문서는 준수 여부를 확인할 점검 항목과 판정 기준을 정의한다. 기준을 정한 이유와 예시 코드는
+[qa-performance-efficiency-rationale.md](./qa-performance-efficiency-rationale.md)에서 설명한다.
 
 ## 1. 성능 목표
 

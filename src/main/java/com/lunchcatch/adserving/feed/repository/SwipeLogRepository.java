@@ -32,19 +32,44 @@ public interface SwipeLogRepository extends JpaRepository<SwipeLog, SwipeLogId>,
                                             @Param("action") SwipeAction action);
 
     // idx_swipe_date 로 그날 찜만 캠페인별로 센다.
-    default List<CampaignWishCount> countWishesByCampaign(LocalDate businessDate) {
+    default List<CampaignSwipeCount> countWishesByCampaign(LocalDate businessDate) {
         return countByCampaign(businessDate, SwipeAction.WISH);
     }
 
+    // idx_swipe_date 로 그날 패스만 캠페인별로 센다.
+    default List<CampaignSwipeCount> countPassesByCampaign(LocalDate businessDate) {
+        return countByCampaign(businessDate, SwipeAction.PASS);
+    }
+
     @Query("""
-            select new com.lunchcatch.adserving.feed.repository.CampaignWishCount(s.campaignId, count(s))
+            select new com.lunchcatch.adserving.feed.repository.CampaignSwipeCount(s.campaignId, count(s))
             from SwipeLog s
             where s.businessDate = :businessDate
               and s.action = :action
             group by s.campaignId
             """)
-    List<CampaignWishCount> countByCampaign(@Param("businessDate") LocalDate businessDate,
+    List<CampaignSwipeCount> countByCampaign(@Param("businessDate") LocalDate businessDate,
                                             @Param("action") SwipeAction action);
+
+    // idx_swipe_date 로 그날 찜만 회원별로 세어 회원 ID 오름차순으로 돌려준다.
+    default List<MemberSwipeCount> countWishesByMember(LocalDate businessDate) {
+        return countByMember(businessDate, SwipeAction.WISH);
+    }
+
+    @Query("""
+            select new com.lunchcatch.adserving.feed.repository.MemberSwipeCount(s.id.memberId, count(s))
+            from SwipeLog s
+            where s.businessDate = :businessDate
+              and s.action = :action
+            group by s.id.memberId
+            order by s.id.memberId
+            """)
+    List<MemberSwipeCount> countByMember(@Param("businessDate") LocalDate businessDate,
+                                         @Param("action") SwipeAction action);
+
+    // idx_swipe_date의 기본 키(serve_id, member_id)를 포함한 보조 인덱스에서 회원 ID를 조회한다.
+    @Query("select distinct s.id.memberId from SwipeLog s where s.businessDate = :businessDate")
+    List<Long> findSwipedMemberIds(@Param("businessDate") LocalDate businessDate);
 
     /*
      * 보관 기간이 지난 영업일의 행을 limit 개까지 지운다.

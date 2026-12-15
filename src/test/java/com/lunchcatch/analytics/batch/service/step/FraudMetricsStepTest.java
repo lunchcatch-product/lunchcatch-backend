@@ -44,7 +44,7 @@ class FraudMetricsStepTest {
     }
 
     private static CampaignImpressionStats stats(long campaignId, long valid, long expired, long notOwner) {
-        return new CampaignImpressionStats(campaignId, valid, 0, expired, notOwner, HOURLY, Map.of(), 0);
+        return new CampaignImpressionStats(campaignId, valid, 0, expired, notOwner, HOURLY, Map.of(), 0, 0);
     }
 
     @Test

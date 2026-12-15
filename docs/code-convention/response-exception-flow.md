@@ -1,9 +1,8 @@
 # 응답과 예외 처리 흐름
 
-이 문서는 `common.response` 와 `common.exception` 이 실제로 어떻게 맞물려 도는지를 설명한다.
-새 도메인을 붙일 때 무엇을 만들어야 하는지, 어디에 손대면 안 되는지를 여기서 확인한다.
+성공 응답을 만들고 예외를 오류 응답으로 변환하는 과정을 설명한다. 새 도메인에 예외와 오류 코드를 추가할 때 필요한 클래스와 공통 처리의 경계를 확인한다.
 
-한 줄로 줄이면 이렇다. **성공이든 실패든 모든 응답은 `ResponseEnvelope` 하나로 나가고, 실패 문구는 언제나 `ErrorCode` 에서만 나온다.**
+**성공이든 실패든 모든 응답은 `ResponseEnvelope` 하나로 나가고, 실패 문구는 언제나 `ErrorCode` 에서만 나온다.**
 
 ## 1. 응답은 항상 같은 모양이다
 
@@ -32,14 +31,14 @@ HTTP 상태 코드가 이미 성공과 실패를 알려 주고, 본문에 같은
 
 | 클래스 | 역할 | 누가 만드나 |
 |---|---|---|
-| `ResponseEnvelope<T>` | 모든 응답의 봉투. `success` / `fail` 팩터리를 가진다 | 공통. 손대지 않는다 |
+| `ResponseEnvelope<T>` | 모든 응답을 감싸며 `success` / `fail` 팩터리를 제공한다 | 공통. 손대지 않는다 |
 | `ErrorCode` | 상태, 코드, 문구 셋을 묶은 인터페이스 | 공통. 도메인이 구현한다 |
 | `CommonErrorCode` | 도메인과 무관한 프레임워크 경계 오류 7종 | 공통. 도메인 오류를 여기 넣지 않는다. 인증과 인가도 넣지 않는다 |
-| `BusinessException` | 도메인 실패의 추상 뿌리. `ErrorCode` 를 들고 있다 | 공통. 도메인이 상속한다 |
+| `BusinessException` | 도메인 예외의 추상 부모이며 `ErrorCode`를 보관한다 | 공통. 도메인이 상속한다 |
 | `GlobalExceptionHandler` | 컨트롤러 경계까지 온 예외를 봉투로 바꾼다 | 공통. 도메인은 건드릴 일이 없다 |
 
-여기서 핵심은 **문구가 한 곳에서만 나온다**는 것이다.
-`GlobalExceptionHandler` 는 예외의 `getMessage()` 를 응답에 싣지 않는다. 그건 로그로만 간다.
+**응답 문구는 `ErrorCode` 한 곳에서만 정의한다.**
+`GlobalExceptionHandler` 는 예외의 `getMessage()` 를 응답에 싣지 않는다. 예외 메시지는 로그에만 남긴다.
 
 ## 3. 전체 그림
 
@@ -83,7 +82,7 @@ flowchart TB
 
 ### 4.1 성공
 
-가장 흔한 경우다. 컨트롤러가 봉투를 직접 씌운다.
+성공 응답은 컨트롤러가 `ResponseEnvelope.success`로 감싸 반환한다.
 
 ```mermaid
 sequenceDiagram
@@ -143,7 +142,7 @@ sequenceDiagram
 ```
 
 HTTP 상태 코드는 `CouponErrorCode.SOLD_OUT` 이 들고 있는 값이 그대로 쓰인다.
-핸들러가 상태를 정하지 않으므로, 상태를 바꾸고 싶으면 `ErrorCode` 를 고친다.
+핸들러는 HTTP 상태 코드를 별도로 결정하지 않는다. 응답 상태를 바꾸려면 해당 `ErrorCode`를 고친다.
 
 ### 4.3 요청이 잘못된 경우
 
@@ -177,7 +176,7 @@ WARN  invalid body. fields=[quantity: 1 이상이어야 합니다]
 
 ### 4.4 인증과 인가 실패
 
-**여기가 이 문서에서 가장 헷갈리는 부분이다.**
+**인증 필터의 실패도 공통 응답 형식으로 변환해야 한다.**
 
 `@RestControllerAdvice` 는 `DispatcherServlet` 안에서만 돈다. 그런데 토큰 검사는 그보다 앞선 필터에서 일어난다.
 그대로 두면 인증 실패 응답만 봉투 밖으로 나간다.
@@ -202,7 +201,7 @@ sequenceDiagram
     AEH-->>C: 401 ResponseEnvelope.fail(LOGIN_REQUIRED)
 ```
 
-`ApiSecurityDefaults` 의 이 부분이 다리 역할을 한다.
+`ApiSecurityDefaults`는 다음 설정으로 필터의 예외를 MVC 예외 처리기에 전달한다.
 
 ```java
 .exceptionHandling(handling -> handling
@@ -226,7 +225,7 @@ sequenceDiagram
 > **필터를 새로 만들 때 지킬 것**
 > JWT 필터 같은 것을 추가하면, 그 안에서 나는 실패를 반드시 `AuthenticationException` 으로 바꿔 던진다.
 > `ExceptionTranslationFilter` 는 `AuthenticationException` 과 `AccessDeniedException` 만 받는다.
-> 다른 예외를 그대로 던지면 위 다리를 타지 못하고 봉투 밖으로 나간다.
+> 다른 예외를 그대로 던지면 위 예외 처리 경로를 거치지 않아 공통 응답 형식이 적용되지 않는다.
 
 ### 4.5 예상하지 못한 예외
 
@@ -250,7 +249,7 @@ sequenceDiagram
 
 ## 5. 예외와 오류 코드 대응표
 
-`GlobalExceptionHandler` 가 잡는 것은 다음 열한 가지다.
+다음 표는 예외별 오류 코드와 응답 상태를 정리한다. 인증·인가 예외는 `AuthExceptionHandler`가 처리하고 나머지는 `GlobalExceptionHandler`가 처리한다.
 
 | 예외 | ErrorCode | 상태 | 언제 |
 |---|---|---|---|
