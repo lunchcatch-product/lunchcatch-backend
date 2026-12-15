@@ -98,7 +98,7 @@ class PosterGenerationServiceTest {
     }
 
     @Test
-    @DisplayName("생성을 끄면 요청을 FAILED POSTER-032 로 저장하고 처리기에 넘기지 않으며 호출 제한도 쓰지 않는다 (임시 결정 #106)")
+    @DisplayName("생성을 끄면 호출 제한을 센 뒤 요청을 FAILED POSTER-032 로 저장하고, S3 와 문구 검사와 처리기는 부르지 않는다 (임시 결정 #106)")
     void 임시_생성을_끄면_접수하고_바로_POSTER_032_로_끝낸다() {
         service = serviceWith(false);
         givenDraftCampaign();
@@ -115,7 +115,8 @@ class PosterGenerationServiceTest {
         assertThat(response.errorCode()).isEqualTo("POSTER-032");
         assertThat(response.finishedAt()).isEqualTo(NOW.atZone(ClockConfig.ZONE).toOffsetDateTime());
         verify(processor, never()).dispatch(anyLong());
-        verify(rateLimiter, never()).checkLimit(anyLong());
+        verify(rateLimiter).checkLimit(OWNER_ID);
+        verifyNoInteractions(posterUploadService, promptValidator);
     }
 
     @Test

@@ -52,6 +52,11 @@ public class CodexPosterImageGenerator implements PosterImageGenerator {
     }
 
     CodexPosterImageGenerator(PosterGenerationProperties properties, Path codexHome) {
+        // 배포 프로필에서 값이 빠졌을 때 가짜로 넘어가지 않고 시작을 거부한다(#106)
+        if (properties.codexCommand() == null || properties.codexCommand().isBlank()) {
+            throw new IllegalStateException("campaign.poster-generation.codex-command 가 비어 있다. "
+                    + "local 이나 test 프로필이 아니면 가짜 생성기를 쓰지 않으므로 Codex 실행 파일을 지정해야 한다");
+        }
         this.properties = properties;
         this.codexHome = codexHome;
     }

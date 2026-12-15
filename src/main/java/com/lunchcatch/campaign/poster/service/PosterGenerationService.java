@@ -80,16 +80,19 @@ public class PosterGenerationService {
 
         requireActiveOwner(ownerId);
         requireDraft(campaign);
-        // 꺼 둔 동안 거절된 요청이 점주의 호출 한도를 쓰지 않게 한다
-        if (enabled) {
-            rateLimiter.checkLimit(ownerId);
-        }
+        rateLimiter.checkLimit(ownerId);
         validatePhotoCount(request);
-        if (request.prompt() != null) {
-            promptValidator.validate(request.prompt());
+        /*
+         * 꺼져 있으면 호출 제한까지만 세고 문구 검사와 S3 확인 없이 접수한다. S3 가 멈춰도 POSTER-032 로 끝낼 수 있고 모델도 부르지 않는다.
+         * 사진 개수는 저장하는 행의 불변식이라 위에서 먼저 본다. S3 를 부르지 않는 검사다.
+         */
+        if (enabled) {
+            if (request.prompt() != null) {
+                promptValidator.validate(request.prompt());
+            }
+            request.foodImageKeys().forEach(key -> posterUploadService.verifyUploadedPhoto(campaignId, key));
+            request.venueImageKeys().forEach(key -> posterUploadService.verifyUploadedPhoto(campaignId, key));
         }
-        request.foodImageKeys().forEach(key -> posterUploadService.verifyUploadedPhoto(campaignId, key));
-        request.venueImageKeys().forEach(key -> posterUploadService.verifyUploadedPhoto(campaignId, key));
 
         Saved saved = transactionTemplate.execute(status -> save(ownerId, campaignId, request));
         if (saved.created()) {
