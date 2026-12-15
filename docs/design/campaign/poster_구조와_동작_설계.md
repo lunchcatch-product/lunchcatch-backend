@@ -30,7 +30,11 @@ campaign/poster/
 ├── PosterPromptValidator.java           점주의 생성 요청 문구를 모델에 보내기 전에 거른다
 ├── PosterSlotValidator.java             포스터 HTML 의 슬롯 규칙(슬롯 넷과 글자 슬롯의 모양)
 ├── client/
-│   ├── PosterImageGenerator.java        Codex CLI(codex exec)를 띄워 포스터 배경 이미지를 만든다
+│   ├── CodexCommandAbsentCondition.java Codex 실행 설정이 없거나 비었을 때 참이다. 가짜 생성기가 쓴다
+│   ├── CodexCommandPresentCondition.java 위의 반대다. Codex 생성기가 쓴다
+│   ├── CodexPosterImageGenerator.java   Codex CLI(codex exec)를 띄워 포스터 배경 이미지를 만든다. Codex 실행 설정이 있을 때 뜬다
+│   ├── FakePosterImageGenerator.java    고정 PNG 를 돌려준다. Codex 실행 설정이 없을 때 뜬다
+│   ├── PosterImageGenerator.java        배경 이미지를 만드는 일의 인터페이스
 │   ├── PosterImageInspection.java       그 결과(READ, UNREADABLE, TOOL_FAILURE)
 │   └── PosterImageInspector.java        S3 에서 이미지 크기를 읽고 Rekognition DetectText 로 글자를 찾는다
 ├── config/
@@ -215,6 +219,13 @@ Codex 전용 실행기(`posterGenerationExecutor`)에 넘기고 응답한다. �
 개발 서버와 운영 서버는 서버 역할 권한으로 부른다(lc-infra #9). 로컬에는 AWS 키가 없어 검수가
 `MODERATION_TOOL_FAILURE` 로 끝난다. `PASS` 흐름은 개발 서버에서 확인한다.
 
+### 생성기 선택과 생성 끄기
+
+두 항목은 #106 에서 임시로 정했다. 확정은 아래 각 항목이 가리키는 곳에서 한다.
+
+- **Codex 실행 설정이 없으면 가짜 생성기가 뜬다(임시).** `campaign.poster-generation.codex-command` 가 없거나 비어 있으면 `FakePosterImageGenerator` 가, 값이 있으면 `CodexPosterImageGenerator` 가 뜬다. 두 빈은 같은 설정값을 보고 서로 반대로 판정하는 조건(`CodexCommandAbsentCondition`, `CodexCommandPresentCondition`)을 달아 함께 뜨지 않는다. `@ConditionalOnProperty` 는 빈 문자열을 값이 있는 것으로 보므로 쓰지 않았다. 가짜는 사진과 문구와 상관없이 400x600 고정 PNG 를 `result.png` 로 써서 돌려주고, 처리기는 그 뒤를 실제와 같이 진행한다. 기본 설정(`application.yml`)은 `codex` 를 두어 배포 환경의 동작을 바꾸지 않고, `local` 프로필만 이 값을 비워 둔다. 로컬에서 실제 Codex 를 쓰려면 `POSTER_GENERATION_CODEX_COMMAND` 를 준다. 배포 환경에서 이 값을 비우면 가짜가 떠 점주에게 고정 이미지가 나가므로 비우지 않는다.
+- **`campaign.poster-generation.enabled` 로 생성을 끈다(임시).** 기본값은 `true` 다. 끄는 환경 변수는 `POSTER_GENERATION_ENABLED` 다. 꺼져 있으면 `PosterGenerationService.request` 가 요청을 `FAILED`(`POSTER-032`)로 접수하고 처리기에 넘기지 않으므로 Codex 도 S3 도 Rekognition 도 부르지 않는다. 응답 모양은 [`poster-api-design.md`](./poster-api-design.md) 의 "포스터 생성 요청"이 갖는다. 서버를 다시 띄워야 값이 바뀐다.
+
 ### Codex 인증
 
 **Codex 는 API 키가 아니라 ChatGPT 계정으로 로그인해 부른다.** API 키로 부르면 이미지 한 장과 에이전트 토큰마다
@@ -247,6 +258,7 @@ API 요금이 들고, ChatGPT 로그인은 구독 플랜의 사용 한도 안에
 | 생성 이미지를 Rekognition 이 디코딩하지 못함 | `POSTER-032` |
 | Rekognition 이 실패함 | 글자 검출을 건너뛰고 저장한다. 활성화 때 검수가 다시 보므로 글자가 많으면 그때 걸린다 |
 | 저장 직전에 캠페인이 `DRAFT` 가 아님 | `CAMPAIGN-006` |
+| 생성이 꺼져 있음(`campaign.poster-generation.enabled=false`) | 요청을 `FAILED` 와 `POSTER-032` 로 접수하고 처리기에 넘기지 않는다. 호출 제한은 세지 않는다(#106 에서 임시로 정함) |
 | 서버가 처리 중에 내려감 | 그 서버가 맡던 요청은 `PENDING` 이나 `RUNNING` 으로 남고 다른 서버가 이어받지 않는다. 배치 서버의 `PosterGenerationCleanupJob` 이 1분마다 돌아 요청 시각부터 15분이 지난 끝나지 않은 요청을 `POSTER-032` 로 끝낸다. 점주는 새 `requestId` 로 다시 요청한다. 서버를 내릴 때 실행 중인 Codex 를 기다리지 않고 끊는다 |
 | 정리 작업이 끝낸 뒤에 생성이 끝남 | 저장할 때 행이 `RUNNING` 이 아니면 포스터를 쓰지 않는다. 한 서버에 요청이 몰려 세마포어 자리를 오래 기다린 요청도 15분이 지나면 이렇게 끝난다. 한 건은 최악 약 6분(180초 x 2회)이라 한 서버에 세 건이 겹치면 셋째가 15분을 넘을 수 있다 |
 
@@ -269,7 +281,7 @@ API 요금이 들고, ChatGPT 로그인은 구독 플랜의 사용 한도 안에
 
 | 항목 | 내용 |
 |---|---|
-| 단위 테스트 | `ForbiddenExpressionDictionaryTest`, `PosterGenerationProcessorTest`, `PosterGenerationRateLimiterTest`, `PosterGenerationServiceTest`, `PosterGenerationTest`, `PosterImageGeneratorTest`(실제 Codex 대신 같은 인자를 받는 셸 스크립트를 띄움), `PosterImageInspectorTest`(S3Client, RekognitionClient 를 Mockito 로 바꿈), `PosterModerationServiceTest` |
+| 단위 테스트 | `ForbiddenExpressionDictionaryTest`, `PosterGenerationProcessorTest`, `PosterGenerationRateLimiterTest`, `PosterGenerationServiceTest`, `PosterGenerationTest`, `CodexPosterImageGeneratorTest`(실제 Codex 대신 같은 인자를 받는 셸 스크립트를 띄움), `FakePosterImageGeneratorTest`, `PosterImageGeneratorSelectionTest`(설정값에 따라 두 구현 중 하나만 뜨는지), `PosterImageInspectorTest`(S3Client, RekognitionClient 를 Mockito 로 바꿈), `PosterModerationServiceTest` |
 | 통합 테스트 | `OwnerPosterGenerationSecurityIntegrationTest`. 생성 요청과 상태 조회의 역할, 소유권, 다른 캠페인의 생성 요청 ID 를 실제 입구부터 본다 |
 | 통합 테스트 | `PosterModerationIntegrationTest`. `PosterImageInspector` 를 스텁하고 결과 저장과 DB 제약을 본다 |
 | 단어 100개 | DetectText 는 이미지 하나에서 단어를 100개까지만 찾는다. 글자가 아주 많은 포스터는 비율이 실제보다 낮게 나와 PASS 될 수 있다(`#535` 댓글) |

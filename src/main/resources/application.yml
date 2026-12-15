@@ -318,10 +318,13 @@ campaign:
     min-image-height: "${CAMPAIGN_MODERATION_MIN_IMAGE_HEIGHT:200}"
   # 포스터 생성(#46)의 설정이다. 각 값의 뜻은 PosterGenerationProperties 가 갖는다.
   poster-generation:
+    # false 면 접수 단계에서 모델을 부르지 않고 요청을 POSTER-032 로 끝낸다. 장애나 계정 정지 때 끈다(#106).
+    enabled: "${POSTER_GENERATION_ENABLED:true}"
     rate-limit-per-minute: "${POSTER_GENERATION_RATE_LIMIT_PER_MINUTE:3}"
     rate-limit-per-day: "${POSTER_GENERATION_RATE_LIMIT_PER_DAY:20}"
     # API 서버(t3.small, 2 GiB)는 JVM 힙이 메모리의 60% 라 Codex 를 여럿 띄울 여유가 없다.
     concurrency: "${POSTER_GENERATION_CONCURRENCY:1}"
+    # 비어 있으면 Codex 대신 고정 PNG 를 돌려주는 가짜 생성기가 뜬다. 로컬 프로필만 기본을 비워 둔다(#106).
     codex-command: "${POSTER_GENERATION_CODEX_COMMAND:codex}"
     codex-timeout: "${POSTER_GENERATION_CODEX_TIMEOUT:180s}"
     text-retries: "${POSTER_GENERATION_TEXT_RETRIES:1}"
@@ -550,6 +553,11 @@ spring:
 
 base:
   enabled: true
+
+# Codex 가 없는 로컬에서도 포스터 생성이 끝까지 돌게 가짜 생성기를 띄운다. Codex 를 쓰려면 이 값을 환경 변수로 준다(#106).
+campaign:
+  poster-generation:
+    codex-command: "${POSTER_GENERATION_CODEX_COMMAND:}"
 
 # 로컬은 저장소에 공개된 lunchcatch1234! 의 해시를 쓴다. 점주 비밀번호 규칙(10~20자)에 맞춘 길이다
 account:

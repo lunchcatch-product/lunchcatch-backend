@@ -48,6 +48,7 @@ public class PosterGenerationService {
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
     private final Duration unfinishedTimeout;
+    private final boolean enabled;
 
     public PosterGenerationService(
             PosterGenerationRepository generationRepository, CampaignRepository campaignRepository,
@@ -65,6 +66,7 @@ public class PosterGenerationService {
         this.transactionTemplate = transactionTemplate;
         this.clock = clock;
         this.unfinishedTimeout = properties.unfinishedTimeout();
+        this.enabled = properties.enabled();
     }
 
     public PosterGenerationResponse request(Long ownerId, Long campaignId, PosterGenerationRequest request) {
@@ -78,7 +80,10 @@ public class PosterGenerationService {
 
         requireActiveOwner(ownerId);
         requireDraft(campaign);
-        rateLimiter.checkLimit(ownerId);
+        // 꺼 둔 동안 거절된 요청이 점주의 호출 한도를 쓰지 않게 한다
+        if (enabled) {
+            rateLimiter.checkLimit(ownerId);
+        }
         validatePhotoCount(request);
         if (request.prompt() != null) {
             promptValidator.validate(request.prompt());
@@ -132,6 +137,12 @@ public class PosterGenerationService {
         }
         PosterGeneration generation = generationRepository.save(PosterGeneration.request(campaignId,
                 request.requestId(), request.foodImageKeys(), request.venueImageKeys(), request.prompt()));
+        if (!enabled) {
+            // 끈 동안 온 요청이다. POSTER-032 는 요청이 끝난 뒤의 실패 코드라 HTTP 오류로 보내지 않고 FAILED 로 접수한다.
+            generation.reject(PosterGenerationFailure.GENERATION_FAILED, LocalDateTime.now(clock));
+            log.warn("event=POSTER_GENERATION_DISABLED generationId={} campaignId={}", generation.getId(), campaignId);
+            return new Saved(generation, false);
+        }
         return new Saved(generation, true);
     }
 
