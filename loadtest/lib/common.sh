@@ -278,7 +278,7 @@ SH
 # 그 사이 앱과 배치의 쿼리는 실패한다. 다시 뜨는 동안 헬스체크가 실패해 오토스케일링 그룹이 서버를 바꾸지 않게 교체를 멈춰 둔다(switch 와 같은 방법).
 #
 reset_state() {
-  local svc i id pids rc apps batches keep_db="${1:-}" hook="${2:-}" seed_id stopped
+  local svc i id pids rc apps batches keep_db="${1:-}" hook="${2:-}" seed_id stopped unconfirmed
   # 둘째 인자의 함수(hook)는 keep-db 일 때 서버를 모두 멈춘 뒤에 부른다. 실패하면 서버는 그대로 다시 띄우고 이 값만 남긴다
   RESET_HOOK_FAILED=""
   #
@@ -350,7 +350,7 @@ systemctl stop $PROJECT" ) || rc=$?
     fi
   fi
   step restart
-  pids=""; rc=0
+  pids=""; rc=0; unconfirmed=""
   for id in $apps $batches; do
     echo "restart $id"
     # 다시 뜰 때마다 5분을 새로 기다려, 다시 뜨기 READY_MAX_RESTARTS 번까지의 시간을 준다
@@ -363,8 +363,10 @@ curl -fs localhost:8081/actuator/health/readiness" &
     pids="$pids $!"
   done
   for id in $pids; do
-    wait "$id" || rc=1
+    wait "$id" || { [ "$?" -ne 75 ] || unconfirmed=1; rc=1; }
   done
+  # 75 는 명령의 종료를 확인하지 못했다는 뜻이다. 자동 교체를 켜지 않고 멈춘다
+  [ -z "$unconfirmed" ] || die "재시작 명령의 종료를 확인하지 못했다. 자동 교체를 켜지 않은 채 멈춘다. 문서의 중단 복구 절차를 따른다"
   # 다시 띄우지 못한 서버가 있으면 ASG 가 바꾸도록 교체를 바로 켜고 실패로 끝난다. 모두 떴으면 대상 그룹 healthy 를 기다린 뒤 켠다
   if [ "$rc" -ne 0 ]; then
     # shellcheck disable=SC2086
