@@ -41,7 +41,6 @@ class PosterQueryServiceTest {
     private static final Long OTHER_OWNER_ID = 9L;
     private static final Long STORE_ID = 20L;
     private static final Long CAMPAIGN_ID = 501L;
-    private static final Long TEMPLATE_ID = 1L;
 
     @Mock private CampaignRepository campaignRepository;
     @Mock private PosterRepository posterRepository;
@@ -135,7 +134,7 @@ class PosterQueryServiceTest {
         when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(poster()));
         when(campaignRepository.findById(otherCampaignId)).thenReturn(Optional.of(campaign(CampaignStatus.ACTIVE)));
         when(posterRepository.findByCampaignId(otherCampaignId)).thenReturn(Optional.of(
-                Poster.create(otherCampaignId, TEMPLATE_ID, "다른 가게 - 가을 신메뉴", "{}", "<div>other</div>", "k")));
+                Poster.create(otherCampaignId, "다른 가게 - 가을 신메뉴", "{}", "<div>other</div>", "k")));
 
         service.findForMember(CAMPAIGN_ID);
         PosterResponse other = service.findForMember(otherCampaignId);
@@ -226,7 +225,7 @@ class PosterQueryServiceTest {
     void 점주_조회에_슬롯_값이_들어간다() {
         PosterQueryService service = service(campaignRepository, posterRepository);
         when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(CampaignStatus.DRAFT)));
-        Poster withSlots = Poster.create(CAMPAIGN_ID, TEMPLATE_ID, "분식집 - 가을 신메뉴",
+        Poster withSlots = Poster.create(CAMPAIGN_ID, "분식집 - 가을 신메뉴",
                 "{\"eventName\":{\"type\":\"text\",\"value\":\"분식집\",\"fontSizePx\":30},"
                         + "\"discount\":{\"type\":\"text\",\"value\":\"1000원 할인 오늘만\",\"baseText\":\"1000원 할인\","
                         + "\"suffix\":\"오늘만\"},"
@@ -258,7 +257,7 @@ class PosterQueryServiceTest {
     }
 
     private Poster poster() {
-        return Poster.create(CAMPAIGN_ID, TEMPLATE_ID, "분식집 - 가을 신메뉴", "{}", "<div>html</div>", "campaigns/501/poster/x.jpg");
+        return Poster.create(CAMPAIGN_ID, "분식집 - 가을 신메뉴", "{}", "<div>html</div>", "campaigns/501/poster/x.jpg");
     }
 
     private void setStatus(Campaign campaign, CampaignStatus status) {

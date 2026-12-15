@@ -86,8 +86,7 @@ campaign/poster/
 | 기준값 | 숫자 기준(텍스트 비율 0.5, 최소 가로·세로 200px)은 `application.yml` 의 `campaign.moderation.*` 에 두고 환경 변수로 바꾼다. 금지 표현은 `src/main/resources/campaign/moderation/forbidden-expressions.txt` 에 둔다. 29행의 기준 관리가 생기면 둘 다 DB 로 옮긴다 |
 | 생성 요청 표 | `poster_generation` 은 `campaign_id`, `request_id`(64자), `status`, `food_image_keys`와 `venue_image_keys`(JSON 배열), `prompt`, `error_code`, `started_at`, `finished_at`, `created_at`, `updated_at` 을 갖는다. 유일 제약 `uk_poster_generation_request (campaign_id, request_id)`, 정리 작업이 오래된 끝나지 않은 요청을 찾는 `(status, created_at)` 인덱스, 캠페인의 끝나지 않은 요청을 찾는 `(campaign_id, status)` 인덱스를 둔다 |
 | 생성 이미지 | Codex 가 만든 PNG 를 `campaigns/{campaignId}/poster/generated/{generationId}-{시도 번호}.png` 에 그대로 저장하고, 포스터의 `image_object_key` 에 그 키를 넣는다. 사진을 끼우던 칸의 키가 생성 이미지의 키로 바뀌므로 검수와 조회는 그대로다. 생성 이미지의 키는 점주가 올린 사진으로 받지 않는다(`POSTER-019`). 포스터가 가리키지 않는 생성 이미지는 그 요청을 처리한 서버가 처리를 끝낼 때 바로 지운다. 글자가 나와 다시 만든 앞 시도와 실패로 끝난 요청의 이미지다. 저장 트랜잭션이 예외로 끝나면 커밋됐는지 알 수 없어 그 이미지는 지우지 않는다. 크기 상한은 아직 정하지 않았다 |
-| 템플릿 표 | 템플릿을 만들고 고르는 코드는 없다. `template`, `template_version`, `template_quota` 표와 `poster.template_id`, `fk_poster_template` 은 남기고 `Poster` 엔티티도 그 열을 매핑한다. 생성으로 만든 포스터는 NULL 이고, 템플릿으로 만든 옛 포스터만 값을 갖는다. 서버는 이 값으로 옛 포스터를 가린다. 표와 열을 지우는 일은 옛 포스터를 어떻게 다룰지 정한 뒤 #66 이 한다(#47 에서 임시로 정함) |
-| 옛 포스터를 생성으로 덮을 때 | 템플릿으로 만든 옛 포스터를 첫 생성으로 덮으면 점주가 고친 가게명 텍스트와 할인 추가 텍스트, 글자 크기를 이어받지 않는다. 템플릿마다 글자 칸 크기가 달라 서버 레이아웃에 옮기면 크기가 맞지 않는다. 쿠폰 조건이 바뀌어도 옛 포스터의 글자는 다시 채우지 않는다(#47 에서 임시로 정함) |
+| 템플릿 표 | 템플릿을 만들고 고르는 코드와 `template`, `template_version`, `template_quota` 표, `poster.template_id` 가 없다. campaign V20 이 템플릿으로 만든 옛 포스터와 그 검수 결과를 지우고 표와 열을 지운다. 그 캠페인은 포스터를 잃어 점주가 다시 생성해야 한다. 옛 포스터를 가리는 코드도 없어 다시 생성할 때와 쿠폰 조건이 바뀔 때 모든 포스터를 같은 경로로 다룬다. 이미 적용된 반복 마이그레이션 `R__team_templates.sql` 과 `R__templates_posters.sql` 은 지우거나 이름을 바꾸면 Flyway 검증이 막혀 이름은 그대로 두고 템플릿을 넣던 내용을 뺐다. 이력이 없는 DB 는 기본 세계 `V1` 이 템플릿 표를 읽어 돌 수 없어 건너뛰고 기준선에서 시작한다(#66 에서 임시로 정함) |
 
 ## 4. 판정 규칙
 

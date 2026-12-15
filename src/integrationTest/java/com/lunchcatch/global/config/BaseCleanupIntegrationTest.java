@@ -16,6 +16,7 @@ import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -26,6 +27,9 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
  * 지운 db/seed 를 test 리소스(db/legacy-seed)에 그대로 두고 먼저 넣는다. 그다음 시드 행 일부를 실제 데이터처럼 바꿔
  * 시드가 9000번대를 직접 넣은 뒤 실제 가입자가 그 번호대를 받은 개발 서버와 같은 상태를 만든다.
  * 다른 통합 테스트와 같은 컨테이너를 쓰되 데이터베이스를 따로 만들고, 컨텍스트 없이 마이그레이터를 직접 돌린다.
+ *
+ * 그 시드는 템플릿을 넣고 V1 은 템플릿 표를 읽는다. 템플릿 표는 campaign V20 이 지우므로(#66) V1 을 보는 테스트는
+ * 스키마를 campaign V19 까지만 올린다. V1 이 이미 적용된 DB 를 새 코드로 올리는 길은 그 뒤에 이어서 돌려 본다.
  */
 class BaseCleanupIntegrationTest extends IntegrationTestSupport {
 
@@ -50,6 +54,25 @@ class BaseCleanupIntegrationTest extends IntegrationTestSupport {
 
     private void migrateSchema() {
         new DomainFlywayMigrator(dataSource).afterPropertiesSet();
+    }
+
+    /*
+     * 템플릿 표를 지우는 campaign V20 앞까지 스키마를 올린다.
+     * 레거시 시드와 V1 이 쓰는 템플릿 표가 아직 있는 상태다. 설정은 DomainFlywayMigrator 가 도메인마다 쓰는 것과 같다.
+     */
+    private void migrateSchemaBeforeTemplateDrop() {
+        for (String domain : DomainFlywayMigrator.domains()) {
+            var flyway = Flyway.configure()
+                    .dataSource(dataSource)
+                    .locations("classpath:db/migration/" + domain)
+                    .table("flyway_history_" + domain)
+                    .baselineOnMigrate(true)
+                    .baselineVersion("0");
+            if (domain.equals("campaign")) {
+                flyway.target("19");
+            }
+            flyway.load().migrate();
+        }
     }
 
     /*
@@ -103,7 +126,7 @@ class BaseCleanupIntegrationTest extends IntegrationTestSupport {
 
     @Test
     void 시드가_넣은_행은_지우고_시드_번호대의_실제_가입자는_남긴다() {
-        migrateSchema();
+        migrateSchemaBeforeTemplateDrop();
         insertLegacySeed();
         // 실제 가입자가 시드 번호대를 받은 상태를 흉내 낸다: 회원 9050 과 점주 9017 을 실제 계정으로 바꾼다
         jdbc.update("UPDATE member SET provider_user_id = '5124551452' WHERE member_id = 9050");
@@ -111,6 +134,8 @@ class BaseCleanupIntegrationTest extends IntegrationTestSupport {
         long realStoreCampaigns = count("SELECT COUNT(*) FROM campaign WHERE owner_id = 9017");
         assertThat(count("SELECT COUNT(*) FROM member WHERE provider_user_id LIKE 'seed-member-%'")).isPositive();
 
+        migrateCleanupOnly();
+        // V1 이 적용된 DB 를 새 코드로 올린다. campaign V20 과 기본 세계 V2 이후가 이어서 돈다
         migrateBase();
 
         assertThat(count("SELECT COUNT(*) FROM member WHERE provider_user_id LIKE 'seed-member-%'")).isZero();
@@ -124,7 +149,7 @@ class BaseCleanupIntegrationTest extends IntegrationTestSupport {
 
     @Test
     void 시드_캠페인에_딸린_행은_모두_지운다() {
-        migrateSchema();
+        migrateSchemaBeforeTemplateDrop();
         insertLegacySeed();
         /*
          * 개발 서버에서는 PG 대사가 시드 결제를 재검증 대기로 남길 수 있다.
@@ -150,7 +175,7 @@ class BaseCleanupIntegrationTest extends IntegrationTestSupport {
 
     @Test
     void 실제_포스터가_쓰는_시드_템플릿은_남긴다() {
-        migrateSchema();
+        migrateSchemaBeforeTemplateDrop();
         insertLegacySeed();
         // 실제 점주 9017 의 캠페인 포스터가 시드 템플릿을 쓰는 상태를 만든다
         jdbc.update("UPDATE owner SET email = 'real-owner@example.com' WHERE owner_id = 9017");
@@ -161,14 +186,15 @@ class BaseCleanupIntegrationTest extends IntegrationTestSupport {
                 + "created_at, updated_at) SELECT ?, ?, '실제 포스터', slot_values, html_content, image_object_key, NOW(6), NOW(6) "
                 + "FROM poster ORDER BY poster_id LIMIT 1", campaign, template);
 
-        migrateBase();
+        migrateCleanupOnly();
 
         assertThat(count("SELECT COUNT(*) FROM template WHERE template_id = ?", template)).isEqualTo(1);
         assertThat(count("SELECT current_count FROM template_quota")).isEqualTo(count("SELECT COUNT(*) FROM template"));
     }
 
     @Test
-    void 시드가_돈_적_없는_데이터베이스에서는_아무것도_지우지_않는다() {
+    @DisplayName("시드가 돈 적 없는 데이터베이스에서는 아무것도 지우지 않고 V1 을 건너뛴다(#66 에서 임시로 정함)")
+    void 시드가_돈_적_없는_데이터베이스에서는_아무것도_지우지_않고_V1을_건너뛴다() {
         migrateSchema();
         jdbc.update("INSERT INTO admin (login_id, password_hash, name, role, status, created_at, updated_at) "
                 + "VALUES ('superadmin', ?, '최고관리자', 'SUPER_ADMIN', 'ACTIVE', NOW(6), NOW(6))", HASH);
@@ -176,7 +202,12 @@ class BaseCleanupIntegrationTest extends IntegrationTestSupport {
         migrateBase();
 
         assertThat(count("SELECT COUNT(*) FROM admin WHERE login_id = 'superadmin'")).isEqualTo(1);
-        assertThat(count("SELECT COUNT(*) FROM flyway_history_base WHERE script = 'V1__remove_test_seed.sql' AND success = 1"))
-                .isEqualTo(1);
+        /*
+         * 이력이 없는 DB 는 V1 을 건너뛰고 기준선(V1)에서 시작한다(#66). V1 은 템플릿 표를 읽어 새 DB 에서는 돌 수 없다.
+         * 기본 세계 V2 이후는 그대로 돈다.
+         */
+        assertThat(count("SELECT COUNT(*) FROM flyway_history_base WHERE version = '1' AND type = 'BASELINE'")).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM flyway_history_base WHERE script = 'V1__remove_test_seed.sql'")).isZero();
+        assertThat(count("SELECT COUNT(*) FROM flyway_history_base WHERE version = '2' AND success = 1")).isEqualTo(1);
     }
 }

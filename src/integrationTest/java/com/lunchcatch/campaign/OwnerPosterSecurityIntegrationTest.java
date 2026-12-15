@@ -168,7 +168,7 @@ class OwnerPosterSecurityIntegrationTest extends AbstractCampaignIntegrationTest
         Long ownerId = createActiveOwner();
         Campaign campaign = campaignRepository.saveAndFlush(draft(ownerId));
         posterRepository.saveAndFlush(
-                Poster.create(campaign.getId(), null, "분식집 - 가을 신메뉴", "{}", "<div>html</div>",
+                Poster.create(campaign.getId(), "분식집 - 가을 신메뉴", "{}", "<div>html</div>",
                         "campaigns/" + campaign.getId() + "/poster/a.jpg"));
 
         mvc.perform(get(getPath(campaign.getId())).cookie(ownerToken(ownerId)))
@@ -210,7 +210,7 @@ class OwnerPosterSecurityIntegrationTest extends AbstractCampaignIntegrationTest
     void PATCH_본인_DRAFT_캠페인의_포스터를_고친다() throws Exception {
         Long ownerId = createActiveOwner();
         Campaign campaign = campaignRepository.saveAndFlush(draft(ownerId));
-        posterRepository.saveAndFlush(Poster.create(campaign.getId(), null, "분식집 - 가을 신메뉴",
+        posterRepository.saveAndFlush(Poster.create(campaign.getId(), "분식집 - 가을 신메뉴",
                 EDIT_SLOTS, EDIT_HTML, "campaigns/" + campaign.getId() + "/poster/a.jpg"));
 
         mvc.perform(patch(getPath(campaign.getId())).cookie(ownerToken(ownerId))
@@ -230,7 +230,7 @@ class OwnerPosterSecurityIntegrationTest extends AbstractCampaignIntegrationTest
     void PATCH_범위를_벗어난_글자_크기는_422다() throws Exception {
         Long ownerId = createActiveOwner();
         Campaign campaign = campaignRepository.saveAndFlush(draft(ownerId));
-        posterRepository.saveAndFlush(Poster.create(campaign.getId(), null, "분식집 - 가을 신메뉴",
+        posterRepository.saveAndFlush(Poster.create(campaign.getId(), "분식집 - 가을 신메뉴",
                 EDIT_SLOTS, EDIT_HTML, "campaigns/" + campaign.getId() + "/poster/a.jpg"));
 
         mvc.perform(patch(getPath(campaign.getId())).cookie(ownerToken(ownerId))

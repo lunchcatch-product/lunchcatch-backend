@@ -144,15 +144,6 @@ WHERE campaign_id IN (SELECT campaign_id FROM reset_campaign) OR store_id IN (SE
 DELETE FROM campaign_status_log WHERE campaign_id IN (SELECT campaign_id FROM reset_campaign);
 DELETE FROM campaign WHERE campaign_id IN (SELECT campaign_id FROM reset_campaign);
 
--- 템플릿은 기본 세계(B + 1 ~ 14)와 예전 시연 템플릿(2,000만 + 1) 중 남은 포스터가 쓰지 않는 것만 지운다
-DELETE FROM template_version
-WHERE (template_id BETWEEN 10000001 AND 10000014 OR template_id = 20000001)
-  AND template_id NOT IN (SELECT template_id FROM poster);
-DELETE FROM template
-WHERE (template_id BETWEEN 10000001 AND 10000014 OR template_id = 20000001)
-  AND template_id NOT IN (SELECT template_id FROM poster);
-UPDATE template_quota SET current_count = (SELECT COUNT(*) FROM template);
-
 -- 가게 (위치와 수가 바뀌었다)
 DELETE FROM store_audience WHERE store_id IN (SELECT store_id FROM reset_store);
 DELETE FROM store_menu_image

@@ -63,7 +63,6 @@ class PosterUploadServiceTest {
     private static final Long OWNER_ID = 7L;
     private static final Long STORE_ID = 20L;
     private static final Long CAMPAIGN_ID = 501L;
-    private static final Long TEMPLATE_ID = 1L;
     private static final String OBJECT_KEY = "campaigns/501/poster/upload-1.jpg";
 
     @Mock private CampaignRepository campaignRepository;
@@ -309,7 +308,7 @@ class PosterUploadServiceTest {
     @Test
     @DisplayName("생성 포스터를 다시 만들면 고친 가게명과 할인 추가 텍스트, 글자 크기를 이어받고 기본 문구는 새로 만든다(#884)")
     void 생성_포스터를_다시_만들면_수정을_유지한다() {
-        Poster existing = Poster.create(CAMPAIGN_ID, null, "old title", EDITED_SLOT_VALUES, "old html", "old-key");
+        Poster existing = Poster.create(CAMPAIGN_ID, "old title", EDITED_SLOT_VALUES, "old html", "old-key");
         when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
 
         service.saveGeneratedPoster(CAMPAIGN_ID, texts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"), OBJECT_KEY);
@@ -329,7 +328,7 @@ class PosterUploadServiceTest {
     @DisplayName("수정하지 않은 가게명은 다시 만들 때 지금의 가게 이름을 따른다(#884)")
     void 수정하지_않은_가게명은_가게_이름을_따른다() {
         String untouched = "{\"eventName\":{\"type\":\"text\",\"value\":\"옛이름\",\"baseText\":\"옛이름\"}}";
-        Poster existing = Poster.create(CAMPAIGN_ID, null, "old title", untouched, "old html", "old-key");
+        Poster existing = Poster.create(CAMPAIGN_ID, "old title", untouched, "old html", "old-key");
         when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
 
         service.saveGeneratedPoster(CAMPAIGN_ID, texts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"), OBJECT_KEY);
@@ -418,7 +417,6 @@ class PosterUploadServiceTest {
         org.mockito.ArgumentCaptor<Poster> saved = org.mockito.ArgumentCaptor.forClass(Poster.class);
         verify(posterRepository).save(saved.capture());
         Poster poster = saved.getValue();
-        assertThat(poster.getTemplateId()).isNull();
         assertThat(poster.getTitle()).isEqualTo("분식집");
         assertThat(poster.getImageObjectKey()).isEqualTo(generatedKey);
         org.jsoup.nodes.Document html = org.jsoup.Jsoup.parseBodyFragment(poster.getHtmlContent());
@@ -434,7 +432,7 @@ class PosterUploadServiceTest {
     void 생성_포스터를_다시_만들면_고친_텍스트를_이어받는다() {
         String edited = "{\"eventName\":{\"type\":\"text\",\"value\":\"점심 특가\",\"baseText\":\"분식집\","
                 + "\"fontSizePx\":40},\"discount\":{\"type\":\"text\",\"value\":\"x\",\"baseText\":\"x\"}}";
-        Poster existing = Poster.create(CAMPAIGN_ID, null, "분식집", edited, "old html", "old-key");
+        Poster existing = Poster.create(CAMPAIGN_ID, "분식집", edited, "old html", "old-key");
         when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
 
         service.saveGeneratedPoster(CAMPAIGN_ID,
@@ -449,28 +447,13 @@ class PosterUploadServiceTest {
     }
 
     @Test
-    @DisplayName("앞 포스터가 템플릿으로 만든 것이면 글자 칸 크기가 달라 고친 텍스트를 이어받지 않는다(#47 에서 임시로 정함)")
-    void 템플릿_포스터를_생성으로_덮으면_초기화한다() {
-        String edited = "{\"eventName\":{\"type\":\"text\",\"value\":\"점심 특가\",\"baseText\":\"분식집\"}}";
-        Poster existing = Poster.create(CAMPAIGN_ID, TEMPLATE_ID, "분식집 - 가을", edited, "old html", "old-key");
-        when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
-
-        service.saveGeneratedPoster(CAMPAIGN_ID,
-                texts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"), "new-key");
-
-        assertThat(existing.getTemplateId()).isNull();
-        assertThat(org.jsoup.Jsoup.parseBodyFragment(existing.getHtmlContent())
-                .selectFirst("[data-slot=eventName]").text()).isEqualTo("분식집");
-    }
-
-    @Test
     @DisplayName("쿠폰 조건을 바꾸면 생성 포스터의 할인과 시간 글자만 새 조건으로 채우고 고친 글자와 이미지는 그대로 둔다")
     void 쿠폰_조건으로_생성_포스터의_글자를_다시_채운다() {
         String edited = "{\"eventName\":{\"type\":\"text\",\"value\":\"점심 특가\",\"baseText\":\"분식집\","
                 + "\"fontSizePx\":40},\"discount\":{\"type\":\"text\",\"value\":\"전체 메뉴 2000원 할인 음료 무료\","
                 + "\"baseText\":\"전체 메뉴 2000원 할인\",\"suffix\":\"음료 무료\",\"fontSizePx\":30},"
                 + "\"period\":{\"type\":\"text\",\"value\":\"매일 11:30 ~ 13:00\"}}";
-        Poster existing = Poster.create(CAMPAIGN_ID, null, "분식집", edited, "old html", "generated-key");
+        Poster existing = Poster.create(CAMPAIGN_ID, "분식집", edited, "old html", "generated-key");
         when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
         Campaign campaign = draftCampaign(CampaignStatus.DRAFT);
         setIdUnchecked(campaign, CAMPAIGN_ID);
@@ -493,7 +476,7 @@ class PosterUploadServiceTest {
     @DisplayName("메뉴 할인이면 부르는 쪽이 넘긴 메뉴 이름으로 할인 글자를 채우고 메뉴를 다시 조회하지 않는다")
     void 메뉴_할인이면_넘겨받은_메뉴_이름으로_채운다() {
         String slots = "{\"eventName\":{\"type\":\"text\",\"value\":\"분식집\",\"baseText\":\"분식집\"}}";
-        Poster existing = Poster.create(CAMPAIGN_ID, null, "분식집", slots, "old html", "generated-key");
+        Poster existing = Poster.create(CAMPAIGN_ID, "분식집", slots, "old html", "generated-key");
         when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
         Campaign campaign = menuDiscountCampaign();
         setIdUnchecked(campaign, CAMPAIGN_ID);
@@ -506,20 +489,14 @@ class PosterUploadServiceTest {
     }
 
     @Test
-    @DisplayName("포스터가 없거나 템플릿으로 만든 옛 포스터면 쿠폰 조건이 바뀌어도 포스터를 바꾸지 않는다")
-    void 생성_포스터가_아니면_글자를_다시_채우지_않는다() {
+    @DisplayName("포스터가 없으면 쿠폰 조건이 바뀌어도 포스터를 만들지 않는다")
+    void 포스터가_없으면_글자를_다시_채우지_않는다() {
         Campaign campaign = draftCampaign(CampaignStatus.DRAFT);
         setIdUnchecked(campaign, CAMPAIGN_ID);
         when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.empty());
 
         service.refillCouponTexts(campaign, null);
 
-        Poster templatePoster = Poster.create(CAMPAIGN_ID, TEMPLATE_ID, "분식집 - 가을", "{}", "old html", "old-key");
-        when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(templatePoster));
-
-        service.refillCouponTexts(campaign, null);
-
-        assertThat(templatePoster.getHtmlContent()).isEqualTo("old html");
         verify(posterRepository, never()).save(any(Poster.class));
     }
 

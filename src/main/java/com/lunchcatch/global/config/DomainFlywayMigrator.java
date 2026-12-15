@@ -90,7 +90,12 @@ public class DomainFlywayMigrator implements InitializingBean {
                 .locations("classpath:" + BASE_ROOT)
                 .table("flyway_history_base")
                 .baselineOnMigrate(true)
-                .baselineVersion("0")
+                /*
+                 * 이력이 없는 DB 는 V1 을 건너뛰고 V2 부터 돈다.
+                 * V1 은 예전 시험 시드를 지우는 일회성 정리인데 템플릿 표를 읽는다. 그 표는 #66 이 지워 새 DB 에서는 V1 이 실패한다.
+                 * 이미 적용한 DB 는 이력에 V1 이 있어 이 값과 상관없고, 적용된 파일은 고치지 않는다.
+                 */
+                .baselineVersion("1")
                 .placeholders(base.placeholders())
                 .load()
                 .migrate();

@@ -78,7 +78,7 @@ class PosterModerationIntegrationTest extends AbstractCampaignIntegrationTest {
         String slotValues = "{\"eventName\":{\"type\":\"text\",\"value\":\"" + eventName + "\"},"
                 + "\"image\":{\"type\":\"image\",\"value\":\"https://cdn.example.com/a.png\"}}";
         return posterRepository.saveAndFlush(Poster.create(
-                campaign.getId(), null, "김밥천국 - 가을 신메뉴", slotValues, "<div></div>",
+                campaign.getId(), "김밥천국 - 가을 신메뉴", slotValues, "<div></div>",
                 "posters/" + campaign.getId() + "/image.png"));
     }
 }

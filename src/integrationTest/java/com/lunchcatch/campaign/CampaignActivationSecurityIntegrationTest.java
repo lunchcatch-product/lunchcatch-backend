@@ -211,7 +211,7 @@ class CampaignActivationSecurityIntegrationTest extends AbstractCampaignIntegrat
         String slotValues = "{\"eventName\":{\"type\":\"text\",\"value\":\"" + eventName + "\"},"
                 + "\"image\":{\"type\":\"image\",\"value\":\"https://cdn.example.com/a.png\"}}";
         return posterRepository.saveAndFlush(Poster.create(
-                campaignId, null, "김밥천국 - 가을 신메뉴", slotValues, "<div></div>",
+                campaignId, "김밥천국 - 가을 신메뉴", slotValues, "<div></div>",
                 "posters/" + campaignId + "/image.png"));
     }
 
