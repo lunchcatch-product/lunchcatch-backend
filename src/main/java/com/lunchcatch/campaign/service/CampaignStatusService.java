@@ -142,7 +142,7 @@ public class CampaignStatusService {
      * 00:00 시작 배치(#102)가 SCHEDULED 캠페인을 켜기 전에 부른다. 행 잠금을 잡은 뒤 현재 포스터가 있고 그 포스터의 마지막
      * 검수 결과가 PASS 인지 확인한다. 아니면 DRAFT 로 되돌리고 true 를 돌려준다. 호출하는 쪽은 true 면 기존 ACTIVE 를
      * 종료하지 않고 켜지도 않는다. SCHEDULED 가 아니면(그 사이 취소됐거나 이미 켜졌으면) 아무것도 하지 않고 false 를 돌려줘
-     * 이어지는 activate 가 그 상태를 다룬다.
+     * 이어지는 activate 가 그 상태를 다룬다. 되돌렸다는 로그는 이 트랜잭션이 커밋된 뒤에 부르는 쪽이 남긴다.
      *
      * 포스터는 DRAFT 일 때만 고칠 수 있고 SCHEDULED 가 되려면 PASS 가 필요하다. 그래서 정상 흐름에서는 항상 통과하고, 템플릿
      * 포스터와 검수 결과를 지운 마이그레이션(#78)처럼 데이터가 사라진 캠페인만 걸린다.
@@ -151,7 +151,7 @@ public class CampaignStatusService {
      * 보이게 한다. 점주에게 따로 전하는 알림은 공개 계약이 필요해 이 코드에 넣지 않았다.
      */
     @Transactional
-    public boolean revertToDraftIfUnreviewed(Long campaignId, LocalDate businessDate) {
+    public boolean revertToDraftIfUnreviewed(Long campaignId) {
         Campaign campaign = findOrThrow(campaignId);
         if (campaign.getStatus() != CampaignStatus.SCHEDULED) {
             return false;
@@ -162,8 +162,6 @@ public class CampaignStatusService {
         }
         campaign.cancel(LocalDateTime.now(clock));
         log(campaignId, CampaignStatus.SCHEDULED, campaign.getStatus(), ActorType.SYSTEM, reason);
-        log.warn("event=CAMPAIGN_DAILY_START_REVERTED reason=UNREVIEWED_POSTER campaignId={} businessDate={} detail={}",
-                campaignId, businessDate, reason);
         return true;
     }
 

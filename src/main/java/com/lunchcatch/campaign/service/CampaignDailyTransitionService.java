@@ -83,7 +83,10 @@ public class CampaignDailyTransitionService {
         int started = 0;
         for (Campaign campaign : campaigns) {
             try {
-                if (campaignStatusService.revertToDraftIfUnreviewed(campaign.getId(), businessDate)) {
+                if (campaignStatusService.revertToDraftIfUnreviewed(campaign.getId())) {
+                    // 전이 트랜잭션이 커밋된 뒤에 남긴다. 커밋이 실패하면 예외가 여기까지 올라와 이 로그는 찍히지 않는다.
+                    log.warn("event=CAMPAIGN_DAILY_START_REVERTED reason=UNREVIEWED_POSTER campaignId={} businessDate={}",
+                            campaign.getId(), businessDate);
                     continue;
                 }
                 for (Long otherId : campaignRepository.findOtherActiveIdsByStoreId(campaign.getStoreId(), campaign.getId())) {

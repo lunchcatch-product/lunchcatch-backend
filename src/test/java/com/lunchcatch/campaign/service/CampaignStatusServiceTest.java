@@ -394,7 +394,7 @@ class CampaignStatusServiceTest {
         when(campaignRepository.findByIdForUpdate(CAMPAIGN_ID)).thenReturn(Optional.of(campaign));
         when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.empty());
 
-        boolean reverted = service.revertToDraftIfUnreviewed(CAMPAIGN_ID, BUSINESS_DATE);
+        boolean reverted = service.revertToDraftIfUnreviewed(CAMPAIGN_ID);
 
         assertThat(reverted).isTrue();
         assertThat(campaign.getStatus()).isEqualTo(CampaignStatus.DRAFT);
@@ -416,7 +416,7 @@ class CampaignStatusServiceTest {
         when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(poster));
         when(posterModerationResultRepository.findFirstByPosterIdOrderByIdDesc(7L)).thenReturn(Optional.empty());
 
-        boolean reverted = service.revertToDraftIfUnreviewed(CAMPAIGN_ID, BUSINESS_DATE);
+        boolean reverted = service.revertToDraftIfUnreviewed(CAMPAIGN_ID);
 
         assertThat(reverted).isTrue();
         assertThat(campaign.getStatus()).isEqualTo(CampaignStatus.DRAFT);
@@ -433,7 +433,7 @@ class CampaignStatusServiceTest {
         when(posterModerationResultRepository.findFirstByPosterIdOrderByIdDesc(7L)).thenReturn(
                 Optional.of(PosterModerationResult.fail(7L, List.of(ModerationFailReason.RESOLUTION_TOO_LOW))));
 
-        boolean reverted = service.revertToDraftIfUnreviewed(CAMPAIGN_ID, BUSINESS_DATE);
+        boolean reverted = service.revertToDraftIfUnreviewed(CAMPAIGN_ID);
 
         assertThat(reverted).isTrue();
         assertThat(campaign.getStatus()).isEqualTo(CampaignStatus.DRAFT);
@@ -450,7 +450,7 @@ class CampaignStatusServiceTest {
         when(posterModerationResultRepository.findFirstByPosterIdOrderByIdDesc(7L))
                 .thenReturn(Optional.of(PosterModerationResult.pass(7L)));
 
-        boolean reverted = service.revertToDraftIfUnreviewed(CAMPAIGN_ID, BUSINESS_DATE);
+        boolean reverted = service.revertToDraftIfUnreviewed(CAMPAIGN_ID);
 
         assertThat(reverted).isFalse();
         assertThat(campaign.getStatus()).isEqualTo(CampaignStatus.SCHEDULED);
@@ -464,7 +464,7 @@ class CampaignStatusServiceTest {
             CampaignStatus before = campaign.getStatus();
             when(campaignRepository.findByIdForUpdate(CAMPAIGN_ID)).thenReturn(Optional.of(campaign));
 
-            assertThat(service.revertToDraftIfUnreviewed(CAMPAIGN_ID, BUSINESS_DATE)).isFalse();
+            assertThat(service.revertToDraftIfUnreviewed(CAMPAIGN_ID)).isFalse();
             assertThat(campaign.getStatus()).isEqualTo(before);
         }
         verifyNoInteractions(posterRepository, posterModerationResultRepository);
