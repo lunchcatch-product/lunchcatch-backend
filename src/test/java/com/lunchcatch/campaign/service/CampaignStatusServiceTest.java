@@ -22,6 +22,11 @@ import com.lunchcatch.campaign.entity.ActorType;
 import com.lunchcatch.campaign.entity.Campaign;
 import com.lunchcatch.campaign.entity.CampaignStatusLog;
 import com.lunchcatch.campaign.contract.PauseReason;
+import com.lunchcatch.campaign.poster.entity.ModerationFailReason;
+import com.lunchcatch.campaign.poster.entity.Poster;
+import com.lunchcatch.campaign.poster.entity.PosterModerationResult;
+import com.lunchcatch.campaign.poster.repository.PosterModerationResultRepository;
+import com.lunchcatch.campaign.poster.repository.PosterRepository;
 import com.lunchcatch.campaign.repository.CampaignRepository;
 import com.lunchcatch.campaign.repository.CampaignStatusLogRepository;
 import com.lunchcatch.global.entity.BaseTimeEntity;
@@ -62,6 +67,10 @@ class CampaignStatusServiceTest {
     @Mock
     private CampaignStatusLogRepository campaignStatusLogRepository;
     @Mock
+    private PosterRepository posterRepository;
+    @Mock
+    private PosterModerationResultRepository posterModerationResultRepository;
+    @Mock
     private StoreCampaignSummaryUpdater storeCampaignSummaryUpdater;
     @Mock
     private ApplicationEventPublisher events;
@@ -71,7 +80,8 @@ class CampaignStatusServiceTest {
     @BeforeEach
     void setUp() {
         service = new CampaignStatusService(
-                campaignRepository, campaignStatusLogRepository, storeCampaignSummaryUpdater, events, FIXED_CLOCK);
+                campaignRepository, campaignStatusLogRepository, posterRepository, posterModerationResultRepository,
+                storeCampaignSummaryUpdater, events, FIXED_CLOCK);
     }
 
     @Test
@@ -370,6 +380,94 @@ class CampaignStatusServiceTest {
 
             assertThatThrownBy(() -> service.cancel(CAMPAIGN_ID)).isInstanceOf(IllegalStateException.class);
         }
+        verify(campaignStatusLogRepository, never()).save(any());
+    }
+
+    /*
+     * 00:00 시작 배치(#102)가 켜기 전에 포스터와 그 포스터의 마지막 검수 결과를 확인한다. 없거나 PASS 가 아니면 DRAFT 로
+     * 되돌린다. 점주에게 알리는 방법은 임시로 정했다. 되돌린 사유를 SYSTEM 행위자의 상태 변경 로그에 남긴다.
+     */
+    @Test
+    @DisplayName("포스터가 없는 SCHEDULED 캠페인은 DRAFT 로 되돌리고 SYSTEM 행위자와 사유를 로그에 남긴다(#102)")
+    void 임시_포스터가_없는_SCHEDULED는_DRAFT로_되돌리고_사유를_로그에_남긴다() {
+        Campaign campaign = scheduledCampaign();
+        when(campaignRepository.findByIdForUpdate(CAMPAIGN_ID)).thenReturn(Optional.of(campaign));
+        when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.empty());
+
+        boolean reverted = service.revertToDraftIfUnreviewed(CAMPAIGN_ID, BUSINESS_DATE);
+
+        assertThat(reverted).isTrue();
+        assertThat(campaign.getStatus()).isEqualTo(CampaignStatus.DRAFT);
+        CampaignStatusLog log = captureLog();
+        assertThat(log.getFromStatus()).isEqualTo(CampaignStatus.SCHEDULED);
+        assertThat(log.getToStatus()).isEqualTo(CampaignStatus.DRAFT);
+        assertThat(log.getActorType()).isEqualTo(ActorType.SYSTEM);
+        assertThat(log.getReason()).contains("포스터가 없");
+        verify(events, never()).publishEvent(any());
+        verifyNoInteractions(storeCampaignSummaryUpdater);
+    }
+
+    @Test
+    @DisplayName("포스터는 있지만 검수 결과가 없는 SCHEDULED 캠페인은 DRAFT 로 되돌린다(#102)")
+    void 검수_결과가_없는_SCHEDULED는_DRAFT로_되돌린다() {
+        Campaign campaign = scheduledCampaign();
+        when(campaignRepository.findByIdForUpdate(CAMPAIGN_ID)).thenReturn(Optional.of(campaign));
+        Poster poster = poster(7L);
+        when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(poster));
+        when(posterModerationResultRepository.findFirstByPosterIdOrderByIdDesc(7L)).thenReturn(Optional.empty());
+
+        boolean reverted = service.revertToDraftIfUnreviewed(CAMPAIGN_ID, BUSINESS_DATE);
+
+        assertThat(reverted).isTrue();
+        assertThat(campaign.getStatus()).isEqualTo(CampaignStatus.DRAFT);
+        assertThat(captureLog().getReason()).contains("검수 결과가 없");
+    }
+
+    @Test
+    @DisplayName("포스터의 마지막 검수 결과가 FAIL 이면 SCHEDULED 캠페인을 DRAFT 로 되돌린다(#102)")
+    void 마지막_검수가_FAIL인_SCHEDULED는_DRAFT로_되돌린다() {
+        Campaign campaign = scheduledCampaign();
+        when(campaignRepository.findByIdForUpdate(CAMPAIGN_ID)).thenReturn(Optional.of(campaign));
+        Poster poster = poster(7L);
+        when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(poster));
+        when(posterModerationResultRepository.findFirstByPosterIdOrderByIdDesc(7L)).thenReturn(
+                Optional.of(PosterModerationResult.fail(7L, List.of(ModerationFailReason.RESOLUTION_TOO_LOW))));
+
+        boolean reverted = service.revertToDraftIfUnreviewed(CAMPAIGN_ID, BUSINESS_DATE);
+
+        assertThat(reverted).isTrue();
+        assertThat(campaign.getStatus()).isEqualTo(CampaignStatus.DRAFT);
+        assertThat(captureLog().getReason()).contains("PASS 가 아니");
+    }
+
+    @Test
+    @DisplayName("포스터의 마지막 검수 결과가 PASS 이면 되돌리지 않고 로그도 남기지 않는다(#102)")
+    void 마지막_검수가_PASS면_되돌리지_않는다() {
+        Campaign campaign = scheduledCampaign();
+        when(campaignRepository.findByIdForUpdate(CAMPAIGN_ID)).thenReturn(Optional.of(campaign));
+        Poster poster = poster(7L);
+        when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(poster));
+        when(posterModerationResultRepository.findFirstByPosterIdOrderByIdDesc(7L))
+                .thenReturn(Optional.of(PosterModerationResult.pass(7L)));
+
+        boolean reverted = service.revertToDraftIfUnreviewed(CAMPAIGN_ID, BUSINESS_DATE);
+
+        assertThat(reverted).isFalse();
+        assertThat(campaign.getStatus()).isEqualTo(CampaignStatus.SCHEDULED);
+        verify(campaignStatusLogRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("SCHEDULED 가 아니면 포스터를 보지 않고 아무것도 바꾸지 않는다(#102)")
+    void SCHEDULED가_아니면_되돌리기를_건너뛴다() {
+        for (Campaign campaign : List.of(draftCampaign(), activeCampaign(), endedCampaign())) {
+            CampaignStatus before = campaign.getStatus();
+            when(campaignRepository.findByIdForUpdate(CAMPAIGN_ID)).thenReturn(Optional.of(campaign));
+
+            assertThat(service.revertToDraftIfUnreviewed(CAMPAIGN_ID, BUSINESS_DATE)).isFalse();
+            assertThat(campaign.getStatus()).isEqualTo(before);
+        }
+        verifyNoInteractions(posterRepository, posterModerationResultRepository);
         verify(campaignStatusLogRepository, never()).save(any());
     }
 
@@ -741,6 +839,12 @@ class CampaignStatusServiceTest {
         ArgumentCaptor<CampaignStatusChangedEvent> captor = ArgumentCaptor.forClass(CampaignStatusChangedEvent.class);
         verify(events).publishEvent(captor.capture());
         return captor.getValue();
+    }
+
+    private Poster poster(Long posterId) {
+        Poster poster = mock(Poster.class);
+        when(poster.getId()).thenReturn(posterId);
+        return poster;
     }
 
     private Campaign draftCampaign() {

@@ -71,7 +71,10 @@ public class CampaignDailyTransitionService {
 
     /*
      * 집행 시작일이 된 SCHEDULED 캠페인을 ACTIVE 로 바꾸고, 같은 가게에 아직 ACTIVE 인 다른 캠페인은 먼저 ENDED 로
-     * 바꾼다(요구사항명세서 47행). 기존 캠페인을 끝내는 것과 새 캠페인을 켜는 것은 서로 다른 트랜잭션이라, 그 사이에
+     * 바꾼다(요구사항명세서 47행). 켜기 전에 포스터와 그 포스터의 검수 PASS 를 확인하고, 없으면 DRAFT 로 되돌려 켜지도 않고
+     * 기존 ACTIVE 도 종료하지 않는다(#102). 되돌린 캠페인은 시작한 개수에 세지 않는다.
+     *
+     * 기존 캠페인을 끝내는 것과 새 캠페인을 켜는 것은 서로 다른 트랜잭션이라, 그 사이에
      * 실패하면 기존 캠페인만 끝난 채로 남는다. 이 단계가 실패로 끝나고 다시 돌 때 새 캠페인이 이어서 켜진다.
      */
     public int startScheduled(LocalDate businessDate) {
@@ -80,6 +83,9 @@ public class CampaignDailyTransitionService {
         int started = 0;
         for (Campaign campaign : campaigns) {
             try {
+                if (campaignStatusService.revertToDraftIfUnreviewed(campaign.getId(), businessDate)) {
+                    continue;
+                }
                 for (Long otherId : campaignRepository.findOtherActiveIdsByStoreId(campaign.getStoreId(), campaign.getId())) {
                     campaignStatusService.end(otherId, ActorType.SYSTEM, businessDate);
                 }

@@ -2,6 +2,7 @@ package com.lunchcatch.campaign.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -184,6 +185,63 @@ class CampaignDailyTransitionServiceTest {
         InOrder inOrder = inOrder(campaignStatusService);
         inOrder.verify(campaignStatusService).end(5L, ActorType.SYSTEM, BUSINESS_DATE);
         inOrder.verify(campaignStatusService).activate(10L, BUSINESS_DATE);
+    }
+
+    /*
+     * 시작 배치가 포스터와 검수 결과를 확인한다(#102). 확인은 CampaignStatusService 가 행 잠금 아래에서 하고, 이 서비스는
+     * 그 결과가 되돌림이면 기존 ACTIVE 를 종료하지도 켜지도 않는다.
+     */
+    @Test
+    @DisplayName("포스터나 검수 결과가 없어 DRAFT 로 되돌린 캠페인은 켜지 않고 같은 가게의 기존 ACTIVE 도 종료하지 않는다(#102)")
+    void 되돌린_캠페인은_켜지_않고_기존_ACTIVE_도_종료하지_않는다() {
+        Campaign next = campaign(10L, 20L);
+        when(campaignRepository.findToStart(BUSINESS_DATE)).thenReturn(List.of(next));
+        when(campaignStatusService.revertToDraftIfUnreviewed(10L, BUSINESS_DATE)).thenReturn(true);
+
+        int started = service.startScheduled(BUSINESS_DATE);
+
+        assertThat(started).isZero();
+        verify(campaignStatusService, never()).end(anyLong(), any(), any());
+        verify(campaignStatusService, never()).activate(anyLong(), any());
+        verify(campaignRepository, never()).findOtherActiveIdsByStoreId(anyLong(), anyLong());
+    }
+
+    @Test
+    @DisplayName("한 캠페인을 DRAFT 로 되돌려도 나머지 캠페인은 확인한 뒤 기존 ACTIVE 를 종료하고 켠다(#102)")
+    void 하나를_되돌려도_나머지는_확인한_뒤_켠다() {
+        Campaign unreviewed = campaign(10L, 20L);
+        Campaign reviewed = campaign(11L, 21L);
+        when(campaignRepository.findToStart(BUSINESS_DATE)).thenReturn(List.of(unreviewed, reviewed));
+        when(campaignStatusService.revertToDraftIfUnreviewed(10L, BUSINESS_DATE)).thenReturn(true);
+        when(campaignStatusService.revertToDraftIfUnreviewed(11L, BUSINESS_DATE)).thenReturn(false);
+        when(campaignRepository.findOtherActiveIdsByStoreId(21L, 11L)).thenReturn(List.of(5L));
+
+        int started = service.startScheduled(BUSINESS_DATE);
+
+        assertThat(started).isEqualTo(1);
+        InOrder inOrder = inOrder(campaignStatusService);
+        inOrder.verify(campaignStatusService).revertToDraftIfUnreviewed(11L, BUSINESS_DATE);
+        inOrder.verify(campaignStatusService).end(5L, ActorType.SYSTEM, BUSINESS_DATE);
+        inOrder.verify(campaignStatusService).activate(11L, BUSINESS_DATE);
+        verify(campaignStatusService, never()).activate(eq(10L), any());
+    }
+
+    @Test
+    @DisplayName("확인이 실패하면 그 캠페인의 기존 ACTIVE 를 종료하지 않고 나머지를 처리한 뒤 단계를 실패시킨다(#102)")
+    void 확인이_실패하면_기존_ACTIVE_를_종료하지_않고_단계를_실패시킨다() {
+        Campaign first = campaign(10L, 20L);
+        Campaign second = campaign(11L, 21L);
+        when(campaignRepository.findToStart(BUSINESS_DATE)).thenReturn(List.of(first, second));
+        when(campaignRepository.findOtherActiveIdsByStoreId(anyLong(), anyLong())).thenReturn(List.of());
+        doThrow(new IllegalArgumentException("campaign not found: 10"))
+                .when(campaignStatusService).revertToDraftIfUnreviewed(10L, BUSINESS_DATE);
+
+        assertThatThrownBy(() -> service.startScheduled(BUSINESS_DATE))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("START_SCHEDULED").hasMessageContaining("failedCount=1");
+
+        verify(campaignStatusService, never()).activate(eq(10L), any());
+        verify(campaignStatusService).activate(11L, BUSINESS_DATE);
     }
 
     @Test
