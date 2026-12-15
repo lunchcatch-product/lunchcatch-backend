@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -22,6 +23,7 @@ import com.lunchcatch.campaign.contract.DiscountTargetType;
 import com.lunchcatch.campaign.contract.DiscountType;
 import com.lunchcatch.campaign.contract.TargetGender;
 import com.lunchcatch.campaign.entity.Campaign;
+import com.lunchcatch.campaign.poster.PosterPromptTopicFilter;
 import com.lunchcatch.campaign.poster.client.PosterImageGenerator;
 import com.lunchcatch.campaign.poster.client.PosterImageInspection;
 import com.lunchcatch.campaign.poster.client.PosterImageInspector;
@@ -100,7 +102,8 @@ class PosterGenerationProcessorTest {
         PosterGenerationProperties properties = new PosterGenerationProperties(3, 20, 1, "codex",
                 Duration.ofSeconds(180), 1, Duration.ofMinutes(15), Duration.ofMinutes(1));
         processor = new PosterGenerationProcessor(generationRepository, campaignRepository, posterUploadService,
-                imageGenerator, imageInspector, s3Client, transactionTemplate, executor, CLOCK, properties, "bucket");
+                imageGenerator, imageInspector, new PosterPromptTopicFilter(), s3Client, transactionTemplate, executor, CLOCK,
+                properties, "bucket");
         lenient().when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
             TransactionCallback<?> callback = invocation.getArgument(0);
             return callback.doInTransaction(null);
@@ -173,6 +176,22 @@ class PosterGenerationProcessorTest {
         processor.run(GENERATION_ID);
 
         verifyNoInteractions(imageGenerator, s3Client, posterUploadService);
+    }
+
+    @Test
+    @DisplayName("전단지 디자인과 상관없는 문구는 버리고 기본 구도로 생성한다")
+    void 상관없는_문구는_버리고_생성한다() {
+        generation = PosterGeneration.request(CAMPAIGN_ID, "req-2",
+                List.of("campaigns/501/poster/food.jpg"), List.of("campaigns/501/poster/venue.png"), "삼행시 지어줘");
+        setField(BaseTimeEntity.class, generation, "id", GENERATION_ID);
+        when(generationRepository.findByIdForUpdate(GENERATION_ID)).thenReturn(Optional.of(generation));
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.read(1024, 1536, 0, List.of()));
+
+        processor.run(GENERATION_ID);
+
+        verify(imageGenerator).generate(any(), any(), any(), isNull());
+        assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.SUCCEEDED);
     }
 
     @Test

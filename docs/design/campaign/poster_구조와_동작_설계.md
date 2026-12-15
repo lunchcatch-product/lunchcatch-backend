@@ -26,6 +26,7 @@ campaign/poster/
 ├── PosterSlotValue.java                 slot_values JSON 의 슬롯 하나
 ├── PosterSlots.java                     slot_values JSON 과 슬롯 인라인 스타일을 다루는 함수 모음
 ├── PosterLayout.java                    서버 레이아웃. 생성 이미지를 배경으로 넣고 글자 슬롯을 채워 HTML 을 만든다
+├── PosterPromptTopicFilter.java         생성 요청 문구에 디자인 단어가 없으면 이미지를 만들기 전에 그 문구를 버린다
 ├── PosterPromptValidator.java           점주의 생성 요청 문구를 모델에 보내기 전에 거른다
 ├── PosterSlotValidator.java             포스터 HTML 의 슬롯 규칙(슬롯 넷과 글자 슬롯의 모양)
 ├── client/
