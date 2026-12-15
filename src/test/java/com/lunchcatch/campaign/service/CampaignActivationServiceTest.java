@@ -22,6 +22,7 @@ import com.lunchcatch.campaign.poster.dto.PosterModerationOutcome;
 import com.lunchcatch.campaign.poster.entity.ModerationFailReason;
 import com.lunchcatch.campaign.poster.entity.ModerationResult;
 import com.lunchcatch.campaign.poster.entity.Poster;
+import com.lunchcatch.campaign.poster.repository.PosterModerationResultRepository;
 import com.lunchcatch.campaign.poster.repository.PosterRepository;
 import com.lunchcatch.campaign.poster.service.PosterModerationService;
 import com.lunchcatch.campaign.repository.CampaignRepository;
@@ -88,7 +89,8 @@ class CampaignActivationServiceTest {
     @BeforeEach
     void setUp() {
         CampaignStatusService campaignStatusService = new CampaignStatusService(
-                campaignRepository, campaignStatusLogRepository, storeCampaignSummaryUpdater, events, FIXED_CLOCK);
+                campaignRepository, campaignStatusLogRepository, mock(PosterRepository.class),
+                mock(PosterModerationResultRepository.class), storeCampaignSummaryUpdater, events, FIXED_CLOCK);
         service = new CampaignActivationService(
                 campaignRepository, campaignStatusService, posterModerationService, posterRepository,
                 rateLimiter, ownerStatusQuery, FIXED_CLOCK);

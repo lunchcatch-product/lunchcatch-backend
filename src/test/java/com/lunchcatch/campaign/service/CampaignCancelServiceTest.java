@@ -2,6 +2,7 @@ package com.lunchcatch.campaign.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -14,6 +15,8 @@ import com.lunchcatch.campaign.dto.CampaignStatusResponse;
 import com.lunchcatch.campaign.entity.Campaign;
 import com.lunchcatch.campaign.exception.CampaignErrorCode;
 import com.lunchcatch.campaign.exception.CampaignException;
+import com.lunchcatch.campaign.poster.repository.PosterModerationResultRepository;
+import com.lunchcatch.campaign.poster.repository.PosterRepository;
 import com.lunchcatch.campaign.repository.CampaignRepository;
 import com.lunchcatch.campaign.repository.CampaignStatusLogRepository;
 import com.lunchcatch.global.entity.BaseTimeEntity;
@@ -65,7 +68,8 @@ class CampaignCancelServiceTest {
     @BeforeEach
     void setUp() {
         CampaignStatusService campaignStatusService = new CampaignStatusService(
-                campaignRepository, campaignStatusLogRepository, storeCampaignSummaryUpdater, events, FIXED_CLOCK);
+                campaignRepository, campaignStatusLogRepository, mock(PosterRepository.class),
+                mock(PosterModerationResultRepository.class), storeCampaignSummaryUpdater, events, FIXED_CLOCK);
         service = new CampaignCancelService(campaignRepository, campaignStatusService, ownerStatusQuery);
     }
 
