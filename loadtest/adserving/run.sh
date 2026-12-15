@@ -65,7 +65,7 @@ SEED_HISTORY_DAYS="${SEED_HISTORY_DAYS:-30}"
 SEED_HISTORY_ROWS="${SEED_HISTORY_ROWS:-600000}"
 SEED_AREA_KM="${SEED_AREA_KM:-6.3}"
 # 0, 0.0, 00 은 모두 근거리 모드다. 한 번 정규화해 시드와 요청 범위, k6 호환성 검사가 같은 모드를 쓴다
-case "$SEED_AREA_KM" in ''|*[!0-9.]*) echo "SEED_AREA_KM 은 숫자(km)로 준다" >&2; exit 1 ;; esac
+[[ "$SEED_AREA_KM" =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]] || { echo "SEED_AREA_KM 은 숫자(km)로 준다" >&2; exit 1; }
 if [ "$(awk -v a="$SEED_AREA_KM" 'BEGIN { print (a + 0 == 0) }')" = 1 ]; then SEED_AREA_KM=0; fi
 SEED_TIMEOUT="${SEED_TIMEOUT:-900}"
 # version 이 쓰는 값이다(#1306). 그날 00:00 묶음을 다시 돌린다
@@ -217,7 +217,7 @@ seeded_state() {
   have=$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('lt_seed', 'lt_seed_counts')") || return 1
   [ "$have" = 2 ] || return 0
   fp=$(flyway_fp) || return 1
-  mysql -N -e "SELECT CONCAT(s.shape, '|', s.seed_date) FROM lt_seed s WHERE EXISTS (SELECT 1 FROM lt_seed_counts WHERE t = '~flyway:$fp')"
+  mysql -N -e "SELECT CONCAT(s.shape, '|', s.seed_date) FROM lt_seed s WHERE s.state = 'READY' AND EXISTS (SELECT 1 FROM lt_seed_counts WHERE t = '~flyway:$fp')"
 }
 verify_counts() {
   local t was now bad=0 tables
@@ -238,7 +238,10 @@ SH
 # 시험이 쓴 행의 첫 날을 cut 에 둔다. 지난 기록을 넣은 시드(lt_seed)가 있으면 시드 날이다. 없으면 모든 행이 시험의 것이라 아주 이른 날을 둔다
 CUT_SH='cut=1000-01-01
 has_seed=$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '"'"'lt_seed'"'"'")
-if [ "$has_seed" = 1 ]; then cut=$(mysql -N -e "SELECT seed_date FROM lt_seed"); [ -n "$cut" ] || { echo "lt_seed 가 비었다" >&2; exit 1; }; fi'
+if [ "$has_seed" = 1 ]; then
+  cut=$(mysql -N -e "SELECT seed_date FROM lt_seed WHERE state = '"'"'READY'"'"'")
+  [ -n "$cut" ] || { echo "지난 기록의 적재가 끝나지 않았다. seed 를 처음부터 다시 돌린다" >&2; exit 1; }
+fi'
 
 # 꼴에는 생성기 파일의 해시도 넣는다. 다른 생성기가 만든 기록 위에 이 생성기가 만든 회원과 캠페인을 섞지 않는다
 seed_shape() {
@@ -249,45 +252,76 @@ seed_shape() {
 
 seed() {
   step seed
-  local rewind="${SEED_REWIND:-}" shape
-  # 원격 명령에 값을 그대로 싣는다. 표 이름에 쓰는 문자만 받고 DB 를 바꾸기 전에 거른다
-  case "${REWIND_ALLOW:-}" in *[!A-Za-z0-9_\ ]*) die "REWIND_ALLOW 는 표 이름을 공백으로 나눠 준다" ;; esac
+  local shape
   shape=$(seed_shape)
   # 로컬은 지금 작업 트리의 생성기로 로컬 MySQL 에 넣는다
   if [ -n "$LOCAL" ]; then
-    [ -z "$rewind" ] || db_run "$COUNTS_SH
-truncate_empty"
     python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
-      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --shape "$shape" ${rewind:+--rewind} | local_mysql
-    if [ -n "$rewind" ]; then db_run "$COUNTS_SH
-verify_counts"; elif [ "$SEED_HISTORY_DAYS" -gt 0 ]; then db_run "$COUNTS_SH
+      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --shape "$shape" | local_mysql
+    if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then db_run "$COUNTS_SH
 snapshot_counts"; fi
     local_mysql -N -e "select 'member', count(*) from member where member_id >= 30000001;"
     return
   fi
   local after=""
-  if [ -n "$rewind" ]; then after="verify_counts"; elif [ "$SEED_HISTORY_DAYS" -gt 0 ]; then after="snapshot_counts"; fi
+  if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then after="snapshot_counts"; fi
   remote "$(instance app)" "$SEED_TIMEOUT" "set -euo pipefail
 $DB_ENV
-REWIND_ALLOW='${REWIND_ALLOW:-}'
 $COUNTS_SH
-${rewind:+truncate_empty}
 rm -rf /tmp/lt && mkdir -p /tmp/lt && cd /tmp/lt
 cat > gen.py <<'PY'
 $(cat "$ROOT/loadtest/adserving/gen_data.py")
 PY
 docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" --members $members --stores $SEED_STORES --area-km $SEED_AREA_KM \
-  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --shape $shape ${rewind:+--rewind} > seed.sql
+  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --shape $shape > seed.sql
 mysql < seed.sql
 $after
 mysql -N -e \"select 'member', count(*) from member where member_id >= 30000001;
 select 'batch', status from batch_execution_log where business_date = '\$D' and job_name = 'DAILY_0000';\""
 }
 
-# 회차의 출발점이다. 지난 기록을 넣은 같은 꼴의 시드가 있으면 기록을 두고 시험일 행만 되돌리고(rewind), 아니면 데이터베이스를 다시 만들어 시드를 처음부터 넣는다.
-# 버전의 첫 회차는 switch --fresh-db 가 방금 데이터베이스를 새로 만들었으니 시드를 처음부터 넣는다
+#
+# 지난 기록을 두고 시험일 이후의 행만 되돌려 다시 넣는다(rewind). reset_state 가 API 서버와 배치 서버를 모두 멈춘 뒤에 부른다.
+# 서버가 도는 중에 지우면 배치의 릴레이가 지우기 전의 미발행 노출을 정산에 넘기고 API 서버의 쓰기 버퍼가 멈출 때 큐를 저장해 행이 새로 생긴다.
+# 인자는 시드를 넣을 API 서버의 인스턴스 ID 이고 로컬은 비운다. 실패하면 0 이 아닌 값을 돌려주고, reset_state 가 서버를 다시 띄운 뒤 reset_round 가 전체 reset 으로 다시 한다
+#
+rewind_seed() {
+  local id="${1:-}" shape
+  step rewind
+  shape=$(seed_shape) || return 1
+  if [ -n "$LOCAL" ]; then
+    db_run "$COUNTS_SH
+truncate_empty" || return 1
+    python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
+      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --shape "$shape" --rewind | local_mysql || return 1
+    db_run "$COUNTS_SH
+verify_counts"
+    return
+  fi
+  # DB 접속 정보를 읽은 같은 셸에서 서비스를 멈춘다. 서비스를 멈추면 컨테이너가 지워져 그 뒤에는 접속 정보를 읽지 못한다.
+  # REWIND_ALLOW 의 값은 reset_round 가 표 이름에 쓰는 문자만 받도록 걸렀다
+  remote "$id" "$SEED_TIMEOUT" "set -euo pipefail
+$DB_ENV
+systemctl stop $PROJECT
+REWIND_ALLOW='${REWIND_ALLOW:-}'
+$COUNTS_SH
+truncate_empty
+rm -rf /tmp/lt && mkdir -p /tmp/lt && cd /tmp/lt
+cat > gen.py <<'PY'
+$(cat "$ROOT/loadtest/adserving/gen_data.py")
+PY
+docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" --members $members --stores $SEED_STORES --area-km $SEED_AREA_KM \
+  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --shape $shape --rewind > seed.sql
+mysql < seed.sql
+verify_counts"
+}
+
+# 회차의 출발점이다. 지난 기록을 넣은 같은 꼴의 시드가 있으면 서버를 모두 멈추고 기록을 두고 시험일 행만 되돌린다(rewind). 아니면 데이터베이스를 다시 만들어 시드를 처음부터 넣는다.
+# rewind 가 끝나지 않으면 서버를 다시 띄운 뒤 같은 전체 reset 으로 이어 간다. 버전의 첫 회차는 switch --fresh-db 가 방금 데이터베이스를 새로 만들었으니 시드를 처음부터 넣는다
 reset_round() {
   local kept="" want
+  # 읽기만 하는 확인이다. DB 와 서버를 바꾸기 전에 입력과 시드 상태를 본다
+  case "${REWIND_ALLOW:-}" in *[!A-Za-z0-9_\ ]*) die "REWIND_ALLOW 는 표 이름을 공백으로 나눠 준다" ;; esac
   if [ -z "${RESET_KEEP_SERVERS:-}" ] && [ "$SEED_HISTORY_DAYS" -gt 0 ]; then
     kept=$(db_run "$COUNTS_SH
 seeded_state" | tail -1)
@@ -295,17 +329,15 @@ seeded_state" | tail -1)
   # 시드 날이 오늘이 아니면 다시 만든다. 영업일이 바뀌면 전날의 배치 기록이 남고 보관 기간이 지난 접속 위치가 빠지며, 30일의 창이 하루 밀린다
   want="$(seed_shape)|$(TZ=Asia/Seoul date +%F)"
   if [ -n "$kept" ] && [ "$kept" = "$want" ]; then
-    echo "reset 은 지난 기록을 두고 시험일 이후의 행만 되돌린다(rewind)"
-    # 서버를 다시 띄우기 전에 앞 회차의 미발행 노출을 릴레이가 집지 않게 포기로 표시한다. 새 릴레이가 지우기 전의 행을 정산에 넘기지 않는다
-    db_run "$CUT_SH
-mysql -e \"UPDATE impression_log SET dispatch_abandoned_at = NOW(6) WHERE dispatched_at IS NULL AND dispatch_abandoned_at IS NULL AND business_date >= '\$cut'\""
-    reset_state keep-db
-    SEED_REWIND=1 seed
-  else
-    [ -z "$kept" ] || echo "남은 시드($kept)가 지금 값($want)과 달라 데이터베이스를 다시 만든다"
-    reset_state
-    seed
+    echo "reset 은 서버를 모두 멈춘 뒤 지난 기록을 두고 시험일 이후의 행만 되돌린다(rewind)"
+    reset_state keep-db rewind_seed
+    if [ -z "$RESET_HOOK_FAILED" ]; then return; fi
+    echo "rewind 가 끝나지 않아 서버를 다시 띄웠다. 데이터베이스를 다시 만들어 시드를 처음부터 넣는다" >&2
+  elif [ -n "$kept" ]; then
+    echo "남은 시드($kept)가 지금 값($want)과 달라 데이터베이스를 다시 만든다"
   fi
+  reset_state
+  seed
 }
 
 # 버전 폴더는 결과 문서 옆에 시험 이름을 붙여 둔다(부하 시험 문서 8장). 서빙 버전은 이름이 serving- 으로 시작해 그대로 쓴다

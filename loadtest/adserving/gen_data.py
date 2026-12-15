@@ -70,7 +70,8 @@ DELETE FROM feed_visit_daily WHERE business_date >= @cut;
 DELETE FROM wishlist WHERE created_at >= @cut;
 '''
 else:
-    history_delete = '''DELETE FROM impression_log WHERE member_id BETWEEN @lo AND @hi;
+    # 처음부터 넣는 시드는 지우기 전에 기준 표를 먼저 없앤다. 중간에 끊기면 지난 기록이 반쯤 지워진 채 READY 로 남지 않는다
+    history_delete = ('DROP TABLE IF EXISTS lt_seed, lt_seed_counts;\n' if args.history_days > 0 else '') + '''DELETE FROM impression_log WHERE member_id BETWEEN @lo AND @hi;
 DELETE FROM swipe_log WHERE member_id BETWEEN @lo AND @hi;
 DELETE FROM wishlist WHERE member_id BETWEEN @lo AND @hi;
 DELETE FROM serve_log WHERE member_id BETWEEN @lo AND @hi;
@@ -206,6 +207,10 @@ if args.history_days > 0 and not args.rewind:
     cats = ', '.join(q(c) for c in CATEGORIES)
     w(f'''
 -- 8. 지난 기록 {args.history_days}일, 표마다 하루 {n_rows}행
+-- 적재 중에는 LOADING 이다. 끝까지 만들어진 뒤에야 READY 가 되어 rewind, clean, drain 이 지난 기록을 믿는다
+DROP TABLE IF EXISTS lt_seed;
+CREATE TABLE lt_seed (seed_date DATE NOT NULL, shape VARCHAR(200) NOT NULL, state VARCHAR(8) NOT NULL);
+INSERT INTO lt_seed VALUES (@d, {q(args.shape)}, 'LOADING');
 DROP TABLE IF EXISTS lt_digit, lt_seq;
 CREATE TABLE lt_digit (d INT PRIMARY KEY);
 INSERT INTO lt_digit VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9);
@@ -252,9 +257,6 @@ SELECT bd, mid, ROUND({CENTER[0]} + (MOD(mid * 7919, 10007) / 10007 - 0.5) * 2 *
 ''')
     w('DROP TABLE lt_digit, lt_seq;\n')
     # 지난 기록을 넣은 날과 꼴이다. rewind 가 이 날짜 이후의 행만 시험이 쓴 것으로 보고 지운다
-    w(f'''DROP TABLE IF EXISTS lt_seed;
-CREATE TABLE lt_seed (seed_date DATE NOT NULL, shape VARCHAR(200) NOT NULL);
-INSERT INTO lt_seed VALUES (@d, {q(args.shape)});
-''')
+    w("UPDATE lt_seed SET state = 'READY';\n")
 
 print('\n'.join(out))

@@ -263,7 +263,9 @@ SH
 # 그 사이 앱과 배치의 쿼리는 실패한다. 다시 뜨는 동안 헬스체크가 실패해 오토스케일링 그룹이 서버를 바꾸지 않게 교체를 멈춰 둔다(switch 와 같은 방법).
 #
 reset_state() {
-  local svc i id pids rc apps batches keep_db="${1:-}"
+  local svc i id pids rc apps batches keep_db="${1:-}" hook="${2:-}" seed_id stopped
+  # 둘째 인자의 함수(hook)는 keep-db 일 때 서버를 모두 멈춘 뒤에 부른다. 실패하면 서버는 그대로 다시 띄우고 이 값만 남긴다
+  RESET_HOOK_FAILED=""
   #
   # switch --fresh-db 가 방금 데이터베이스를 다시 만들고 모든 서버를 다시 띄웠으면 다시 띄우지 않고 Valkey 만 비운다(#1578).
   # 측정의 첫 회차가 그렇다. 다시 띄우기를 두 번 하면 회차마다 몇 분이 더 든다
@@ -281,7 +283,13 @@ reset_state() {
   if [ -n "$LOCAL" ]; then
     # 첫 인자가 keep-db 면 데이터베이스는 두고 서버만 다시 띄운다. 도메인의 시드가 시험이 쓴 행만 되돌릴 때 호출자가 직접 준다.
     # 환경변수로 받지 않아 다른 도메인의 reset 이 물려받아 데이터베이스를 지키지 않는다
-    if [ "$keep_db" = keep-db ]; then docker stop "$LOCAL_PROJECT-app-1" "$LOCAL_PROJECT-batch-1" > /dev/null; else recreate_database; fi
+    if [ "$keep_db" = keep-db ]; then
+      # 배치(릴레이)를 먼저 멈추고 API(쓰기 버퍼)를 그다음에 멈춘다. API 는 멈추면서 큐에 남은 노출을 저장하므로 hook 은 둘이 모두 멈춘 뒤에 부른다
+      docker stop -t 60 "$LOCAL_PROJECT-batch-1" "$LOCAL_PROJECT-app-1" > /dev/null
+      if [ -n "$hook" ]; then ( "$hook" "" ) || RESET_HOOK_FAILED=1; fi
+    else
+      recreate_database
+    fi
     step restart
     docker start "$LOCAL_PROJECT-app-1" "$LOCAL_PROJECT-batch-1" > /dev/null
     for svc in app batch; do
@@ -298,6 +306,18 @@ reset_state() {
   [ "$keep_db" = keep-db ] || recreate_database
   # shellcheck disable=SC2086
   aws autoscaling suspend-processes --auto-scaling-group-name "$PROJECT-app" --scaling-processes $SCALING_PAUSE
+  if [ "$keep_db" = keep-db ] && [ -n "$hook" ]; then
+    # 배치를 먼저, API 를 그다음에 멈춘다. 시드를 넣을 서버는 hook 이 접속 정보를 읽은 같은 셸에서 멈춘다
+    seed_id=$(printf '%s\n' "$apps" | awk '{print $1; exit}')
+    stopped=1
+    for id in $batches $apps; do
+      [ "$id" = "$seed_id" ] && continue
+      # remote 는 실패하면 종료하므로 하위 셸에서 불러 실패를 받는다
+      ( remote "$id" 600 "set -euo pipefail
+systemctl stop $PROJECT" ) || { stopped=""; break; }
+    done
+    if [ -n "$stopped" ]; then ( "$hook" "$seed_id" ) || RESET_HOOK_FAILED=1; else RESET_HOOK_FAILED=1; fi
+  fi
   step restart
   pids=""; rc=0
   for id in $apps $batches; do
