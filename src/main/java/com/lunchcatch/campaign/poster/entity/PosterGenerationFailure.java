@@ -8,6 +8,7 @@ public enum PosterGenerationFailure {
     GENERATION_FAILED("POSTER-032"),
     GENERATION_REJECTED("POSTER-033"),
     TEXT_NOT_REMOVED("POSTER-034"),
+    IMAGE_UNSAFE("POSTER-035"),
     CAMPAIGN_NOT_DRAFT("CAMPAIGN-006");
 
     private final String code;

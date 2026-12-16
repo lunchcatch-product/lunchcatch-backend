@@ -1,0 +1,21 @@
+# 만든 포스터 이미지를 막는 Rekognition 모더레이션 라벨의 이름이다. 한 줄에 하나이고 대소문자는 가리지 않는다.
+# DetectModerationLabels 가 돌려주는 라벨 이름과 같은 글자여야 한다. 상위 범주(L1)와 하위 범주(L2, L3)를 모두 쓸 수 있다.
+# 상위 범주는 그 아래 어느 라벨이 나와도 함께 나오므로 그 범주를 통째로 막을 때만 적는다.
+# 막는 신뢰도 기준은 이 파일이 아니라 campaign.poster-generation.safety-min-confidence 가 갖는다.
+# 술(Alcohol)과 흡연(Smoking)은 음식점 광고에 정상으로 나올 수 있어 적지 않는다.
+# 상위 범주 Drugs & Tobacco 는 술과 흡연이 같이 묶여 있어 적지 않고, 약물인 하위 라벨만 적는다.
+
+# 노골적 노출. 노출 부위, 성행위, 성 기구가 모두 이 범주 아래에 있다
+Explicit
+
+# 폭력. 무기가 보이기만 하는 것(Weapons)은 주방 도구와 가려지지 않아 적지 않고, 무기나 몸으로 해를 입히는 장면과 유혈, 폭발만 막는다
+Graphic Violence
+
+# 약물. 알약만 막는다
+Pills
+
+# 혐오 상징
+Hate Symbols
+
+# 도박
+Gambling

@@ -176,7 +176,7 @@ class CodexPosterImageGeneratorTest {
     }
 
     private CodexPosterImageGenerator generator(Path codex, Duration timeout) {
-        return new CodexPosterImageGenerator(new PosterGenerationProperties(true, 3, 20, 1, codex.toString(), timeout, 1,
+        return new CodexPosterImageGenerator(new PosterGenerationProperties(true, 3, 20, 1, codex.toString(), timeout, 1, 80f,
                 Duration.ofMinutes(15), Duration.ofMinutes(1)), codexHome());
     }
 

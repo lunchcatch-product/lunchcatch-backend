@@ -6,6 +6,8 @@ import com.lunchcatch.campaign.poster.PosterPromptTopicFilter;
 import com.lunchcatch.campaign.poster.client.PosterImageGenerator;
 import com.lunchcatch.campaign.poster.client.PosterImageInspection;
 import com.lunchcatch.campaign.poster.client.PosterImageInspector;
+import com.lunchcatch.campaign.poster.client.PosterImageSafety;
+import com.lunchcatch.campaign.poster.client.PosterImageSafetyChecker;
 import com.lunchcatch.campaign.poster.config.PosterGenerationProperties;
 import com.lunchcatch.campaign.poster.entity.PosterGeneration;
 import com.lunchcatch.campaign.poster.entity.PosterGenerationFailure;
@@ -54,6 +56,7 @@ public class PosterGenerationProcessor {
     private final PosterUploadService posterUploadService;
     private final PosterImageGenerator imageGenerator;
     private final PosterImageInspector imageInspector;
+    private final PosterImageSafetyChecker imageSafetyChecker;
     private final PosterPromptTopicFilter topicFilter;
     private final S3Client s3Client;
     private final TransactionTemplate transactionTemplate;
@@ -66,7 +69,8 @@ public class PosterGenerationProcessor {
     public PosterGenerationProcessor(
             PosterGenerationRepository generationRepository, CampaignRepository campaignRepository,
             PosterUploadService posterUploadService, PosterImageGenerator imageGenerator,
-            PosterImageInspector imageInspector, PosterPromptTopicFilter topicFilter, S3Client s3Client,
+            PosterImageInspector imageInspector, PosterImageSafetyChecker imageSafetyChecker,
+            PosterPromptTopicFilter topicFilter, S3Client s3Client,
             TransactionTemplate transactionTemplate,
             @Qualifier("posterGenerationExecutor") ExecutorService executor, Clock clock,
             PosterGenerationProperties properties, @Value("${s3.media-bucket}") String mediaBucket) {
@@ -75,6 +79,7 @@ public class PosterGenerationProcessor {
         this.posterUploadService = posterUploadService;
         this.imageGenerator = imageGenerator;
         this.imageInspector = imageInspector;
+        this.imageSafetyChecker = imageSafetyChecker;
         this.topicFilter = topicFilter;
         this.s3Client = s3Client;
         this.transactionTemplate = transactionTemplate;
@@ -168,13 +173,16 @@ public class PosterGenerationProcessor {
     }
 
     /*
-     * 글자가 없는 이미지가 나올 때까지 정한 횟수만큼 다시 만든다. 만든 이미지는 매번 S3 에 올려 Rekognition 이 읽게 한다.
-     * Rekognition 이 실패하면 글자 검사를 건너뛰고 그 이미지를 쓴다. 활성화 때 자동 검수가 다시 본다.
+     * 글자가 없고 안전 검사에 걸리지 않는 이미지가 나올 때까지 정한 횟수만큼 다시 만든다. 만든 이미지는 매번 S3 에 올려 Rekognition 이 읽게 한다.
+     * 두 검사는 다시 만드는 횟수(textRetries)를 함께 쓴다. 따로 세면 Codex 를 최대 두 배로 띄워 정리 작업의 제한 시간을 넘길 수 있다.
+     * 모든 시도에서 걸리면 마지막 시도에서 걸린 쪽이 실패 사유다. 글자가 검출된 이미지는 안전 검사를 부르지 않는다.
+     * Rekognition 이 실패하면 그 검사를 건너뛰고 그 이미지를 쓴다. 글자 검사는 활성화 때 자동 검수가 다시 보지만 안전 검사는 다시 보는 곳이 없다.
      */
     private Generated generateWithoutText(PosterGeneration generation, Path workDir, List<Path> foodPhotos,
             List<Path> venuePhotos, List<String> uploadedKeys) {
         // 전단지와 상관없는 문구는 버리고 기본 구도로 만든다. 저장한 요청의 문구는 바꾸지 않는다
         String prompt = topicFilter.designRequestOrNull(generation.getPrompt());
+        PosterGenerationFailure lastFailure = PosterGenerationFailure.TEXT_NOT_REMOVED;
         for (int attempt = 1; attempt <= textRetries + 1; attempt++) {
             Optional<Path> image = imageGenerator.generate(workDir, foodPhotos, venuePhotos, prompt);
             if (image.isEmpty()) {
@@ -190,20 +198,30 @@ public class PosterGenerationProcessor {
                 case UNREADABLE -> {
                     return Generated.failed(PosterGenerationFailure.GENERATION_FAILED);
                 }
-                case TOOL_FAILURE -> {
+                case TOOL_FAILURE ->
                     log.warn("event=POSTER_GENERATION_TEXT_CHECK_SKIPPED generationId={}", generation.getId());
-                    return Generated.of(objectKey);
-                }
                 case READ -> {
-                    if (inspection.detectedTexts().isEmpty()) {
-                        return Generated.of(objectKey);
+                    if (!inspection.detectedTexts().isEmpty()) {
+                        log.info("event=POSTER_GENERATION_TEXT_DETECTED generationId={} attempt={} lines={}",
+                                generation.getId(), attempt, inspection.detectedTexts().size());
+                        lastFailure = PosterGenerationFailure.TEXT_NOT_REMOVED;
+                        continue;
                     }
-                    log.info("event=POSTER_GENERATION_TEXT_DETECTED generationId={} attempt={} lines={}",
-                            generation.getId(), attempt, inspection.detectedTexts().size());
                 }
             }
+            PosterImageSafety safety = imageSafetyChecker.check(objectKey);
+            if (safety == PosterImageSafety.BLOCKED) {
+                log.info("event=POSTER_GENERATION_IMAGE_UNSAFE generationId={} attempt={}",
+                        generation.getId(), attempt);
+                lastFailure = PosterGenerationFailure.IMAGE_UNSAFE;
+                continue;
+            }
+            if (safety == PosterImageSafety.TOOL_FAILURE) {
+                log.warn("event=POSTER_GENERATION_SAFETY_CHECK_SKIPPED generationId={}", generation.getId());
+            }
+            return Generated.of(objectKey);
         }
-        return Generated.failed(PosterGenerationFailure.TEXT_NOT_REMOVED);
+        return Generated.failed(lastFailure);
     }
 
     /*

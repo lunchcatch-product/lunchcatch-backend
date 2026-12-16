@@ -328,6 +328,9 @@ campaign:
     codex-command: "${POSTER_GENERATION_CODEX_COMMAND:codex}"
     codex-timeout: "${POSTER_GENERATION_CODEX_TIMEOUT:180s}"
     text-retries: "${POSTER_GENERATION_TEXT_RETRIES:1}"
+    # 안전 검사(Rekognition DetectModerationLabels)가 라벨을 받아들이는 최소 신뢰도다. 높을수록 더 많이 통과시킨다.
+    # 막을 라벨은 campaign/safety/blocked-moderation-labels.txt 가 갖는다.
+    safety-min-confidence: "${POSTER_GENERATION_SAFETY_MIN_CONFIDENCE:80}"
     unfinished-timeout: "${POSTER_GENERATION_UNFINISHED_TIMEOUT:15m}"
     # 정리 작업의 실행 간격이다. @Scheduled 가 읽으므로 ISO-8601 로 적는다.
     cleanup-interval: "${POSTER_GENERATION_CLEANUP_INTERVAL:PT1M}"

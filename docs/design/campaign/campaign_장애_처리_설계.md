@@ -10,7 +10,7 @@
 | DB | MySQL(JPA), `campaign`/`store_audience`/`poster`/`poster_generation` 등. `ops.contract.PlatformSettingQueryService.getMinDailyBudget()`(같은 트랜잭션 안의 도메인 간 직접 호출, 외부 API 아님)도 DB 읽기와 같은 처리를 받는다(`#330`). `store.contract.StoreQueryService`(가게명·메뉴명 조회, 포스터 생성, `#376`)도 같은 처리다 |
 | 외부 API | Codex CLI(포스터 생성 처리, `poster/client/PosterImageGenerator`, #44, #46). 서버가 프로세스로 띄우고 Codex 가 이미지 모델을 부른다 |
 | 외부 API | S3(`S3Presigner`, `S3Client`. presigned URL 발급과 `headObject` 확인, 포스터 이미지 업로드, `#376`. 포스터 자동 검수의 `GetObject`, `#535`. 포스터 생성의 사진 받기와 생성 이미지 올리기, #46) |
-| 외부 API | Rekognition(`DetectText`, 포스터 자동 검수, `poster/client/PosterImageInspector`, `#535`. 생성 이미지의 글자 검출, #44) |
+| 외부 API | Rekognition(`DetectText`, 포스터 자동 검수, `poster/client/PosterImageInspector`, `#535`. 생성 이미지의 글자 검출, #44. `DetectModerationLabels`, 생성 이미지의 안전 검사, `poster/client/PosterImageSafetyChecker`, #104) |
 | 캐시 | Valkey(포스터 생성 요청의 점주별 호출 제한, #46). 기본 처리를 따라 멈추면 세지 못할 뿐 막지 않는다. `owner.contract.OwnerStatusQuery`가 쓰는 캐시는 owner 도메인이 소유한다 |
 | 애플리케이션 | 대용량 조회만 훑음(`#341`). 나머지(요청 폭주, graceful shutdown, 다중 서버)는 아직 훑지 않음 |
 | 롤백 안 되는 효과 | 해당 없음(아직 훑지 않음) |
@@ -101,6 +101,23 @@
   lunchcatch-infra 가 맡는다. 인증 방식은 `poster_구조와_동작_설계.md` "8. 외부 API" 가 갖는다.
 
 값과 자세한 처리는 [`poster_구조와_동작_설계.md`](./poster_구조와_동작_설계.md) 7절과 9절이 갖는다.
+
+### 외부 API: 생성 이미지의 안전 검사(Rekognition DetectModerationLabels)
+
+기본 처리는 "멱등한 연산의 재시도 가능한 오류만 재시도하고 한도에서 포기한다"다. 안전 검사(#104)는 생성 처리 안에서
+부르며 아래 지점에서 벗어난다.
+
+- 호출 실패와 시간 초과를 재시도하지 않고, 요청을 실패로 끝내지도 않는다. 안전 검사를 건너뛰고 그 이미지를 쓴다.
+  생성 이미지의 글자 검사(`DetectText`)가 실패할 때와 같은 처리다. `RekognitionConfig` 의 SDK 재시도 끔과 5초 제한도
+  그대로 쓴다.
+- 이 처리는 글자 검사와 위험이 다르다. 글자 검사는 건너뛰어도 활성화 때 자동 검수가 글자 비율을 다시 보지만, 안전
+  검사를 다시 보는 곳은 없다. 사람이 검수하지 않으므로 Rekognition 이 멈춘 동안 만든 이미지는 검사 없이 포스터가
+  될 수 있다. 막는 쪽(`POSTER-032` 로 끝냄)은 Rekognition 장애나 권한 누락이 있으면 모든 생성이 실패하는 대신 부적절한
+  이미지가 나갈 틈이 없다. 지금은 글자 검사와 같게 통과시키는 쪽으로 구현했고, 어느 쪽으로 할지는 사용자 확인을 받는다.
+- 걸렸을 때의 다시 생성은 글자 검사와 횟수(`text-retries`)를 함께 쓴다. 따로 세면 Codex 를 최대 두 배로 띄워
+  정리 작업의 15분 제한을 넘길 수 있다. 계속 걸리면 `POSTER-035` 로 끝낸다.
+- 서버 역할에 `rekognition:DetectModerationLabels` 권한이 없으면 호출이 매번 실패해 위 처리로 모두 통과한다.
+  인프라의 권한이 먼저 반영되어야 한다.
 
 ### 외부 API: 포스터 자동 검수의 S3, Rekognition
 
