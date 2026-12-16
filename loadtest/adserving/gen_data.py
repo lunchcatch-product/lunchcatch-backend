@@ -103,9 +103,16 @@ DELETE FROM wishlist WHERE member_id BETWEEN @lo AND @hi;
 DELETE FROM serve_log WHERE member_id BETWEEN @lo AND @hi;
 DELETE FROM feed_visit_daily WHERE member_id BETWEEN @lo AND @hi;
 '''
+    # 정산, 쿠폰, 분석의 지난 기록(loadtest/billing/past_records.sh)도 지운다. 남기면 같은 DB 에 시드를 다시 넣을 때 쿠폰의 유일 키에 걸린다
     billing_delete = '''DELETE FROM deduction_result WHERE campaign_id BETWEEN @lo AND @hi;
 DELETE FROM budget_daily_plan WHERE campaign_id BETWEEN @lo AND @hi;
 DELETE FROM point_ledger WHERE owner_id BETWEEN @lo AND @hi;
+DELETE h FROM coupon_usage_history h JOIN member_coupon m ON m.member_coupon_id = h.member_coupon_id
+  JOIN coupon_event e ON e.coupon_event_id = m.coupon_event_id WHERE e.campaign_id BETWEEN @lo AND @hi;
+DELETE m FROM member_coupon m JOIN coupon_event e ON e.coupon_event_id = m.coupon_event_id WHERE e.campaign_id BETWEEN @lo AND @hi;
+DELETE i FROM coupon_inventory i JOIN coupon_event e ON e.coupon_event_id = i.coupon_event_id WHERE e.campaign_id BETWEEN @lo AND @hi;
+DELETE FROM coupon_event WHERE campaign_id BETWEEN @lo AND @hi;
+DELETE FROM event_log WHERE event_id LIKE 'lt-past-%';
 '''
 
 w(f'''-- 광고 서빙 부하 시험 원천 데이터(loadtest/adserving/gen_data.py 가 만든다)
