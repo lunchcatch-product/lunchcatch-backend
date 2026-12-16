@@ -10,7 +10,7 @@
 | DB | MySQL(JPA), `campaign`/`store_audience`/`poster`/`poster_generation` 등. `ops.contract.PlatformSettingQueryService.getMinDailyBudget()`(같은 트랜잭션 안의 도메인 간 직접 호출, 외부 API 아님)도 DB 읽기와 같은 처리를 받는다(`#330`). `store.contract.StoreQueryService`(가게명·메뉴명 조회, 포스터 생성, `#376`)도 같은 처리다 |
 | 외부 API | Codex CLI(포스터 생성 처리, `poster/client/PosterImageGenerator`, #44, #46). 서버가 프로세스로 띄우고 Codex 가 이미지 모델을 부른다 |
 | 외부 API | S3(`S3Presigner`, `S3Client`. presigned URL 발급과 `headObject` 확인, 포스터 이미지 업로드, `#376`. 포스터 자동 검수의 `GetObject`, `#535`. 포스터 생성의 사진 받기와 생성 이미지 올리기, #46) |
-| 외부 API | Rekognition(`DetectText`, 포스터 자동 검수, `poster/client/PosterImageInspector`, `#535`. 생성 이미지의 글자 검출, #44) |
+| 외부 API | Rekognition(`DetectText`, 포스터 자동 검수, `poster/client/PosterImageInspector`, `#535`. 생성 이미지의 글자 검출, #44. `DetectModerationLabels`, 생성 이미지의 안전 검사, `poster/client/RekognitionPosterImageSafetyChecker`, #104) |
 | 캐시 | Valkey(포스터 생성 요청의 점주별 호출 제한, #46). 기본 처리를 따라 멈추면 세지 못할 뿐 막지 않는다. `owner.contract.OwnerStatusQuery`가 쓰는 캐시는 owner 도메인이 소유한다 |
 | 애플리케이션 | 대용량 조회만 훑음(`#341`). 나머지(요청 폭주, graceful shutdown, 다중 서버)는 아직 훑지 않음 |
 | 롤백 안 되는 효과 | 해당 없음(아직 훑지 않음) |
@@ -101,6 +101,28 @@
   lunchcatch-infra 가 맡는다. 인증 방식은 `poster_구조와_동작_설계.md` "8. 외부 API" 가 갖는다.
 
 값과 자세한 처리는 [`poster_구조와_동작_설계.md`](./poster_구조와_동작_설계.md) 7절과 9절이 갖는다.
+
+### 외부 API: 생성 이미지의 안전 검사(Rekognition DetectModerationLabels)
+
+기본 처리는 "멱등한 연산의 재시도 가능한 오류만 재시도하고 한도에서 포기한다"다. 안전 검사(#104)는 생성 처리 안에서
+부르며 아래 지점에서 벗어난다.
+
+- 호출 실패와 시간 초과(Rekognition 장애, 권한 누락 포함)는 안전 검사를 건너뛰지 않고 막는다(사용자 확정). 그 이미지를
+  포스터로 쓰지 않고 요청을 `FAILED`(`POSTER-032`)로 끝낸다. 점주에게는 안전 검사가 실패했다는 사정을 알리지 않고
+  `POSTER-032` 의 문구만 보인다. 시도마다 올린 이미지는 모두 지운다.
+- 글자 검사(`DetectText`)는 도구가 실패하면 건너뛰어 다르다. 글자 검사는 활성화 때 자동 검수가 글자 비율을 다시 보지만
+  안전 검사를 다시 보는 곳은 없고 사람도 검수하지 않기 때문이다.
+- 호출 실패는 재시도하지 않고 바로 끝낸다. 이미지의 문제가 아니라 다시 만들어도 같이 실패할 가능성이 높고 Codex 를 한 번 더
+  띄우는 비용만 든다. 점주가 새 `requestId` 로 다시 요청하는 것이 재시도 역할을 한다. `RekognitionConfig` 의 SDK 재시도 끔과
+  5초 제한도 그대로 쓴다.
+- 로그는 `RekognitionPosterImageSafetyChecker` 가 WARN `POSTER_IMAGE_SAFETY_CHECK_FAILED` 로 `objectKey` 와 `FailureLogDetails` 가 뽑은 원인 정보만 남기고 예외 메시지는 남기지 않는다.
+  권한 누락처럼 매번 실패하는 상황을 이 로그로 알아본다. 지표는 #105 에서 더한다.
+- 걸렸을 때의 다시 생성은 글자 검사와 횟수(`text-retries`)를 함께 쓴다. 따로 세면 Codex 를 최대 두 배로 띄워
+  정리 작업의 15분 제한을 넘길 수 있다. 계속 걸리면 `POSTER-035` 로 끝낸다.
+- 로컬에서는 안전 검사 대역(`FakePosterImageSafetyChecker`)이 항상 통과시켜 이 처리를 타지 않는다. 대역은 `local` 과 `test` 프로필에서만 뜨고
+  배포 프로필에는 뜨지 않는다. 실제 Rekognition 호출은 배포 환경에서만 한다.
+- 서버 역할에 `rekognition:DetectModerationLabels` 권한이 없으면 호출이 매번 실패해 모든 생성이 `POSTER-032` 로 끝난다.
+  인프라의 권한이 먼저 반영되어야 한다.
 
 ### 외부 API: 포스터 자동 검수의 S3, Rekognition
 

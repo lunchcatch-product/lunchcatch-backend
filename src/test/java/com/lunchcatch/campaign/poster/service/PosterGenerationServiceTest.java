@@ -92,7 +92,7 @@ class PosterGenerationServiceTest {
 
     private PosterGenerationService serviceWith(boolean enabled) {
         PosterGenerationProperties properties = new PosterGenerationProperties(enabled, 3, 20, 1, "codex",
-                Duration.ofSeconds(180), 1, Duration.ofMinutes(15), Duration.ofMinutes(1));
+                Duration.ofSeconds(180), 1, 80f, Duration.ofMinutes(15), Duration.ofMinutes(1));
         return new PosterGenerationService(generationRepository, campaignRepository, ownerStatusQuery, rateLimiter,
                 promptValidator, posterUploadService, processor, transactionTemplate, CLOCK, properties);
     }

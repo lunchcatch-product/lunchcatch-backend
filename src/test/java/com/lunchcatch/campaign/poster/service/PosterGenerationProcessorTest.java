@@ -28,6 +28,8 @@ import com.lunchcatch.campaign.poster.client.FakePosterImageGenerator;
 import com.lunchcatch.campaign.poster.client.PosterImageGenerator;
 import com.lunchcatch.campaign.poster.client.PosterImageInspection;
 import com.lunchcatch.campaign.poster.client.PosterImageInspector;
+import com.lunchcatch.campaign.poster.client.PosterImageSafety;
+import com.lunchcatch.campaign.poster.client.PosterImageSafetyChecker;
 import com.lunchcatch.campaign.poster.config.PosterGenerationProperties;
 import com.lunchcatch.campaign.poster.entity.PosterGeneration;
 import com.lunchcatch.campaign.poster.entity.PosterGenerationFailure;
@@ -83,6 +85,7 @@ class PosterGenerationProcessorTest {
     @Mock private PosterUploadService posterUploadService;
     @Mock private PosterImageGenerator imageGenerator;
     @Mock private PosterImageInspector imageInspector;
+    @Mock private PosterImageSafetyChecker imageSafetyChecker;
     @Mock private S3Client s3Client;
     @Mock private TransactionTemplate transactionTemplate;
     @Mock private ExecutorService executor;
@@ -101,10 +104,11 @@ class PosterGenerationProcessorTest {
         // 처리기가 S3 에 올리려고 파일을 연다
         result = Files.write(tempDir.resolve("result.png"), new byte[] {1});
         PosterGenerationProperties properties = new PosterGenerationProperties(true, 3, 20, 1, "codex",
-                Duration.ofSeconds(180), 1, Duration.ofMinutes(15), Duration.ofMinutes(1));
+                Duration.ofSeconds(180), 1, 80f, Duration.ofMinutes(15), Duration.ofMinutes(1));
         processor = new PosterGenerationProcessor(generationRepository, campaignRepository, posterUploadService,
-                imageGenerator, imageInspector, new PosterPromptTopicFilter(), s3Client, transactionTemplate, executor, CLOCK,
+                imageGenerator, imageInspector, imageSafetyChecker, new PosterPromptTopicFilter(), s3Client, transactionTemplate, executor, CLOCK,
                 properties, "bucket");
+        lenient().when(imageSafetyChecker.check(anyString())).thenReturn(PosterImageSafety.SAFE);
         lenient().when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
             TransactionCallback<?> callback = invocation.getArgument(0);
             return callback.doInTransaction(null);
@@ -160,10 +164,10 @@ class PosterGenerationProcessorTest {
     @DisplayName("Codex 가 없을 때 뜨는 가짜 생성기로도 이미지를 올리고 포스터를 저장해 SUCCEEDED 로 끝난다 (#106)")
     void 가짜_생성기로도_끝까지_돈다() {
         PosterGenerationProperties properties = new PosterGenerationProperties(true, 3, 20, 1, "",
-                Duration.ofSeconds(180), 1, Duration.ofMinutes(15), Duration.ofMinutes(1));
+                Duration.ofSeconds(180), 1, 80f, Duration.ofMinutes(15), Duration.ofMinutes(1));
         PosterGenerationProcessor withFake = new PosterGenerationProcessor(generationRepository, campaignRepository,
                 posterUploadService, new FakePosterImageGenerator(),
-                imageInspector, new PosterPromptTopicFilter(), s3Client, transactionTemplate, executor, CLOCK,
+                imageInspector, imageSafetyChecker, new PosterPromptTopicFilter(), s3Client, transactionTemplate, executor, CLOCK,
                 properties, "bucket");
         givenInspection(PosterImageInspection.read(400, 600, 0, List.of()));
 
@@ -323,6 +327,98 @@ class PosterGenerationProcessorTest {
 
         verify(imageGenerator, times(1)).generate(any(), any(), any(), any());
         assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.SUCCEEDED);
+    }
+
+    @Test
+    @DisplayName("안전 검사에 걸리면 다시 만들고 다시 만든 이미지가 통과하면 그 시도의 이미지로 저장한다")
+    void 안전_검사에_걸리면_다시_만든다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.read(1024, 1536, 0, List.of()));
+        when(imageSafetyChecker.check(anyString())).thenReturn(PosterImageSafety.BLOCKED, PosterImageSafety.SAFE);
+
+        processor.run(GENERATION_ID);
+
+        verify(imageGenerator, times(2)).generate(any(), any(), any(), any());
+        verify(posterUploadService).saveGeneratedPoster(CAMPAIGN_ID, texts, "campaigns/501/poster/generated/31-2.png");
+        assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.SUCCEEDED);
+        assertThat(deletedKeys()).containsExactly("campaigns/501/poster/generated/31-1.png");
+    }
+
+    @Test
+    @DisplayName("안전 검사에 계속 걸리면 POSTER-035 로 끝내고 올린 이미지를 모두 지운다")
+    void 안전_검사에_계속_걸리면_실패로_끝낸다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.read(1024, 1536, 0, List.of()));
+        when(imageSafetyChecker.check(anyString())).thenReturn(PosterImageSafety.BLOCKED);
+
+        processor.run(GENERATION_ID);
+
+        verify(imageGenerator, times(2)).generate(any(), any(), any(), any());
+        assertFailed("POSTER-035");
+        verify(posterUploadService, never()).saveGeneratedPoster(any(), any(), any());
+        assertThat(deletedKeys()).containsExactly(
+                "campaigns/501/poster/generated/31-1.png", "campaigns/501/poster/generated/31-2.png");
+    }
+
+    @Test
+    @DisplayName("글자 검사와 안전 검사는 다시 만드는 횟수를 함께 쓴다. 마지막 시도에서 걸린 쪽이 실패 사유다")
+    void 재시도_횟수를_함께_쓴다() {
+        givenGenerated(Optional.of(result));
+        when(imageInspector.inspect(anyString())).thenReturn(
+                PosterImageInspection.read(1024, 1536, 0, List.of()),
+                PosterImageInspection.read(1024, 1536, 0.1, List.of("SALE")));
+        when(imageSafetyChecker.check(anyString())).thenReturn(PosterImageSafety.BLOCKED);
+
+        processor.run(GENERATION_ID);
+
+        verify(imageGenerator, times(2)).generate(any(), any(), any(), any());
+        assertFailed("POSTER-034");
+    }
+
+    @Test
+    @DisplayName("글자가 검출된 이미지는 안전 검사를 부르지 않는다")
+    void 글자가_있으면_안전_검사를_부르지_않는다() {
+        givenGenerated(Optional.of(result));
+        when(imageInspector.inspect(anyString())).thenReturn(
+                PosterImageInspection.read(1024, 1536, 0.1, List.of("SALE")),
+                PosterImageInspection.read(1024, 1536, 0, List.of()));
+
+        processor.run(GENERATION_ID);
+
+        verify(imageSafetyChecker, times(1)).check("campaigns/501/poster/generated/31-2.png");
+    }
+
+    @Test
+    @DisplayName("글자 검사 도구가 실패해도 안전 검사는 한다")
+    void 글자_검사가_실패해도_안전_검사는_한다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.toolFailure());
+        when(imageSafetyChecker.check(anyString())).thenReturn(PosterImageSafety.BLOCKED);
+
+        processor.run(GENERATION_ID);
+
+        assertFailed("POSTER-035");
+    }
+
+    @Test
+    @DisplayName("안전 검사 호출이 실패하면 이미지를 쓰지 않고 다시 만들지도 않고 POSTER-032 로 끝내며 올린 이미지를 지운다")
+    void 안전_검사_도구가_실패하면_실패로_끝낸다() {
+        givenGenerated(Optional.of(result));
+        givenInspection(PosterImageInspection.read(1024, 1536, 0, List.of()));
+        when(imageSafetyChecker.check(anyString())).thenReturn(PosterImageSafety.TOOL_FAILURE);
+
+        processor.run(GENERATION_ID);
+
+        verify(imageGenerator, times(1)).generate(any(), any(), any(), any());
+        assertFailed("POSTER-032");
+        verify(posterUploadService, never()).saveGeneratedPoster(any(), any(), any());
+        assertThat(deletedKeys()).containsExactly("campaigns/501/poster/generated/31-1.png");
+    }
+
+    @Test
+    @DisplayName("POSTER-035 의 실패 사유 코드는 명세서와 같다")
+    void 안전_검사_실패_코드() {
+        assertThat(PosterGenerationFailure.IMAGE_UNSAFE.code()).isEqualTo("POSTER-035");
     }
 
     @Test

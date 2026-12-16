@@ -47,7 +47,7 @@ class PosterGenerationRateLimiterTest {
     @BeforeEach
     void setUp() {
         PosterGenerationProperties properties = new PosterGenerationProperties(true, 3, 20, 1, "codex",
-                Duration.ofSeconds(180), 1, Duration.ofMinutes(15), Duration.ofMinutes(1));
+                Duration.ofSeconds(180), 1, 80f, Duration.ofMinutes(15), Duration.ofMinutes(1));
         rateLimiter = new PosterGenerationRateLimiter(redisTemplate, CLOCK, properties);
     }
 
