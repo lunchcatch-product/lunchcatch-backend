@@ -38,19 +38,28 @@ public class PosterImageRetentionJob implements StandaloneJob {
             log.info("event=POSTER_IMAGE_RETENTION_SKIPPED reason=ALREADY_CLAIMED businessDate={}", businessDate);
             return;
         }
-        int deleted;
+        executions.succeed(JOB_NAME, businessDate, purgeOrClose(businessDate));
+    }
+
+    private int purgeOrClose(LocalDate businessDate) {
         try {
-            deleted = retention.purge();
+            return retention.purge();
         } catch (RuntimeException failure) {
-            try {
-                executions.fail(JOB_NAME, businessDate, FailureLogDetails.from(failure).toString());
-            } catch (RuntimeException recordFailure) {
-                failure.addSuppressed(recordFailure);
-            }
-            // 공통 스케줄러 관측이 실패를 인식하고 마지막 성공 시각을 갱신하지 않게 한다
-            throw failure;
+            throw closeAsFailed(businessDate, failure);
         }
-        executions.succeed(JOB_NAME, businessDate, deleted);
+    }
+
+    /*
+     * 점유한 행을 실패로 닫고 원래 예외를 돌려준다. 기록하다 터지면 그 예외는 원래 예외에 덧붙인다.
+     * 던진 예외를 공통 스케줄러 관측이 보고 마지막 성공 시각을 갱신하지 않는다.
+     */
+    private RuntimeException closeAsFailed(LocalDate businessDate, RuntimeException failure) {
+        try {
+            executions.fail(JOB_NAME, businessDate, FailureLogDetails.from(failure).toString());
+        } catch (RuntimeException recordFailure) {
+            failure.addSuppressed(recordFailure);
+        }
+        return failure;
     }
 
     @Override
@@ -60,7 +69,7 @@ public class PosterImageRetentionJob implements StandaloneJob {
 
     @Override
     public void run(LocalDate businessDate, int attemptNo) {
-        runCounting(businessDate, attemptNo);
+        retention.purge();
     }
 
     /*
