@@ -48,6 +48,7 @@ public class PosterGenerationService {
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
     private final Duration unfinishedTimeout;
+    private final boolean enabled;
 
     public PosterGenerationService(
             PosterGenerationRepository generationRepository, CampaignRepository campaignRepository,
@@ -65,6 +66,7 @@ public class PosterGenerationService {
         this.transactionTemplate = transactionTemplate;
         this.clock = clock;
         this.unfinishedTimeout = properties.unfinishedTimeout();
+        this.enabled = properties.enabled();
     }
 
     public PosterGenerationResponse request(Long ownerId, Long campaignId, PosterGenerationRequest request) {
@@ -80,11 +82,20 @@ public class PosterGenerationService {
         requireDraft(campaign);
         rateLimiter.checkLimit(ownerId);
         validatePhotoCount(request);
+        /*
+         * 꺼져 있어도 요청 문구와 사진 키의 범위는 검사한다. 검사하지 않은 값이 실패 기록에 남지 않게 하려는 것이다.
+         * S3 확인(HeadObject)만 건너뛰어 S3 가 멈춰도 POSTER-032 로 끝낼 수 있다. 사진 개수는 저장하는 행의 불변식이라 먼저 본다.
+         */
         if (request.prompt() != null) {
             promptValidator.validate(request.prompt());
         }
-        request.foodImageKeys().forEach(key -> posterUploadService.verifyUploadedPhoto(campaignId, key));
-        request.venueImageKeys().forEach(key -> posterUploadService.verifyUploadedPhoto(campaignId, key));
+        if (enabled) {
+            request.foodImageKeys().forEach(key -> posterUploadService.verifyUploadedPhoto(campaignId, key));
+            request.venueImageKeys().forEach(key -> posterUploadService.verifyUploadedPhoto(campaignId, key));
+        } else {
+            request.foodImageKeys().forEach(key -> posterUploadService.validatePhotoKey(campaignId, key));
+            request.venueImageKeys().forEach(key -> posterUploadService.validatePhotoKey(campaignId, key));
+        }
 
         Saved saved = transactionTemplate.execute(status -> save(ownerId, campaignId, request));
         if (saved.created()) {
@@ -132,6 +143,12 @@ public class PosterGenerationService {
         }
         PosterGeneration generation = generationRepository.save(PosterGeneration.request(campaignId,
                 request.requestId(), request.foodImageKeys(), request.venueImageKeys(), request.prompt()));
+        if (!enabled) {
+            // 끈 동안 온 요청이다. POSTER-032 는 요청이 끝난 뒤의 실패 코드라 HTTP 오류로 보내지 않고 FAILED 로 접수한다.
+            generation.reject(PosterGenerationFailure.GENERATION_FAILED, LocalDateTime.now(clock));
+            log.warn("event=POSTER_GENERATION_DISABLED generationId={} campaignId={}", generation.getId(), campaignId);
+            return new Saved(generation, false);
+        }
         return new Saved(generation, true);
     }
 

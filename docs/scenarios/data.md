@@ -8,7 +8,7 @@
 
 | 항목 | 개수 |
 |---|---|
-| 묶음 | 258 (기본 세계 165, 실행으로 만듦 34, 확인 전용 59) |
+| 묶음 | 257 (기본 세계 164, 실행으로 만듦 34, 확인 전용 59) |
 | 시나리오 | 1,188 (묶음이 붙은 것 804, 데이터가 아닌 것 384) |
 | 데이터가 아닌 시나리오 | NONE:장애 167, NONE:입력 123, NONE:없음 54, NONE:외부 22, NONE:시각 18 |
 
@@ -50,7 +50,6 @@
 | `MEM.UNLINK_FAILURE_PENDING` | `MEM.UNLINK_PENDING` |
 | `PST.PASSED` | `PST.POSTER_PASSED`, `PST.PUBLISHED` |
 | `STO.NOT_FINALIZED` | `STO.UNFINALIZED` |
-| `TPL.PUBLISHED_ACTIVE` | `TPL.PUBLISHED`, `TPL.TEMPLATE_ACTIVE` |
 
 ## MEM 회원 (19)
 
@@ -157,15 +156,9 @@
 
 | 묶음 | 분류 | 뜻 | 테이블과 핵심 값 | 제약 | 날짜 | 권장 개수 | 시나리오 수 |
 |---|---|---|---|---|---|---|---|
-| `PST.PASSED` | 기본 세계 | 캠페인 3001 의 검수 통과 포스터 | poster: campaign_id=3001, template_id=TPL.PUBLISHED_ACTIVE 의 id, title='런치김밥 10% 할인', slot_values='{"title":{"type":"TEXT","value":"런치김밥"}}', html_content='<div>...</div>', image_object_key='posters/3001/menu.jpg'. poster_moderation_result(poster_id, result='PASS', reason=NULL) | uk_poster_campaign_id, fk_poster_campaign, fk_poster_template, image_object_key NOT NULL, chk_poster_moderation_result. 먼저 넣을 묶음: CMP.ACTIVE, TPL.PUBLISHED_ACTIVE | created_at D-31 | 1 | 24 |
-| `PST.SAVED` | 기본 세계 | 저장된 포스터, 검수 전 | poster: campaign_id = DRAFT 캠페인, template_id = TPL.PUBLISHED_ACTIVE, title, slot_values JSON(가게명, 할인, 기간 MM.dd~MM.dd, image), html_content, image_object_key(S3 에 실제 객체 필요, 200x200 이상). poster_moderation_result 없음 | uk_poster_campaign_id(캠페인당 1), fk_poster_campaign, fk_poster_template, image_object_key NOT NULL | 당일 | 포스터 1 | 5 |
+| `PST.PASSED` | 기본 세계 | 캠페인 3001 의 검수 통과 포스터 | poster: campaign_id=3001, title='런치김밥 10% 할인', slot_values='{"title":{"type":"TEXT","value":"런치김밥"}}', html_content='<div>...</div>', image_object_key='posters/3001/menu.jpg'. poster_moderation_result(poster_id, result='PASS', reason=NULL) | uk_poster_campaign_id, fk_poster_campaign, image_object_key NOT NULL, chk_poster_moderation_result. 먼저 넣을 묶음: CMP.ACTIVE | created_at D-31 | 1 | 24 |
+| `PST.SAVED` | 기본 세계 | 저장된 포스터, 검수 전 | poster: campaign_id = DRAFT 캠페인, title, slot_values JSON(가게명, 할인, 기간 MM.dd~MM.dd, image), html_content, image_object_key(S3 에 실제 객체 필요, 200x200 이상). poster_moderation_result 없음 | uk_poster_campaign_id(캠페인당 1), fk_poster_campaign, image_object_key NOT NULL | 당일 | 포스터 1 | 5 |
 | `PST.SAVED_FAILING` | 기본 세계 | 자동 검수 기준에 못 미치는 포스터 | PST.SAVED 와 같고 slot_values 와 html_content 에 campaign/moderation/forbidden-expressions.txt 의 금지 표현, 또는 image_object_key 가 200x200 미만 이미지나 글자 비율 0.5 초과 이미지 | PST.SAVED 와 같음 | 당일 | 포스터 1 | 1 |
-
-## TPL 템플릿 (1)
-
-| 묶음 | 분류 | 뜻 | 테이블과 핵심 값 | 제약 | 날짜 | 권장 개수 | 시나리오 수 |
-|---|---|---|---|---|---|---|---|
-| `TPL.PUBLISHED_ACTIVE` | 기본 세계 | 옛 포스터가 가리키는 게시된 템플릿 | template: template_id=4004, name='게시 기본형', status='PUBLISHED', html_content=게시 버전 HTML, published_at=D-10, published_version_number=2, active=1, activated_by=2, activated_at=D-10. template_version 2행(version_number=1, 2) 모두 deleted_at=D-10(게시 때 소프트 삭제, 04:00 정리 전). template_quota 는 마이그레이션이 넣은 1행을 UPDATE 해 current_count = template 행 수로 맞춘다(행을 더 넣지 않는다) | chk_template_status(PUBLISHED 면 published_at, published_version_number 값), uk_template_version_request_id. 먼저 넣을 묶음: ADM.ADMIN_ACTIVE | published_at D-10, deleted_at D-10 | 1 템플릿 + 2 버전 | 28 |
 
 ## ADS 광고 서빙 (15)
 

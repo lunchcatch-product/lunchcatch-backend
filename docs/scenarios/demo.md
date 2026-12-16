@@ -95,7 +95,6 @@
 | 계정 | 넣는 것 | 묶음 |
 |---|---|---|
 | `demo-admin`, `superadmin` | 관리자 계정 | `ADM.ADMIN_ACTIVE`, `ADM.SUPER_ADMIN_ACTIVE` |
-| (공통) | 대비용 게시 템플릿은 기본 세계의 게시 활성 템플릿(`R__templates_posters.sql`, 받은 디자인으로 바꾼다)을 쓴다. 0막 Bedrock 이 늦거나 실패하면 쓴다 | `TPL.PUBLISHED_ACTIVE` |
 | `demo-owner` | 강남역 둘레 확정 가게(로고, 매장 사진 3, 메뉴 3 과 사진, 브레이크 있는 영업시간, 수요일 영업) | `STO.FINALIZED_FULL` |
 | | 진행 중 캠페인 1(대상 ALL, 연령 전부, 반경 1000, 전 메뉴 3,000원, 수량 50, 사용 11:30 ~ 15:00, 기간 D-14 ~ D+14)과 검수 통과 포스터 | `CMP.ACTIVE`, `PST.PASSED` |
 | | 끝난 캠페인 3(D-60 ~ D-15)과 리포트. 캠페인 비교에 쓴다 | `CMP.ENDED`, `ANA.REPORT_DAYS` |

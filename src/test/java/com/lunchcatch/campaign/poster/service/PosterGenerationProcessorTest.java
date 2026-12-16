@@ -24,6 +24,7 @@ import com.lunchcatch.campaign.contract.DiscountType;
 import com.lunchcatch.campaign.contract.TargetGender;
 import com.lunchcatch.campaign.entity.Campaign;
 import com.lunchcatch.campaign.poster.PosterPromptTopicFilter;
+import com.lunchcatch.campaign.poster.client.FakePosterImageGenerator;
 import com.lunchcatch.campaign.poster.client.PosterImageGenerator;
 import com.lunchcatch.campaign.poster.client.PosterImageInspection;
 import com.lunchcatch.campaign.poster.client.PosterImageInspector;
@@ -99,7 +100,7 @@ class PosterGenerationProcessorTest {
     void setUp() throws IOException {
         // 처리기가 S3 에 올리려고 파일을 연다
         result = Files.write(tempDir.resolve("result.png"), new byte[] {1});
-        PosterGenerationProperties properties = new PosterGenerationProperties(3, 20, 1, "codex",
+        PosterGenerationProperties properties = new PosterGenerationProperties(true, 3, 20, 1, "codex",
                 Duration.ofSeconds(180), 1, Duration.ofMinutes(15), Duration.ofMinutes(1));
         processor = new PosterGenerationProcessor(generationRepository, campaignRepository, posterUploadService,
                 imageGenerator, imageInspector, new PosterPromptTopicFilter(), s3Client, transactionTemplate, executor, CLOCK,
@@ -153,6 +154,24 @@ class PosterGenerationProcessorTest {
         verify(s3Client).putObject(put.capture(), any(RequestBody.class));
         assertThat(put.getValue().contentType()).isEqualTo("image/png");
         verify(s3Client, never()).deleteObject(any(DeleteObjectRequest.class));
+    }
+
+    @Test
+    @DisplayName("Codex 가 없을 때 뜨는 가짜 생성기로도 이미지를 올리고 포스터를 저장해 SUCCEEDED 로 끝난다 (#106)")
+    void 가짜_생성기로도_끝까지_돈다() {
+        PosterGenerationProperties properties = new PosterGenerationProperties(true, 3, 20, 1, "",
+                Duration.ofSeconds(180), 1, Duration.ofMinutes(15), Duration.ofMinutes(1));
+        PosterGenerationProcessor withFake = new PosterGenerationProcessor(generationRepository, campaignRepository,
+                posterUploadService, new FakePosterImageGenerator(),
+                imageInspector, new PosterPromptTopicFilter(), s3Client, transactionTemplate, executor, CLOCK,
+                properties, "bucket");
+        givenInspection(PosterImageInspection.read(400, 600, 0, List.of()));
+
+        withFake.run(GENERATION_ID);
+
+        assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.SUCCEEDED);
+        verify(posterUploadService).saveGeneratedPoster(CAMPAIGN_ID, texts, "campaigns/501/poster/generated/31-1.png");
+        verify(s3Client).putObject(any(PutObjectRequest.class), any(RequestBody.class));
     }
 
     @Test

@@ -80,10 +80,7 @@ class PosterGenerationServiceTest {
 
     @BeforeEach
     void setUp() {
-        PosterGenerationProperties properties = new PosterGenerationProperties(3, 20, 1, "codex",
-                Duration.ofSeconds(180), 1, Duration.ofMinutes(15), Duration.ofMinutes(1));
-        service = new PosterGenerationService(generationRepository, campaignRepository, ownerStatusQuery, rateLimiter,
-                promptValidator, posterUploadService, processor, transactionTemplate, CLOCK, properties);
+        service = serviceWith(true);
         lenient().when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
             TransactionCallback<?> callback = invocation.getArgument(0);
             return callback.doInTransaction(null);
@@ -91,6 +88,69 @@ class PosterGenerationServiceTest {
         lenient().when(ownerStatusQuery.findCurrentStatus(OWNER_ID)).thenReturn(Optional.of(OwnerAccountStatus.ACTIVE));
         lenient().when(generationRepository.findByCampaignIdAndRequestId(CAMPAIGN_ID, REQUEST_ID))
                 .thenReturn(Optional.empty());
+    }
+
+    private PosterGenerationService serviceWith(boolean enabled) {
+        PosterGenerationProperties properties = new PosterGenerationProperties(enabled, 3, 20, 1, "codex",
+                Duration.ofSeconds(180), 1, Duration.ofMinutes(15), Duration.ofMinutes(1));
+        return new PosterGenerationService(generationRepository, campaignRepository, ownerStatusQuery, rateLimiter,
+                promptValidator, posterUploadService, processor, transactionTemplate, CLOCK, properties);
+    }
+
+    @Test
+    @DisplayName("생성을 끄면 호출 제한과 문구와 사진 키 범위를 검사한 뒤 요청을 FAILED POSTER-032 로 저장하고, S3 와 처리기는 부르지 않는다 (임시 결정 #106)")
+    void 임시_생성을_끄면_접수하고_바로_POSTER_032_로_끝낸다() {
+        service = serviceWith(false);
+        givenDraftCampaign();
+        when(generationRepository.save(any(PosterGeneration.class))).thenAnswer(invocation -> {
+            PosterGeneration generation = invocation.getArgument(0);
+            setBaseFields(generation, GENERATION_ID, NOW);
+            return generation;
+        });
+
+        PosterGenerationResponse response = service.request(OWNER_ID, CAMPAIGN_ID, request("따뜻한 가을 느낌"));
+
+        assertThat(response.generationId()).isEqualTo(GENERATION_ID);
+        assertThat(response.status()).isEqualTo(PosterGenerationStatus.FAILED);
+        assertThat(response.errorCode()).isEqualTo("POSTER-032");
+        assertThat(response.finishedAt()).isEqualTo(NOW.atZone(ClockConfig.ZONE).toOffsetDateTime());
+        verify(processor, never()).dispatch(anyLong());
+        verify(rateLimiter).checkLimit(OWNER_ID);
+        verify(promptValidator).validate("따뜻한 가을 느낌");
+        verify(posterUploadService).validatePhotoKey(CAMPAIGN_ID, FOOD_KEY);
+        verify(posterUploadService).validatePhotoKey(CAMPAIGN_ID, VENUE_KEY);
+        verify(posterUploadService, never()).verifyUploadedPhoto(anyLong(), anyString());
+    }
+
+    @Test
+    @DisplayName("생성을 꺼도 점주와 캠페인 상태 검사는 그대로 한다 (임시 결정 #106)")
+    void 임시_생성을_꺼도_캠페인이_DRAFT_가_아니면_CAMPAIGN_006_이다() {
+        service = serviceWith(false);
+        Campaign campaign = campaign(OWNER_ID);
+        setStatus(campaign, CampaignStatus.SCHEDULED);
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign));
+
+        assertErrorCode(() -> service.request(OWNER_ID, CAMPAIGN_ID, request(null)),
+                CampaignErrorCode.CAMPAIGN_STATE_NOT_ALLOWED);
+
+        verify(generationRepository, never()).save(any(PosterGeneration.class));
+        verify(processor, never()).dispatch(anyLong());
+    }
+
+    @Test
+    @DisplayName("생성을 껐을 때 같은 requestId 로 다시 보내면 처음 요청을 그대로 돌려준다 (임시 결정 #106)")
+    void 임시_생성을_껐을_때도_같은_requestId_는_처음_요청을_돌려준다() {
+        service = serviceWith(false);
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign(OWNER_ID)));
+        PosterGeneration existing = generation(PosterGenerationStatus.RUNNING);
+        when(generationRepository.findByCampaignIdAndRequestId(CAMPAIGN_ID, REQUEST_ID))
+                .thenReturn(Optional.of(existing));
+
+        PosterGenerationResponse response = service.request(OWNER_ID, CAMPAIGN_ID, request(null));
+
+        assertThat(response.status()).isEqualTo(PosterGenerationStatus.RUNNING);
+        verify(generationRepository, never()).save(any(PosterGeneration.class));
+        verifyNoInteractions(processor);
     }
 
     @Test

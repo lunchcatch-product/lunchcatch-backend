@@ -39,6 +39,29 @@ class PosterGenerationTest {
     }
 
     @Test
+    @DisplayName("접수하지 않고 거절한 요청은 시작 없이 FAILED 와 사유 코드, 끝난 시각을 갖는다 (임시 결정 #106)")
+    void 임시_접수하지_않고_거절할_수_있다() {
+        PosterGeneration generation = request();
+
+        generation.reject(PosterGenerationFailure.GENERATION_FAILED, NOW);
+
+        assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.FAILED);
+        assertThat(generation.getErrorCode()).isEqualTo("POSTER-032");
+        assertThat(generation.getStartedAt()).isNull();
+        assertThat(generation.getFinishedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    @DisplayName("PENDING 이 아니면 거절하지 못한다")
+    void PENDING_이_아니면_거절하지_못한다() {
+        PosterGeneration running = request();
+        running.start(NOW);
+
+        assertThatThrownBy(() -> running.reject(PosterGenerationFailure.GENERATION_FAILED, NOW))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     @DisplayName("PENDING 이 아니면 시작하지 못하고, RUNNING 이 아니면 끝내지 못한다")
     void 순서를_건너뛰지_못한다() {
         PosterGeneration pending = request();

@@ -358,6 +358,23 @@ class PosterUploadServiceTest {
     }
 
     @Test
+    @DisplayName("키 범위만 보는 검사는 이 캠페인의 키를 S3 를 부르지 않고 통과시킨다 (#106)")
+    void 키_범위_검사는_이_캠페인의_키를_통과시킨다() {
+        service.validatePhotoKey(CAMPAIGN_ID, OBJECT_KEY);
+
+        verifyNoInteractions(s3Client);
+    }
+
+    @Test
+    @DisplayName("키 범위만 보는 검사는 다른 캠페인의 키를 POSTER-019 로 거부한다 (#106)")
+    void 키_범위_검사는_다른_캠페인의_키를_거부한다() {
+        assertThatThrownBy(() -> service.validatePhotoKey(CAMPAIGN_ID, "campaigns/999/poster/a.jpg"))
+                .isInstanceOfSatisfying(CampaignException.class, e ->
+                        assertThat(e.getErrorCode()).isEqualTo(PosterErrorCode.POSTER_IMAGE_OBJECT_KEY_INVALID));
+        verifyNoInteractions(s3Client);
+    }
+
+    @Test
     @DisplayName("생성 요청의 사진이 올라가 있지 않으면 POSTER-016 으로 거부한다")
     void 생성_요청의_사진이_없으면_거부한다() {
         when(s3Client.headObject(any(HeadObjectRequest.class)))

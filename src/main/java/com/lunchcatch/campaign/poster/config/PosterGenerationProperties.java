@@ -1,6 +1,5 @@
 package com.lunchcatch.campaign.poster.config;
 
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
@@ -11,10 +10,11 @@ import org.springframework.validation.annotation.Validated;
 /**
  * 포스터 생성(#46)의 설정이다. 키는 {@code campaign.poster-generation.*} 이다.
  *
+ * @param enabled            꺼져 있으면 접수 단계에서 모델을 부르지 않고 요청을 POSTER-032 로 끝낸다(#106). 장애나 계정 정지 때 끄는 용도다
  * @param rateLimitPerMinute 점주 한 명이 1분에 보낼 수 있는 생성 요청 수
  * @param rateLimitPerDay    점주 한 명이 하루(한국 시간 자정에 초기화)에 보낼 수 있는 생성 요청 수
  * @param concurrency        서버 한 대가 동시에 띄우는 Codex 수. 넘는 요청은 PENDING 으로 기다린다
- * @param codexCommand       Codex CLI 실행 파일
+ * @param codexCommand       Codex CLI 실행 파일. 비어 있으면 CodexPosterImageGenerator 대신 FakePosterImageGenerator 가 뜬다(#106)
  * @param codexTimeout       Codex 실행 한 번의 시간 제한
  * @param textRetries        생성 이미지에서 글자가 검출됐을 때 다시 생성하는 횟수
  * @param unfinishedTimeout  요청 시각부터 이만큼 지나도 끝나지 않은 요청을 정리 작업이 실패로 끝낸다
@@ -23,10 +23,11 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties(prefix = "campaign.poster-generation")
 public record PosterGenerationProperties(
+        boolean enabled,
         @Positive int rateLimitPerMinute,
         @Positive int rateLimitPerDay,
         @Positive int concurrency,
-        @NotBlank String codexCommand,
+        String codexCommand,
         @NotNull Duration codexTimeout,
         @PositiveOrZero int textRetries,
         @NotNull Duration unfinishedTimeout,

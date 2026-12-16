@@ -94,6 +94,16 @@ public class PosterGeneration extends BaseTimeEntity {
         this.startedAt = now;
     }
 
+    // 처리하지 않고 접수 단계에서 끝낸다. started_at 은 비워 둔다
+    public void reject(PosterGenerationFailure failure, LocalDateTime now) {
+        if (status != PosterGenerationStatus.PENDING) {
+            throw new IllegalStateException("poster generation is not pending: " + status);
+        }
+        this.status = PosterGenerationStatus.FAILED;
+        this.errorCode = failure.code();
+        this.finishedAt = now;
+    }
+
     public void succeed(LocalDateTime now) {
         requireRunning();
         this.status = PosterGenerationStatus.SUCCEEDED;
