@@ -28,6 +28,8 @@ p.add_argument('--area-km', type=float, default=0,
                help='회원과 가게를 흩을 정사각형의 한 변(km). 0 이면 회원은 중심 1km, 가게는 1.5km 안에 둔다(#1589)')
 p.add_argument('--history-days', type=int, default=0, help='측정일 앞에 쌓아 둘 서빙, 노출, 스와이프 기록의 일수(#1589)')
 p.add_argument('--history-rows', type=int, default=600_000, help='쌓아 둘 기록의 표마다 하루 행 수')
+p.add_argument('--filter-percent', type=int, default=0,
+               help='피드 필터를 저장한 회원의 비율(0 ~ 100). 0 이면 필터 표를 비워 둔다(#129)')
 p.add_argument('--rewind', action='store_true',
                help='지난 기록을 그대로 두고 시험일 이후의 행만 지운 뒤 나머지 데이터를 다시 넣는다. 먼저 지난 기록을 넣은 DB 에만 쓴다')
 p.add_argument('--shape', default='', help='지난 기록을 만든 값의 꼴. lt_seed 에 남겨 rewind 가 같은 시드 위인지 가린다')
@@ -40,6 +42,8 @@ if not 0 <= args.area_km < 1000:
     p.error('--area-km 는 0 이상 1000 미만이다')
 if args.history_days < 0:
     p.error('--history-days 는 0 이상이다')
+if not 0 <= args.filter_percent <= 100:
+    p.error('--filter-percent 는 0 이상 100 이하다')
 if args.history_days > 0 and not 1 <= args.history_rows <= 10_000_000:
     p.error('--history-rows 는 1 이상 10,000,000 이하다')
 rnd = random.Random(args.seed)
@@ -112,6 +116,8 @@ DELETE FROM store_image WHERE store_id BETWEEN @lo AND @hi;
 DELETE FROM store_business_hour WHERE store_id BETWEEN @lo AND @hi;
 DELETE FROM store WHERE store_id BETWEEN @lo AND @hi;
 DELETE FROM owner WHERE owner_id BETWEEN @lo AND @hi;
+DELETE FROM feed_filter_category WHERE member_id BETWEEN @lo AND @hi;
+DELETE FROM feed_filter WHERE member_id BETWEEN @lo AND @hi;
 DELETE FROM member_profile WHERE member_id BETWEEN @lo AND @hi;
 DELETE FROM member WHERE member_id BETWEEN @lo AND @hi;
 
@@ -130,6 +136,26 @@ for m in members:
                      f'{lat:.7f}', f'{lng:.7f}', at, at, at])
 rows('member_profile', ['member_profile_id', 'member_id', 'gender', 'age_group', 'location_nickname', 'road_address',
                         'latitude', 'longitude', 'onboarding_completed_at', 'created_at', 'updated_at'], profiles)
+
+# 피드 필터를 저장한 회원이다(#129). 회원 순번 i 의 i % 100 이 비율보다 작으면 저장한 회원이고, (i // 100) % 3 으로 셋으로 가른다.
+# 0 은 거리순만, 1 은 할인율순만, 2 는 정렬을 번갈아 두고 업종 1 ~ 3개를 고른다. 업종은 시드 가게가 쓰는 7개를 돌려 가며 고른다.
+# 난수를 쓰지 않아 뒤의 가게와 캠페인 좌표가 필터 유무와 상관없이 같다
+filters, filter_categories, picked = [], [], 0
+for i, m in enumerate(members):
+    if i % 100 >= args.filter_percent:
+        continue
+    kind = (i // 100) % 3
+    if kind < 2:
+        filters.append([str(m), q(['DISTANCE', 'DISCOUNT_RATE'][kind]), at, at])
+        continue
+    filters.append([str(m), q(['DISTANCE', 'DISCOUNT_RATE'][picked % 2]), at, at])
+    for k in range(1 + picked % 3):
+        filter_categories.append([str(m), q(CATEGORIES[(picked + k) % len(CATEGORIES)]), at, at])
+    picked += 1
+if filters:
+    w(f'\n-- 2-1. 피드 필터를 저장한 회원 {len(filters)}명, 업종 {len(filter_categories)}행(feed_filter_category 가 feed_filter 를 참조하므로 feed_filter 를 먼저 넣는다)\n')
+    rows('feed_filter', ['member_id', 'sort_type', 'created_at', 'updated_at'], filters)
+    rows('feed_filter_category', ['member_id', 'category_code', 'created_at', 'updated_at'], filter_categories)
 
 w(f'\n-- 3. 점주와 가게 {args.stores}개(중심 1.5km 안, 확정, 로고 하나, 메뉴 하나, 휴무 없음)\n')
 rows('owner', ['owner_id', 'email', 'password_hash', 'role', 'status', 'tutorial_viewed', 'suspended_at', 'suspension_reason',
