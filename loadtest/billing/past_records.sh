@@ -14,9 +14,10 @@
 # 그래서 reset 뒤에는 다시 부른다. 재계산처럼 원본을 바꾸지 않는 시험은 한 번 넣고 reset 없이 되풀이한다.
 #
 # 넣는 양은 규모 시드와 시스템 설계를 따른다. 캠페인, 점주, 가게는 시드의 것(같은 번호)을 그대로 쓴다.
-#   예산 계획      캠페인마다 하루 한 행. 하루 예산은 캠페인의 값, 단가는 platform_setting 의 IMPRESSION_UNIT_PRICE. 다음 날 13:30 에 해제했다
+#   예산 계획      캠페인마다 하루 한 행. 하루 예산은 캠페인의 값, 단가는 platform_setting 의 IMPRESSION_UNIT_PRICE. 다음 날 13:30 에 해제했다.
+#                  시드 날 하루 전의 계획만 해제 전이다. 운영에서도 그날 01:00 집계는 13:30 해제보다 먼저 돈다
 #   판정           그날의 유효 노출마다 같은 serve_id 로 한 행. 20건에 한 건을 NOT_BILLED_BUDGET 으로 둬 상태별로 세는 길을 탄다
-#   원장           계획마다 00:00 예약(하루 예산만큼)과 다음 날 13:30 해제(예약에서 과금 합을 뺀 몫). 소진은 판정이 정본이라 DEDUCT 는 넣지 않는다
+#   원장           계획마다 00:00 예약(하루 예산만큼)과 다음 날 13:30 해제(예약에서 과금 합을 뺀 몫). 해제 전인 계획은 예약만 있다. 소진은 판정이 정본이라 DEDUCT 는 넣지 않는다
 #   쿠폰           캠페인 3%(시스템 설계 부록 D 기준)가 그날 쿠폰을 열고 캠페인의 발급 수량만큼 발급한다. 발급의 절반은 사용, 나머지는 만료다
 #   event_log      하루 EVENT_ROWS 행(기본 57,000, 부록 E). 쿠폰 이벤트는 위 쿠폰 행과 짝을 맞추고, 찜 목록 보기는 부록 C 의 하루 22,658건, 나머지는 지도, 포스터, 알림으로 나눈다
 #
@@ -78,11 +79,12 @@ SET @price = (SELECT CAST(setting_value AS UNSIGNED) FROM platform_setting WHERE
 SET @members = (SELECT COUNT(*) FROM member WHERE member_id BETWEEN @lo AND @hi);
 SET @campaigns = (SELECT COUNT(*) FROM campaign WHERE campaign_id BETWEEN @lo AND @hi);
 SET @reserved_at = TIMESTAMP(@d, '00:00:01');
-SET @released_at = TIMESTAMP(DATE_ADD(@d, INTERVAL 1 DAY), '13:30:00');
+-- 시드 날 하루 전의 계획은 시드 날 13:30 에 해제되므로 아직 해제 전이다
+SET @released_at = IF($k = 1, NULL, TIMESTAMP(DATE_ADD(@d, INTERVAL 1 DAY), '13:30:00'));
 START TRANSACTION;
 INSERT INTO budget_daily_plan (campaign_id, owner_id, business_date, daily_budget, unit_price, paused, status_changed_at,
                                created_at, updated_at, released_at)
-SELECT campaign_id, owner_id, @d, daily_budget, @price, 0, @reserved_at, @reserved_at, @released_at, @released_at
+SELECT campaign_id, owner_id, @d, daily_budget, @price, 0, @reserved_at, @reserved_at, COALESCE(@released_at, @reserved_at), @released_at
   FROM campaign WHERE campaign_id BETWEEN @lo AND @hi;
 INSERT INTO deduction_result (serve_id, campaign_id, owner_id, business_date, billing_status, unit_price, created_at, updated_at)
 SELECT i.serve_id, i.campaign_id, p.owner_id, @d, IF(CRC32(i.serve_id) % 20 = 0, 'NOT_BILLED_BUDGET', 'BILLED'), p.unit_price,
@@ -100,12 +102,13 @@ SELECT p.owner_id, p.campaign_id, @d, 'RELEASE', 'RECONCILIATION', p.daily_budge
   LEFT JOIN (SELECT campaign_id, SUM(unit_price) AS billed FROM deduction_result
               WHERE business_date = @d AND campaign_id BETWEEN @lo AND @hi AND billing_status = 'BILLED'
               GROUP BY campaign_id) s ON s.campaign_id = p.campaign_id
- WHERE p.campaign_id BETWEEN @lo AND @hi AND p.business_date = @d AND p.daily_budget - COALESCE(s.billed, 0) > 0;
+ WHERE p.campaign_id BETWEEN @lo AND @hi AND p.business_date = @d AND p.released_at IS NOT NULL
+   AND p.daily_budget - COALESCE(s.billed, 0) > 0;
 INSERT INTO coupon_event (campaign_id, business_date, issue_quantity, usable_start_at, usable_end_at, status, status_changed_at,
                           created_at, updated_at, store_id, store_name, store_image_url, discount_target_type, discount_type,
                           discount_value)
 SELECT c.campaign_id, @d, c.issue_quantity, TIMESTAMP(@d, c.usable_start_time), TIMESTAMP(@d, c.usable_end_time), 'ENDED',
-       @reserved_at, @reserved_at, @released_at, c.store_id, s.name, NULL, c.discount_target_type, c.discount_type, c.discount_value
+       @reserved_at, @reserved_at, TIMESTAMP(@d, c.usable_end_time), c.store_id, s.name, NULL, c.discount_target_type, c.discount_type, c.discount_value
   FROM campaign c JOIN store s ON s.store_id = c.store_id
  WHERE c.campaign_id BETWEEN @lo AND @hi AND c.discount_target_type = 'ALL'
    AND (c.campaign_id + $k) % 100 < $COUPON_PERCENT;
@@ -174,14 +177,20 @@ SELECT 'over_budget' AS problem, p.campaign_id, p.business_date
          GROUP BY campaign_id, business_date) s ON s.campaign_id = p.campaign_id AND s.business_date = p.business_date
  WHERE s.billed > p.daily_budget
  LIMIT 5;
-SELECT 'ledger_mismatch' AS problem, l.owner_id, l.ledger, COALESCE(b.billed, 0) AS billed, c.charged
+-- 원장 합은 충전에서 해제한 날의 과금 합과 해제 전 계획의 예약을 뺀 값이다
+SELECT 'ledger_mismatch' AS problem, l.owner_id, l.ledger, COALESCE(b.billed, 0) AS billed, COALESCE(u.held, 0) AS held, c.charged
   FROM (SELECT owner_id, SUM(amount) AS ledger FROM point_ledger WHERE owner_id BETWEEN @lo AND @hi GROUP BY owner_id) l
   JOIN (SELECT owner_id, SUM(amount) AS charged FROM point_ledger
          WHERE owner_id BETWEEN @lo AND @hi AND entry_type = 'CHARGE' GROUP BY owner_id) c ON c.owner_id = l.owner_id
-  LEFT JOIN (SELECT owner_id, SUM(unit_price) AS billed FROM deduction_result
-              WHERE owner_id BETWEEN @lo AND @hi AND business_date < @cut AND billing_status = 'BILLED'
-              GROUP BY owner_id) b ON b.owner_id = l.owner_id
- WHERE l.ledger + COALESCE(b.billed, 0) <> c.charged
+  LEFT JOIN (SELECT r.owner_id, SUM(r.unit_price) AS billed FROM deduction_result r
+               JOIN budget_daily_plan p ON p.campaign_id = r.campaign_id AND p.business_date = r.business_date
+              WHERE r.owner_id BETWEEN @lo AND @hi AND r.business_date < @cut AND r.billing_status = 'BILLED'
+                AND p.released_at IS NOT NULL
+              GROUP BY r.owner_id) b ON b.owner_id = l.owner_id
+  LEFT JOIN (SELECT owner_id, SUM(daily_budget) AS held FROM budget_daily_plan
+              WHERE owner_id BETWEEN @lo AND @hi AND business_date < @cut AND released_at IS NULL
+              GROUP BY owner_id) u ON u.owner_id = l.owner_id
+ WHERE l.ledger + COALESCE(b.billed, 0) + COALESCE(u.held, 0) <> c.charged
  LIMIT 5;
 SELECT table_name, table_rows, ROUND(data_length / 1048576) AS data_mb, ROUND(index_length / 1048576) AS index_mb
   FROM information_schema.tables
