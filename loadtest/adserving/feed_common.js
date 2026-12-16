@@ -13,12 +13,12 @@ import { currentPhase, holdThresholds, logScenarioStart, phaseStages } from '../
  * 회원은 반복 번호로 돌려 쓴다.
  * 한 회원은 60초에 6번까지 피드를 받으므로 MEMBERS 가 FEED_RATE x 10 보다 커야 429 가 나지 않는다.
  * 같은 캠페인은 한 세션에 한 번만 나와 회원 한 명이 카드 10장을 받는 피드는 캠페인 수 / 10 번뿐이다.
- * 노출 횟수는 그날 내내 남으므로 같은 날 회차를 거듭하면 MEMBER_BASE 를 옮겨 처음 보는 회원을 쓴다.
+ * 노출 횟수는 그날 내내 남지만 회차마다 reset 이 Valkey 를 비우고 시험일의 행을 지워 같은 회원을 다시 쓴다(#132).
  */
 const BASE_URL = __ENV.BASE_URL;
 const SECRET = __ENV.JWT_SECRET;
 const FEED_RATE = Number(__ENV.FEED_RATE || 100);
-const MEMBERS = Number(__ENV.MEMBERS || 10000);
+const MEMBERS = Number(__ENV.MEMBERS || 12000);
 const MEMBER_BASE = Number(__ENV.MEMBER_BASE || 30000001);
 // gen_data.py 의 CENTER 와 같다
 const CENTER = [37.5563, 126.9220];

@@ -35,7 +35,7 @@
 # 시드는 시스템 설계의 규모다. 가게 수 SEED_STORES(기본 10000), 지난 기록의 일수 SEED_HISTORY_DAYS(기본 30)와 하루 행 수 SEED_HISTORY_ROWS(기본 600000)로 바꾼다(#37).
 # SEED_AREA_KM(기본 6.3)은 회원과 가게, k6 의 요청 위치를 흩는 정사각형의 한 변(km)이다. 0 이면 중심 가까이 둔다.
 # 로컬에서 빠르게 돌릴 때는 SEED_STORES=1000 SEED_AREA_KM=0 SEED_HISTORY_DAYS=0 으로 기록이 없는 작은 시드를 쓴다.
-# seed, reset 과 그것을 부르는 version, plan 이 같은 값을 쓴다. 지난 기록을 넣으면 seed 의 원격 명령 상한이 SEED_TIMEOUT(기본 900초)이다.
+# seed, reset 과 그것을 부르는 version, plan 이 같은 값을 쓴다. 지난 기록을 넣으면 seed 의 원격 명령 상한이 SEED_TIMEOUT(기본 3600초)이다.
 set -euo pipefail
 
 LOCAL=""
@@ -59,7 +59,7 @@ K6_API_ROUTES='feed=GET /v1/feed,impression=POST /v1/impressions'
 # 4분은 v1 을 3대로 묶어 --warmup 6m 으로 돌린 회차에서 요청당 앱 CPU 와 JIT 컴파일 시간이 평평해진 때다(2026-12-02). run 의 --warmup 으로 바꾼다
 WARMUP_SECONDS=240
 # run 이 시작 번호부터 쓰는 회원 수다. 한 회원은 60초에 6번까지 피드를 받아 초당 피드 x 10 보다 커야 한다(feed_common.js)
-RUN_MEMBERS=10000
+RUN_MEMBERS=12000
 SEED_STORES="${SEED_STORES:-10000}"
 SEED_HISTORY_DAYS="${SEED_HISTORY_DAYS:-30}"
 SEED_HISTORY_ROWS="${SEED_HISTORY_ROWS:-600000}"
@@ -76,7 +76,7 @@ if [ "$(awk -v a="$SEED_AREA_KM" 'BEGIN { print (a + 0 == 0) }')" = 1 ]; then SE
 if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then
   [ "$SEED_HISTORY_ROWS" -ge 1 ] && [ "$SEED_HISTORY_ROWS" -le 10000000 ] || { echo "SEED_HISTORY_ROWS 는 1 이상 10,000,000 이하의 정수로 준다" >&2; exit 1; }
 fi
-SEED_TIMEOUT="${SEED_TIMEOUT:-900}"
+SEED_TIMEOUT="${SEED_TIMEOUT:-3600}"
 # version 이 쓰는 값이다(#1306). 그날 00:00 묶음을 다시 돌린다
 PREPARE_STEP=1
 # 따로 준 결과 문서는 시나리오가 바꾸지 않는다
@@ -361,15 +361,14 @@ version_dir() {
 }
 
 #
-# version 의 회원 대역이다(#1306). 대역은 부하 시험 문서 5장이 갖는다.
-# 서빙(피드만) 시험은 같은 표를 4만 뒤로, 서빙의 풀 끔은 한 번 더 4만 뒤로 옮겨 쓴다. 노출 시험은 풀을 켠 조건으로만 잰다.
+# version 의 회원 대역이다(#1306, #132). 대역은 부하 시험 문서 5장이 갖는다.
+# 시드 회원 120,000명 가운데 앞 12,000명(30000001 ~ 30012000)을 모든 회차와 모든 시나리오가 쓴다. 회차마다 reset 이 Valkey 와 시험일의 행을 비워 처음 상태로 되돌린다.
+# RUN_BASES 의 원소 수가 --runs 의 상한이라 같은 번호를 셋 둔다. 노출 시험은 풀을 켠 조건으로만 잰다.
 #
 version_bands() {
   local scenario="$1" nopool="$2"
   case "$scenario:$nopool" in
-    :) RUN_BASES=(30000001 30010001 30020001); DIAG_BASE=30030001 ;;
-    feed:) RUN_BASES=(30040001 30050001 30060001); DIAG_BASE=30070001 ;;
-    feed:1) RUN_BASES=(30080001 30090001 30100001); DIAG_BASE=30110001 ;;
+    :|feed:|feed:1) RUN_BASES=(30000001 30000001 30000001); DIAG_BASE=30000001 ;;
     *) die "노출 시험은 풀을 끄고 재지 않는다. 풀 끔은 --scenario feed 와 함께 준다" ;;
   esac
 }
