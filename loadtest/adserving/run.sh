@@ -284,7 +284,7 @@ seed() {
       out=$(bash "$ROOT/loadtest/billing/past_records.sh" --print "$SEED_HISTORY_DAYS" | local_mysql -N) || die "정산의 지난 기록을 넣지 못했다"
       printf '%s\n' "$out"
       printf '%s\n' "$out" | grep -q '^ok$' || die "정산의 지난 기록을 넣을 시드가 아니다"
-      ! printf '%s\n' "$out" | grep -q -E '^(over_budget|ledger_mismatch)' || die "정산의 지난 기록이 서로 맞지 않는다"
+      ! printf '%s\n' "$out" | grep -q -E '^(over_budget|ledger_mismatch|wishlist_short)' || die "정산의 지난 기록이 서로 맞지 않는다"
     fi
     if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then db_run "$COUNTS_SH
 snapshot_counts"; fi
