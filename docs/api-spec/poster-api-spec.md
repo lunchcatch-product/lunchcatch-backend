@@ -120,7 +120,7 @@
 | `generationId` | integer | 아니오 | 생성 요청 ID다. 상태 조회에 쓴다 |
 | `campaignId` | integer | 아니오 | 캠페인 ID다 |
 | `status` | string | 아니오 | 생성 상태다. 값은 [포스터 생성 상태 조회](#포스터-생성-상태-조회)의 표와 같다. 같은 `requestId`로 다시 보내면 지금 상태가 온다. 서버가 포스터 생성을 꺼 둔 동안에는 `PENDING`이 아니라 `FAILED`가 오고 `errorCode`가 함께 온다. 이때 응답 코드는 `201`이다 |
-| `errorCode` | string | 가능 | 서버가 포스터 생성을 꺼 둔 동안 접수한 요청에만 `POSTER-032`가 온다. 그 밖에는 응답에 없다 |
+| `errorCode` | string | 가능 | 서버가 포스터 생성을 꺼 둔 동안 접수한 요청에는 `POSTER-032`가 온다. 그 밖에는 `null`이다 |
 | `requestedAt` | string | 아니오 | 처음 요청을 받은 시각이다 |
 
 **오류**
