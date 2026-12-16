@@ -16,7 +16,6 @@ import com.lunchcatch.analytics.batch.InvalidReasonCode;
 import com.lunchcatch.analytics.batch.NotBilledReason;
 import com.lunchcatch.analytics.batch.repository.CampaignReportRepository;
 import com.lunchcatch.analytics.batch.service.AggregationMetrics;
-import com.lunchcatch.analytics.event.repository.EventLogRepository;
 import com.lunchcatch.billing.contract.BillingStatsQueryService;
 import com.lunchcatch.billing.contract.CampaignBillingCount;
 import com.lunchcatch.billing.contract.CampaignDailyBudget;
@@ -36,14 +35,12 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 /*
- * 캠페인 리포트 한 행이 정산, 광고 서빙, 쿠폰, event_log, 캠페인 연결 정보를 캠페인 ID 로 합친 값인지 본다(#625).
+ * 캠페인 리포트 한 행이 정산, 광고 서빙, 쿠폰, 캠페인 연결 정보를 캠페인 ID 로 합친 값인지 본다(#625).
  *
  * 여기서 막는 사고는 점주가 보는 소진액과 노출 수가 원천과 어긋나는 것이다. 소진액은 매출(A-07)과 같은 식을 쓰고,
  * 유효 노출은 표의 CHECK(유효 = 과금 + 미과금)를 지켜야 하루 집계 전체가 실패하지 않는다.
@@ -67,14 +64,12 @@ class CampaignReportStepTest {
     @Mock
     private CampaignQueryService campaigns;
     @Mock
-    private EventLogRepository eventLog;
-    @Mock
     private CampaignReportRepository repository;
     @Mock
     private AggregationMetrics metrics;
 
     private CampaignReportStep step() {
-        return new CampaignReportStep(new AggregationSources(billing, adserving, coupons), campaigns, eventLog, repository, metrics, CLOCK);
+        return new CampaignReportStep(new AggregationSources(billing, adserving, coupons), campaigns, repository, metrics, CLOCK);
     }
 
     private static List<Long> hourly(Map<Integer, Long> counts) {
@@ -101,54 +96,11 @@ class CampaignReportStepTest {
         when(billing.dailyBudgets(DAY)).thenReturn(List.of());
         when(adserving.campaignStats(DAY)).thenReturn(List.of());
         when(coupons.dailyCampaignStats(DAY)).thenReturn(List.of());
-        when(eventLog.countWishesByCampaign(DAY)).thenReturn(Map.of());
-        when(eventLog.countPassesByCampaign(DAY)).thenReturn(Map.of());
     }
 
     private CampaignReport.Row only(CampaignReport report) {
         assertThat(report.rows()).hasSize(1);
         return report.rows().get(0);
-    }
-
-    @Test
-    void 광고_서빙에_패스만_있고_기존_집계_원천에_없으면_리포트_행을_만들지_않는다() {
-        noSources();
-        when(adserving.campaignStats(DAY)).thenReturn(List.of(new CampaignImpressionStats(
-                CAMPAIGN, 0, 0, 0, 0, hourly(Map.of()), Map.of(), 0, 3)));
-        assertThat(step().collect(DAY).rows()).isEmpty();
-        verify(campaigns, never()).findAllById(anyList());
-    }
-
-    @Test
-    void 패스만_있는_새_조회_결과를_정산과의_노출_불일치로_세지_않는다() {
-        noSources();
-        when(billing.billingCounts(DAY)).thenReturn(List.of(new CampaignBillingCount(CAMPAIGN, 100, 0, 0, 0)));
-        when(adserving.campaignStats(DAY)).thenReturn(List.of(new CampaignImpressionStats(
-                CAMPAIGN, 0, 0, 0, 0, hourly(Map.of()), Map.of(), 0, 3)));
-        List<CampaignInfo> infos = List.of(campaign(CAMPAIGN, OWNER, STORE));
-        when(campaigns.findAllById(List.of(CAMPAIGN))).thenReturn(infos);
-
-        CampaignReport.Row row = only(step().collect(DAY));
-
-        assertThat(row.validCount()).isEqualTo(100);
-        verify(metrics).recordViolations("CAMPAIGN_REPORT_VALID_IMPRESSION", 0);
-    }
-
-    @ParameterizedTest
-    @CsvSource({"1,0,0,0", "0,1,0,0", "0,0,1,0", "0,0,0,1"})
-    void 광고_서빙에_노출이나_찜이_있으면_기존대로_리포트_행을_만든다(
-            long valid, long expired, long notOwner, long wishes) {
-        noSources();
-        when(adserving.campaignStats(DAY)).thenReturn(List.of(new CampaignImpressionStats(
-                CAMPAIGN, valid, 0, expired, notOwner, hourly(Map.of()), Map.of(), wishes, 3)));
-        List<CampaignInfo> infos = List.of(campaign(CAMPAIGN, OWNER, STORE));
-        when(campaigns.findAllById(List.of(CAMPAIGN))).thenReturn(infos);
-
-        CampaignReport.Row row = only(step().collect(DAY));
-
-        assertThat(row.campaignId()).isEqualTo(CAMPAIGN);
-        assertThat(row.wishCount()).isZero();
-        assertThat(row.passCount()).isZero();
     }
 
     @Test
@@ -163,10 +115,8 @@ class CampaignReportStepTest {
         when(billing.ledgerSums(DAY)).thenReturn(List.of(ledger(CAMPAIGN, -8_400, 600)));
         when(billing.billingCounts(DAY)).thenReturn(List.of(new CampaignBillingCount(CAMPAIGN, 4_200, 180, 80, 10)));
         when(adserving.campaignStats(DAY)).thenReturn(List.of(new CampaignImpressionStats(
-                CAMPAIGN, 4_510, 40, 12, 8, hourly(Map.of(10, 1_500L, 23, 3_010L)), Map.of("ALLOCATION", 1_350L, "RELEVANCE", 3_160L), 999, 0)));
+                CAMPAIGN, 4_510, 40, 12, 8, hourly(Map.of(10, 1_500L, 23, 3_010L)), Map.of("ALLOCATION", 1_350L, "RELEVANCE", 3_160L), 380, 1_140)));
         when(coupons.dailyCampaignStats(DAY)).thenReturn(List.of(new DailyCampaignCouponStats(CAMPAIGN, 0, 190, 76, 0)));
-        when(eventLog.countWishesByCampaign(DAY)).thenReturn(Map.of(CAMPAIGN, 380L));
-        when(eventLog.countPassesByCampaign(DAY)).thenReturn(Map.of(CAMPAIGN, 1_140L));
         List<CampaignInfo> infos = List.of(campaign(CAMPAIGN, OWNER, STORE));
         when(campaigns.findAllById(List.of(CAMPAIGN))).thenReturn(infos);
 
@@ -199,25 +149,22 @@ class CampaignReportStepTest {
                 "ALLOCATION", 1_350L, "RELEVANCE", 3_160L));
     }
 
-    /*
-     * 광고 서빙은 swipe_log를 13개월 보관하지만 분석의 찜 집계 원천은 event_log로 유지한다.
-     * 계약 확장만으로 저장된 리포트의 찜 수를 바꾸지 않는다.
-     */
     @Test
-    void 찜_수는_계약의_wishCount_가_아니라_event_log_의_wish_로_센다() {
+    void 찜만_있는_캠페인도_행을_만들고_찜_수는_광고_서빙의_wishCount_다() {
         noSources();
         when(adserving.campaignStats(DAY)).thenReturn(List.of(new CampaignImpressionStats(
-                CAMPAIGN, 0, 0, 0, 0, hourly(Map.of()), Map.of(), 999, 0)));
+                CAMPAIGN, 0, 0, 0, 0, hourly(Map.of()), Map.of(), 9, 0)));
         List<CampaignInfo> infos = List.of(campaign(CAMPAIGN, OWNER, STORE));
         when(campaigns.findAllById(List.of(CAMPAIGN))).thenReturn(infos);
 
-        assertThat(only(step().collect(DAY)).wishCount()).isZero();
+        assertThat(only(step().collect(DAY)).wishCount()).isEqualTo(9);
     }
 
     @Test
     void 패스만_있는_캠페인도_행을_만들고_패스는_공개_지표에_넣지_않는다() {
         noSources();
-        when(eventLog.countPassesByCampaign(DAY)).thenReturn(Map.of(CAMPAIGN, 6L));
+        when(adserving.campaignStats(DAY)).thenReturn(List.of(new CampaignImpressionStats(
+                CAMPAIGN, 0, 0, 0, 0, hourly(Map.of()), Map.of(), 0, 6)));
         List<CampaignInfo> infos = List.of(campaign(CAMPAIGN, OWNER, STORE));
         when(campaigns.findAllById(List.of(CAMPAIGN))).thenReturn(infos);
 

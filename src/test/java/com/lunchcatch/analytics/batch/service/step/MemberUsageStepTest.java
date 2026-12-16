@@ -7,7 +7,8 @@ import static org.mockito.Mockito.when;
 
 import com.lunchcatch.analytics.batch.MemberUsage;
 import com.lunchcatch.analytics.batch.repository.MemberUsageRepository;
-import com.lunchcatch.analytics.event.repository.EventLogRepository;
+import com.lunchcatch.adserving.contract.AdservingStatsQueryService;
+import com.lunchcatch.adserving.contract.MemberWishCount;
 import com.lunchcatch.coupon.contract.CouponStatsQueryService;
 import com.lunchcatch.coupon.contract.DailyMemberCouponStats;
 import java.time.Clock;
@@ -16,7 +17,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -32,12 +32,12 @@ class MemberUsageStepTest {
     @Mock
     private CouponStatsQueryService coupons;
     @Mock
-    private EventLogRepository eventLog;
+    private AdservingStatsQueryService adserving;
     @Mock
     private MemberUsageRepository repository;
 
     private MemberUsageStep step() {
-        return new MemberUsageStep(coupons, eventLog, repository, CLOCK);
+        return new MemberUsageStep(coupons, adserving, repository, CLOCK);
     }
 
     @Test
@@ -50,7 +50,7 @@ class MemberUsageStepTest {
         when(coupons.dailyMemberStats(DAY)).thenReturn(List.of(
                 new DailyMemberCouponStats(1, 2, 3000),
                 new DailyMemberCouponStats(3, 1, 500)));
-        when(eventLog.countWishesByMember(DAY)).thenReturn(Map.of(2L, 4L, 3L, 7L));
+        when(adserving.memberWishCounts(DAY)).thenReturn(List.of(new MemberWishCount(2L, 4), new MemberWishCount(3L, 7)));
 
         MemberUsage usage = step().collect(DAY);
 
@@ -63,15 +63,15 @@ class MemberUsageStepTest {
     @Test
     void 사용도_찜도_없으면_행이_없다() {
         when(coupons.dailyMemberStats(DAY)).thenReturn(List.of());
-        when(eventLog.countWishesByMember(DAY)).thenReturn(Map.of());
+        when(adserving.memberWishCounts(DAY)).thenReturn(List.of());
 
         assertThat(step().collect(DAY).rows()).isEmpty();
     }
 
     @Test
-    void 사용_수와_할인액은_쿠폰_집계_조회_값을_그대로_쓰고_찜은_이벤트_로그_값을_쓴다() {
+    void 사용_수와_할인액은_쿠폰_집계_조회_값을_그대로_쓰고_찜은_광고_서빙_값을_쓴다() {
         when(coupons.dailyMemberStats(DAY)).thenReturn(List.of(new DailyMemberCouponStats(9, 5, 18000)));
-        when(eventLog.countWishesByMember(DAY)).thenReturn(Map.of(9L, 12L));
+        when(adserving.memberWishCounts(DAY)).thenReturn(List.of(new MemberWishCount(9L, 12)));
 
         assertThat(step().collect(DAY).rows())
                 .containsExactly(new MemberUsage.Row(9, 12, 5, 18000));
@@ -80,7 +80,7 @@ class MemberUsageStepTest {
     @Test
     void 모으기는_자기_표를_쓰지_않는다() {
         when(coupons.dailyMemberStats(DAY)).thenReturn(List.of());
-        when(eventLog.countWishesByMember(DAY)).thenReturn(Map.of());
+        when(adserving.memberWishCounts(DAY)).thenReturn(List.of());
 
         step().collect(DAY);
 

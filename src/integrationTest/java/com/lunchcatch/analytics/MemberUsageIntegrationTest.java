@@ -15,6 +15,7 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,8 +24,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /*
- * 회원 사용 통계(A-12)가 일별 집계에서 조회까지 이어지는지를 실제 MySQL 로 끝까지 확인한다. 찜 수를 event_log
- * 에서 영업일과 회원 경계대로 세는 직접 쓴 SQL 과 그날 행을 지우고 넣는 교체, 13개월보다 오래된 행까지 합산하는
+ * 회원 사용 통계(A-12)가 일별 집계에서 조회까지 이어지는지를 실제 MySQL 로 끝까지 확인한다. 찜 수를 swipe_log
+ * 에서 영업일과 회원대로 세는 광고 서빙의 집계 조회와 그날 행을 지우고 넣는 교체, 13개월보다 오래된 행까지 합산하는
  * 조회 SQL 을 한 번은 실제로 돌려 봐야 해서 둔다. 입구는 시각(배치)과 HTTP(GET /v1/members/me/usage-stats)
  * 둘이다.
  *
@@ -51,6 +52,12 @@ class MemberUsageIntegrationTest extends AbstractAnalyticsIntegrationTest {
     @Autowired
     private DailyAggregationJob job;
 
+    // 같은 MySQL 을 쓰는 광고 서빙의 스와이프 테스트가 swipe_log 전체를 세므로 이 클래스가 넣은 행을 남기지 않는다
+    @AfterEach
+    void removeSwipes() {
+        jdbc.update("DELETE FROM swipe_log WHERE campaign_id = ?", CAMPAIGN);
+    }
+
     @BeforeEach
     void cleanUp() {
         jdbc.update("DELETE FROM batch_execution_log");
@@ -58,18 +65,20 @@ class MemberUsageIntegrationTest extends AbstractAnalyticsIntegrationTest {
         jdbc.update("DELETE FROM point_ledger");
         jdbc.update("DELETE FROM daily_member_usage WHERE member_id BETWEEN ? AND ?", WISHER, OLD_ROWS);
         jdbc.update("DELETE FROM event_log WHERE campaign_id = ?", CAMPAIGN);
+        jdbc.update("DELETE FROM swipe_log WHERE campaign_id = ?", CAMPAIGN);
         sourceDone(yesterday);
         sourceDone(twoDaysAgo);
     }
 
     @Test
-    void 찜_수는_회원과_영업일_경계대로_세어_저장되고_본인_행의_합만_조회된다() throws Exception {
-        wish(WISHER, yesterday.atStartOfDay());
-        wish(WISHER, yesterday.atTime(23, 59, 59, 999_999_000));
-        wish(WISHER, today.atStartOfDay());
-        wish(WISHER, yesterday.atStartOfDay().minusNanos(1_000));
-        wish(OTHER_WISHER, yesterday.atTime(12, 0));
-        event("pass", WISHER, yesterday.atTime(12, 0));
+    void 찜_수는_회원과_영업일대로_세어_저장되고_본인_행의_합만_조회된다() throws Exception {
+        wish(WISHER, yesterday);
+        wish(WISHER, yesterday);
+        wish(WISHER, today);
+        wish(WISHER, twoDaysAgo);
+        wish(OTHER_WISHER, yesterday);
+        swipe("PASS", WISHER, yesterday);
+        event("wish", WISHER, yesterday.atTime(12, 0));
 
         job.run();
 
@@ -82,7 +91,7 @@ class MemberUsageIntegrationTest extends AbstractAnalyticsIntegrationTest {
 
     @Test
     void 사용도_찜도_없는_회원은_행이_없고_조회하면_세_값이_0이다() throws Exception {
-        wish(WISHER, yesterday.atTime(9, 0));
+        wish(WISHER, yesterday);
 
         job.run();
 
@@ -95,8 +104,8 @@ class MemberUsageIntegrationTest extends AbstractAnalyticsIntegrationTest {
 
     @Test
     void 같은_날짜를_다시_집계해도_합이_두_배가_되지_않고_사라진_행은_남지_않는다() throws Exception {
-        wish(WISHER, yesterday.atTime(10, 0));
-        wish(OTHER_WISHER, yesterday.atTime(10, 0));
+        wish(WISHER, yesterday);
+        wish(OTHER_WISHER, yesterday);
         job.run();
 
         rerun();
@@ -104,7 +113,7 @@ class MemberUsageIntegrationTest extends AbstractAnalyticsIntegrationTest {
         assertThat(count("SELECT COUNT(*) FROM daily_member_usage WHERE business_date = ? AND member_id = ?",
                 Date.valueOf(yesterday), WISHER)).isEqualTo(1);
 
-        jdbc.update("DELETE FROM event_log WHERE member_id = ? AND campaign_id = ?", OTHER_WISHER, CAMPAIGN);
+        jdbc.update("DELETE FROM swipe_log WHERE member_id = ? AND campaign_id = ?", OTHER_WISHER, CAMPAIGN);
         rerun();
 
         assertThat(count("SELECT COUNT(*) FROM daily_member_usage WHERE member_id = ?", OTHER_WISHER)).isZero();
@@ -150,10 +159,20 @@ class MemberUsageIntegrationTest extends AbstractAnalyticsIntegrationTest {
         return count == null ? 0 : count;
     }
 
-    private void wish(long memberId, LocalDateTime occurredAt) {
-        event("wish", memberId, occurredAt);
+    private void wish(long memberId, LocalDate businessDate) {
+        swipe("WISH", memberId, businessDate);
     }
 
+    private void swipe(String action, long memberId, LocalDate businessDate) {
+        Timestamp at = Timestamp.valueOf(businessDate.atTime(12, 0));
+        jdbc.update("""
+                INSERT INTO swipe_log (serve_id, member_id, business_date, campaign_id, category_code, action,
+                                       occurred_at, created_at, updated_at)
+                VALUES (UUID_TO_BIN(UUID()), ?, ?, ?, 'KOREAN', ?, ?, ?, ?)
+                """, memberId, Date.valueOf(businessDate), CAMPAIGN, action, at, at, at);
+    }
+
+    // 스와이프를 event_log 에 쓰던 때 남은 행이라 원천으로 읽지 않는다
     private void event(String type, long memberId, LocalDateTime occurredAt) {
         Timestamp at = Timestamp.valueOf(occurredAt);
         Long wishId = type.equals("wish") ? 1L : null;

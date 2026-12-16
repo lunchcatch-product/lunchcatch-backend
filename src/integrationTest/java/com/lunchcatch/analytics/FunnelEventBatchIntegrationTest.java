@@ -2,11 +2,9 @@ package com.lunchcatch.analytics;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.lunchcatch.adserving.contract.SwipeAction;
-import com.lunchcatch.adserving.contract.SwipedEvent;
+import com.lunchcatch.coupon.contract.CouponIssuedEvent;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.LocalDateTime;
-import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -40,12 +38,12 @@ class FunnelEventBatchIntegrationTest extends AbstractAnalyticsIntegrationTest {
     void 같은_이벤트가_두_번_와도_한_행만_남기고_중복으로_센다() throws Exception {
         double recordedBefore = count("recorded");
         double duplicateBefore = count("duplicate");
-        UUID first = UUID.randomUUID();
-        UUID second = UUID.randomUUID();
+        long first = 942_911L;
+        long second = 942_912L;
 
-        publisher.publishEvent(pass(first));
-        publisher.publishEvent(pass(first));
-        publisher.publishEvent(pass(second));
+        publisher.publishEvent(issued(first));
+        publisher.publishEvent(issued(first));
+        publisher.publishEvent(issued(second));
 
         waitUntil(() -> count("recorded") - recordedBefore >= 2 && count("duplicate") - duplicateBefore >= 1);
         assertThat(count("recorded") - recordedBefore).isEqualTo(2);
@@ -54,9 +52,9 @@ class FunnelEventBatchIntegrationTest extends AbstractAnalyticsIntegrationTest {
                 .isEqualTo(2);
     }
 
-    private SwipedEvent pass(UUID serveId) {
-        return new SwipedEvent("swipe:" + serveId + ":" + MEMBER, OCCURRED_AT, MEMBER, 11L, 13L, serveId,
-                SwipeAction.PASS, null);
+    private CouponIssuedEvent issued(long memberCouponId) {
+        return new CouponIssuedEvent("coupon-issued:" + memberCouponId, OCCURRED_AT, MEMBER, 11L, 13L, 5L,
+                memberCouponId);
     }
 
     private double count(String result) {

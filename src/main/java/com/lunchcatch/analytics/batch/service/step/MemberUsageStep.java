@@ -1,9 +1,10 @@
 package com.lunchcatch.analytics.batch.service.step;
 
+import com.lunchcatch.adserving.contract.AdservingStatsQueryService;
+import com.lunchcatch.adserving.contract.MemberWishCount;
 import com.lunchcatch.analytics.batch.MemberUsage;
 import com.lunchcatch.analytics.batch.repository.MemberUsageRepository;
 import com.lunchcatch.analytics.batch.service.AggregationStep;
-import com.lunchcatch.analytics.event.repository.EventLogRepository;
 import com.lunchcatch.coupon.contract.CouponStatsQueryService;
 import com.lunchcatch.coupon.contract.DailyMemberCouponStats;
 import java.time.Clock;
@@ -19,7 +20,7 @@ import org.springframework.stereotype.Component;
  * 회원 사용 통계(A-12)의 일별 값을 모아 daily_member_usage 의 그날 행으로 교체한다.
  *
  * 사용 수와 할인액은 쿠폰의 확정 기록(dailyMemberStats)에서 오고 redeem 이벤트로 세지 않는다. 찜 수는
- * 쿠폰 계약의 값을 쓰지 않고 분석 자기 event_log 의 wish 행을 센다. 두 원천을 member_id 로 합쳐
+ * 광고 서빙의 회원별 찜 수(memberWishCounts)에서 온다(#33). 두 원천을 member_id 로 합쳐
  * 사용도 찜도 없는 회원은 행을 쓰지 않는다.
  */
 @Component
@@ -27,17 +28,17 @@ import org.springframework.stereotype.Component;
 public class MemberUsageStep implements AggregationStep<MemberUsage> {
 
     private final CouponStatsQueryService coupons;
-    private final EventLogRepository eventLog;
+    private final AdservingStatsQueryService adserving;
     private final MemberUsageRepository repository;
     private final Clock clock;
 
     public MemberUsageStep(
             CouponStatsQueryService coupons,
-            EventLogRepository eventLog,
+            AdservingStatsQueryService adserving,
             MemberUsageRepository repository,
             Clock clock) {
         this.coupons = coupons;
-        this.eventLog = eventLog;
+        this.adserving = adserving;
         this.repository = repository;
         this.clock = clock;
     }
@@ -54,10 +55,12 @@ public class MemberUsageStep implements AggregationStep<MemberUsage> {
             byMember.put(stats.memberId(),
                     new MemberUsage.Row(stats.memberId(), 0, stats.usedCount(), stats.discountAmount()));
         }
-        eventLog.countWishesByMember(businessDate).forEach((memberId, wishCount) ->
-                byMember.merge(memberId, new MemberUsage.Row(memberId, wishCount, 0, 0),
-                        (used, wished) -> new MemberUsage.Row(
-                                memberId, wishCount, used.redeemCount(), used.savedAmount())));
+        for (MemberWishCount wishes : adserving.memberWishCounts(businessDate)) {
+            long memberId = wishes.memberId();
+            byMember.merge(memberId, new MemberUsage.Row(memberId, wishes.wishCount(), 0, 0),
+                    (used, wished) -> new MemberUsage.Row(
+                            memberId, wishes.wishCount(), used.redeemCount(), used.savedAmount()));
+        }
         List<MemberUsage.Row> rows = byMember.values().stream()
                 .filter(row -> row.wishCount() > 0 || row.redeemCount() > 0 || row.savedAmount() > 0)
                 .toList();
