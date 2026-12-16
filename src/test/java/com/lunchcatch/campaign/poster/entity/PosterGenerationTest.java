@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 class PosterGenerationTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 12, 11, 0);
+    private static final String RESULT_KEY = "campaigns/1/poster/generated/31-1.png";
 
     @Test
     @DisplayName("요청은 PENDING 으로 시작하고 RUNNING 을 거쳐 SUCCEEDED 로 끝난다")
@@ -18,9 +19,10 @@ class PosterGenerationTest {
         PosterGeneration generation = request();
 
         generation.start(NOW);
-        generation.succeed(NOW.plusMinutes(1));
+        generation.succeed(RESULT_KEY, NOW.plusMinutes(1));
 
         assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.SUCCEEDED);
+        assertThat(generation.getResultImageKey()).isEqualTo(RESULT_KEY);
         assertThat(generation.getStartedAt()).isEqualTo(NOW);
         assertThat(generation.getFinishedAt()).isEqualTo(NOW.plusMinutes(1));
         assertThat(generation.getErrorCode()).isNull();
@@ -36,6 +38,7 @@ class PosterGenerationTest {
 
         assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.FAILED);
         assertThat(generation.getErrorCode()).isEqualTo("CAMPAIGN-006");
+        assertThat(generation.getResultImageKey()).isNull();
     }
 
     @Test
@@ -49,6 +52,7 @@ class PosterGenerationTest {
         assertThat(generation.getErrorCode()).isEqualTo("POSTER-032");
         assertThat(generation.getStartedAt()).isNull();
         assertThat(generation.getFinishedAt()).isEqualTo(NOW);
+        assertThat(generation.getResultImageKey()).isNull();
     }
 
     @Test
@@ -65,12 +69,28 @@ class PosterGenerationTest {
     @DisplayName("PENDING 이 아니면 시작하지 못하고, RUNNING 이 아니면 끝내지 못한다")
     void 순서를_건너뛰지_못한다() {
         PosterGeneration pending = request();
-        assertThatThrownBy(() -> pending.succeed(NOW)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> pending.succeed(RESULT_KEY, NOW)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> pending.fail(PosterGenerationFailure.GENERATION_FAILED, NOW))
                 .isInstanceOf(IllegalStateException.class);
 
         pending.start(NOW);
         assertThatThrownBy(() -> pending.start(NOW)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("결과 이미지 키가 비었거나 255자를 넘으면 성공으로 끝내지 못한다")
+    void 잘못된_결과_이미지_키를_거부한다() {
+        PosterGeneration blank = request();
+        blank.start(NOW);
+        PosterGeneration tooLong = request();
+        tooLong.start(NOW);
+
+        assertThatThrownBy(() -> blank.succeed(" ", NOW)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> blank.succeed(null, NOW)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> tooLong.succeed("k".repeat(256), NOW)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(blank.getStatus()).isEqualTo(PosterGenerationStatus.RUNNING);
+        tooLong.succeed("k".repeat(255), NOW);
+        assertThat(tooLong.getResultImageKey()).hasSize(255);
     }
 
     @Test

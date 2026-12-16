@@ -2,7 +2,9 @@ package com.lunchcatch.campaign.poster.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.lunchcatch.campaign.poster.PosterGenerationMetrics;
 import com.lunchcatch.campaign.poster.config.PosterGenerationProperties;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,6 +31,8 @@ class CodexPosterImageGeneratorTest {
 
     @TempDir
     Path tempDir;
+
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
 
     private Path codexHome() {
         return tempDir.resolve("codex-home");
@@ -122,6 +126,8 @@ class CodexPosterImageGeneratorTest {
 
         assertThat(generator(codex, Duration.ofSeconds(10)).generate(tempDir, List.of(), List.of(), null)).isEmpty();
         assertThat(codexHome().resolve("generated_images").resolve("thread-1")).doesNotExist();
+        // 0 이 아닌 코드로 끝난 것은 시간 초과가 아니다
+        assertThat(codexTimeouts()).isZero();
     }
 
     @Test
@@ -154,6 +160,7 @@ class CodexPosterImageGeneratorTest {
 
         assertThat(result).isEmpty();
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(4));
+        assertThat(codexTimeouts()).isEqualTo(1);
     }
 
     @Test
@@ -176,8 +183,13 @@ class CodexPosterImageGeneratorTest {
     }
 
     private CodexPosterImageGenerator generator(Path codex, Duration timeout) {
-        return new CodexPosterImageGenerator(new PosterGenerationProperties(true, 3, 20, 1, codex.toString(), timeout, 1, 80f,
-                Duration.ofMinutes(15), Duration.ofMinutes(1)), codexHome());
+        PosterGenerationProperties properties = new PosterGenerationProperties(true, 3, 20, 1, codex.toString(),
+                timeout, 1, 80f, Duration.ofMinutes(15), Duration.ofMinutes(1), Duration.ofDays(7), 100);
+        return new CodexPosterImageGenerator(properties, codexHome(), new PosterGenerationMetrics(registry, properties));
+    }
+
+    private double codexTimeouts() {
+        return registry.counter(PosterGenerationMetrics.CODEX_TIMEOUT).count();
     }
 
     private Path script(String body) throws IOException {

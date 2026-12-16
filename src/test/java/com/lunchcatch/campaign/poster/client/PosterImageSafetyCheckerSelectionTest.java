@@ -38,7 +38,9 @@ class PosterImageSafetyCheckerSelectionTest {
                     "campaign.poster-generation.text-retries=1",
                     "campaign.poster-generation.safety-min-confidence=80",
                     "campaign.poster-generation.unfinished-timeout=15m",
-                    "campaign.poster-generation.cleanup-interval=PT1M");
+                    "campaign.poster-generation.cleanup-interval=PT1M",
+                    "campaign.poster-generation.image-retention=7d",
+                    "campaign.poster-generation.image-cleanup-batch-size=100");
 
     private ApplicationContextRunner withProfile(String profile) {
         return runner.withInitializer(context -> context.getEnvironment().setActiveProfiles(profile));

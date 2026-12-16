@@ -23,6 +23,7 @@ import com.lunchcatch.campaign.contract.DiscountTargetType;
 import com.lunchcatch.campaign.contract.DiscountType;
 import com.lunchcatch.campaign.contract.TargetGender;
 import com.lunchcatch.campaign.entity.Campaign;
+import com.lunchcatch.campaign.poster.PosterGenerationMetrics;
 import com.lunchcatch.campaign.poster.PosterPromptTopicFilter;
 import com.lunchcatch.campaign.poster.client.FakePosterImageGenerator;
 import com.lunchcatch.campaign.poster.client.PosterImageGenerator;
@@ -53,6 +54,7 @@ import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -90,6 +92,7 @@ class PosterGenerationProcessorTest {
     @Mock private TransactionTemplate transactionTemplate;
     @Mock private ExecutorService executor;
 
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private PosterGenerationProcessor processor;
     private PosterGeneration generation;
     private Campaign campaign;
@@ -104,10 +107,10 @@ class PosterGenerationProcessorTest {
         // 처리기가 S3 에 올리려고 파일을 연다
         result = Files.write(tempDir.resolve("result.png"), new byte[] {1});
         PosterGenerationProperties properties = new PosterGenerationProperties(true, 3, 20, 1, "codex",
-                Duration.ofSeconds(180), 1, 80f, Duration.ofMinutes(15), Duration.ofMinutes(1));
+                Duration.ofSeconds(180), 1, 80f, Duration.ofMinutes(15), Duration.ofMinutes(1), Duration.ofDays(7), 100);
         processor = new PosterGenerationProcessor(generationRepository, campaignRepository, posterUploadService,
                 imageGenerator, imageInspector, imageSafetyChecker, new PosterPromptTopicFilter(), s3Client, transactionTemplate, executor, CLOCK,
-                properties, "bucket");
+                properties, new PosterGenerationMetrics(registry, properties), "bucket");
         lenient().when(imageSafetyChecker.check(anyString())).thenReturn(PosterImageSafety.SAFE);
         lenient().when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
             TransactionCallback<?> callback = invocation.getArgument(0);
@@ -149,6 +152,10 @@ class PosterGenerationProcessorTest {
         assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.SUCCEEDED);
         assertThat(generation.getStartedAt()).isEqualTo(NOW);
         assertThat(generation.getFinishedAt()).isEqualTo(NOW);
+        assertThat(generation.getResultImageKey()).isEqualTo("campaigns/501/poster/generated/31-1.png");
+        assertThat(generated("success")).isEqualTo(1);
+        assertThat(registry.get(PosterGenerationMetrics.DURATION).tag("outcome", "success").timer().count())
+                .isEqualTo(1);
         verify(posterUploadService).saveGeneratedPoster(CAMPAIGN_ID, texts, "campaigns/501/poster/generated/31-1.png");
         InOrder order = inOrder(imageGenerator, posterUploadService);
         order.verify(imageGenerator).generate(any(), any(), any(), any());
@@ -164,11 +171,11 @@ class PosterGenerationProcessorTest {
     @DisplayName("Codex 가 없을 때 뜨는 가짜 생성기로도 이미지를 올리고 포스터를 저장해 SUCCEEDED 로 끝난다 (#106)")
     void 가짜_생성기로도_끝까지_돈다() {
         PosterGenerationProperties properties = new PosterGenerationProperties(true, 3, 20, 1, "",
-                Duration.ofSeconds(180), 1, 80f, Duration.ofMinutes(15), Duration.ofMinutes(1));
+                Duration.ofSeconds(180), 1, 80f, Duration.ofMinutes(15), Duration.ofMinutes(1), Duration.ofDays(7), 100);
         PosterGenerationProcessor withFake = new PosterGenerationProcessor(generationRepository, campaignRepository,
                 posterUploadService, new FakePosterImageGenerator(),
                 imageInspector, imageSafetyChecker, new PosterPromptTopicFilter(), s3Client, transactionTemplate, executor, CLOCK,
-                properties, "bucket");
+                properties, new PosterGenerationMetrics(registry, properties), "bucket");
         givenInspection(PosterImageInspection.read(400, 600, 0, List.of()));
 
         withFake.run(GENERATION_ID);
@@ -188,6 +195,7 @@ class PosterGenerationProcessorTest {
         processor.run(GENERATION_ID);
 
         assertFailed(PosterGenerationFailure.GENERATION_FAILED.code());
+        assertThat(generation.getResultImageKey()).isNull();
         verify(posterUploadService, never()).saveGeneratedPoster(any(), any(), any());
     }
 
@@ -225,6 +233,10 @@ class PosterGenerationProcessorTest {
         processor.run(GENERATION_ID);
 
         assertFailed("POSTER-032");
+        assertThat(generated("POSTER-032")).isEqualTo(1);
+        assertThat(generated("success")).isZero();
+        assertThat(registry.get(PosterGenerationMetrics.DURATION).tag("outcome", "failure").timer().count())
+                .isEqualTo(1);
         verify(posterUploadService, never()).saveGeneratedPoster(any(), any(), any());
     }
 
@@ -238,6 +250,10 @@ class PosterGenerationProcessorTest {
 
         verify(imageGenerator, times(2)).generate(any(), any(), any(), eq("가을 느낌"));
         assertFailed("POSTER-034");
+        assertThat(generated("POSTER-034")).isEqualTo(1);
+        // 마지막 시도에서 걸린 것은 다시 만들지 않으므로 재시도로 세지 않는다
+        assertThat(retried("text")).isEqualTo(1);
+        assertThat(generation.getResultImageKey()).isNull();
     }
 
     @Test
@@ -341,7 +357,11 @@ class PosterGenerationProcessorTest {
         verify(imageGenerator, times(2)).generate(any(), any(), any(), any());
         verify(posterUploadService).saveGeneratedPoster(CAMPAIGN_ID, texts, "campaigns/501/poster/generated/31-2.png");
         assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.SUCCEEDED);
+        assertThat(generation.getResultImageKey()).isEqualTo("campaigns/501/poster/generated/31-2.png");
         assertThat(deletedKeys()).containsExactly("campaigns/501/poster/generated/31-1.png");
+        assertThat(registry.counter(PosterGenerationMetrics.IMAGE_UNSAFE).count()).isEqualTo(1);
+        assertThat(retried("unsafe")).isEqualTo(1);
+        assertThat(generated("success")).isEqualTo(1);
     }
 
     @Test
@@ -355,6 +375,9 @@ class PosterGenerationProcessorTest {
 
         verify(imageGenerator, times(2)).generate(any(), any(), any(), any());
         assertFailed("POSTER-035");
+        assertThat(generated("POSTER-035")).isEqualTo(1);
+        assertThat(registry.counter(PosterGenerationMetrics.IMAGE_UNSAFE).count()).isEqualTo(2);
+        assertThat(retried("unsafe")).isEqualTo(1);
         verify(posterUploadService, never()).saveGeneratedPoster(any(), any(), any());
         assertThat(deletedKeys()).containsExactly(
                 "campaigns/501/poster/generated/31-1.png", "campaigns/501/poster/generated/31-2.png");
@@ -442,6 +465,8 @@ class PosterGenerationProcessorTest {
         processor.run(GENERATION_ID);
 
         assertFailed("CAMPAIGN-006");
+        assertThat(generated("CAMPAIGN-006")).isEqualTo(1);
+        assertThat(generation.getResultImageKey()).isNull();
         verify(posterUploadService, never()).saveGeneratedPoster(any(), any(), any());
     }
 
@@ -460,6 +485,9 @@ class PosterGenerationProcessorTest {
 
         verify(posterUploadService, never()).saveGeneratedPoster(any(), any(), any());
         assertThat(cleanedUp.getErrorCode()).isEqualTo("POSTER-032");
+        // 정리 작업이 이미 센 요청을 처리기가 다시 세지 않는다
+        assertThat(generated("POSTER-032")).isZero();
+        assertThat(generated("success")).isZero();
     }
 
     @Test
@@ -496,6 +524,14 @@ class PosterGenerationProcessorTest {
 
         verify(executor).execute(any(Runnable.class));
         assertFailed(PosterGenerationFailure.GENERATION_FAILED.code());
+    }
+
+    private double generated(String result) {
+        return registry.counter(PosterGenerationMetrics.GENERATION, "result", result).count();
+    }
+
+    private double retried(String reason) {
+        return registry.counter(PosterGenerationMetrics.RETRY, "reason", reason).count();
     }
 
     private List<String> deletedKeys() {
