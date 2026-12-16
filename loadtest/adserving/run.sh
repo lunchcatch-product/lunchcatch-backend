@@ -262,6 +262,42 @@ seed_shape() {
   echo "$members:$SEED_STORES:$SEED_AREA_KM:$SEED_HISTORY_DAYS:$SEED_HISTORY_ROWS:$SEED_FILTER_PERCENT:$sum"
 }
 
+#
+# 시드를 넣는 동안 배치 서버를 멈춘다(#132). 배치의 노출 릴레이가 1초마다 impression_log 를 조회하는데, 시드가 보조 인덱스를 적재 뒤에 만들면
+# 그 조회가 인덱스 없이 큰 표를 훑어 디스크를 다 쓴다. 시드가 끝난 뒤 다시 띄워 준비를 기다린다. API 서버는 접속 정보를 읽는 데 쓰므로 둔다.
+# 시드가 실패하면 배치는 멈춘 채 남는다. 시드가 READY 가 아니라 다음 reset 이 데이터베이스를 다시 만들고 서버를 모두 다시 띄운다.
+#
+stop_batches() {
+  local id
+  step "stop batch"
+  if [ -n "$LOCAL" ]; then
+    docker stop -t 60 "$LOCAL_PROJECT-batch-1" > /dev/null
+    return
+  fi
+  for id in $(instances batch); do
+    remote "$id" 600 "set -euo pipefail
+systemctl stop $PROJECT"
+  done
+}
+
+start_batches() {
+  local id
+  step "start batch"
+  if [ -n "$LOCAL" ]; then
+    docker start "$LOCAL_PROJECT-batch-1" > /dev/null
+    local_ready batch
+    return
+  fi
+  for id in $(instances batch); do
+    remote "$id" 1800 "set -euo pipefail
+systemctl restart $PROJECT
+PROJECT=$PROJECT
+READY_MAX_RESTARTS=$READY_MAX_RESTARTS
+$READY_SH
+curl -fs localhost:8081/actuator/health/readiness"
+  done
+}
+
 seed() {
   step seed
   local shape
@@ -269,15 +305,18 @@ seed() {
   shape=$(seed_shape)
   # 로컬은 지금 작업 트리의 생성기로 로컬 MySQL 에 넣는다
   if [ -n "$LOCAL" ]; then
+    stop_batches
     python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
       --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --filter-percent "$SEED_FILTER_PERCENT" --shape "$shape" | local_mysql
     if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then db_run "$COUNTS_SH
 snapshot_counts"; fi
     local_mysql -N -e "select 'member', count(*) from member where member_id >= 30000001;"
+    start_batches
     return
   fi
   local after=""
   if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then after="snapshot_counts"; fi
+  stop_batches
   remote "$(instance app)" "$SEED_TIMEOUT" "set -euo pipefail
 $DB_ENV
 $COUNTS_SH
@@ -291,6 +330,7 @@ mysql < seed.sql
 $after
 mysql -N -e \"select 'member', count(*) from member where member_id >= 30000001;
 select 'batch', status from batch_execution_log where business_date = '\$D' and job_name = 'DAILY_0000';\""
+  start_batches
 }
 
 #
