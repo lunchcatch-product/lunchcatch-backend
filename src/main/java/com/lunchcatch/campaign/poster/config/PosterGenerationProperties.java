@@ -22,6 +22,8 @@ import org.springframework.validation.annotation.Validated;
  * @param safetyMinConfidence 안전 검사가 라벨을 받아들이는 최소 신뢰도(0 이상 100 이하). Rekognition 의 MinConfidence 로 넘긴다. 높을수록 더 많이 통과시킨다
  * @param unfinishedTimeout  요청 시각부터 이만큼 지나도 끝나지 않은 요청을 정리 작업이 실패로 끝낸다
  * @param cleanupInterval    정리 작업이 앞 실행이 끝난 뒤 다시 도는 간격
+ * @param imageRetention     채택되지 않은 생성 이미지를 지우기 전에 두는 기간. 뒤 요청이 성공해 포스터가 새 이미지를 가리킨 때부터 센다. 0 이하면 시작을 거부한다
+ * @param imageCleanupBatchSize 04:00 이미지 정리가 한 번에 읽어 지우는 요청 수
  */
 @Validated
 @ConfigurationProperties(prefix = "campaign.poster-generation")
@@ -35,6 +37,15 @@ public record PosterGenerationProperties(
         @PositiveOrZero int textRetries,
         @DecimalMin("0") @DecimalMax("100") float safetyMinConfidence,
         @NotNull Duration unfinishedTimeout,
-        @NotNull Duration cleanupInterval
+        @NotNull Duration cleanupInterval,
+        @NotNull Duration imageRetention,
+        @Positive int imageCleanupBatchSize
 ) {
+
+    public PosterGenerationProperties {
+        if (imageRetention != null && (imageRetention.isZero() || imageRetention.isNegative())) {
+            throw new IllegalArgumentException(
+                    "campaign.poster-generation.image-retention 은 0 보다 길어야 한다: " + imageRetention);
+        }
+    }
 }

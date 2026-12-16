@@ -325,6 +325,20 @@ class PosterUploadServiceTest {
     }
 
     @Test
+    @DisplayName("덮어써도 이전 이미지를 바로 지우지 않는다. 점주 사진이든 생성 이미지든 S3 를 부르지 않고 정리 작업이 보관 기간 뒤에 지운다")
+    void 덮어써도_이전_이미지를_바로_지우지_않는다() {
+        for (String previousKey : List.of("campaigns/501/poster/generated/30-1.png", "campaigns/501/poster/own-photo.jpg")) {
+            Poster existing = Poster.create(CAMPAIGN_ID, "old title", EDITED_SLOT_VALUES, "old html", previousKey);
+            when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
+
+            service.saveGeneratedPoster(CAMPAIGN_ID, texts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"), OBJECT_KEY);
+
+            assertThat(existing.getImageObjectKey()).isEqualTo(OBJECT_KEY);
+        }
+        verifyNoInteractions(s3Client);
+    }
+
+    @Test
     @DisplayName("수정하지 않은 가게명은 다시 만들 때 지금의 가게 이름을 따른다(#884)")
     void 수정하지_않은_가게명은_가게_이름을_따른다() {
         String untouched = "{\"eventName\":{\"type\":\"text\",\"value\":\"옛이름\",\"baseText\":\"옛이름\"}}";

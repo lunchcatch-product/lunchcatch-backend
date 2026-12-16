@@ -2,6 +2,8 @@ package com.lunchcatch.campaign.poster.service;
 
 import com.lunchcatch.campaign.contract.CampaignStatus;
 import com.lunchcatch.campaign.entity.Campaign;
+import com.lunchcatch.campaign.poster.PosterGenerationMetrics;
+import com.lunchcatch.campaign.poster.PosterGenerationMetrics.RetryReason;
 import com.lunchcatch.campaign.poster.PosterPromptTopicFilter;
 import com.lunchcatch.campaign.poster.client.PosterImageGenerator;
 import com.lunchcatch.campaign.poster.client.PosterImageInspection;
@@ -20,6 +22,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -62,6 +65,7 @@ public class PosterGenerationProcessor {
     private final TransactionTemplate transactionTemplate;
     private final ExecutorService executor;
     private final Clock clock;
+    private final PosterGenerationMetrics metrics;
     private final Semaphore slots;
     private final int textRetries;
     private final String mediaBucket;
@@ -73,7 +77,8 @@ public class PosterGenerationProcessor {
             PosterPromptTopicFilter topicFilter, S3Client s3Client,
             TransactionTemplate transactionTemplate,
             @Qualifier("posterGenerationExecutor") ExecutorService executor, Clock clock,
-            PosterGenerationProperties properties, @Value("${s3.media-bucket}") String mediaBucket) {
+            PosterGenerationProperties properties, PosterGenerationMetrics metrics,
+            @Value("${s3.media-bucket}") String mediaBucket) {
         this.generationRepository = generationRepository;
         this.campaignRepository = campaignRepository;
         this.posterUploadService = posterUploadService;
@@ -85,6 +90,7 @@ public class PosterGenerationProcessor {
         this.transactionTemplate = transactionTemplate;
         this.executor = executor;
         this.clock = clock;
+        this.metrics = metrics;
         this.slots = new Semaphore(properties.concurrency());
         this.textRetries = properties.textRetries();
         this.mediaBucket = mediaBucket;
@@ -119,10 +125,12 @@ public class PosterGenerationProcessor {
         if (generation == null) {
             return;
         }
+        long startedNanos = System.nanoTime();
         Path workDir = null;
         PosterGenerationFailure failure;
         List<String> uploadedKeys = new ArrayList<>();
         String keptKey = null;
+        boolean succeeded = false;
         try {
             workDir = Files.createTempDirectory("poster-generation-");
             List<Path> foodPhotos = download(workDir, "food", generation.getFoodImageKeys());
@@ -135,7 +143,8 @@ public class PosterGenerationProcessor {
                 // 저장 트랜잭션이 예외로 끝나면 커밋됐는지 알 수 없어, 포스터가 그 이미지를 가리킬 수 있다고 보고 지우지 않는다
                 keptKey = generated.objectKey();
                 Boolean saved = transactionTemplate.execute(status -> save(generation, texts, generated.objectKey()));
-                if (!Boolean.TRUE.equals(saved)) {
+                succeeded = Boolean.TRUE.equals(saved);
+                if (!succeeded) {
                     keptKey = null;
                 }
             }
@@ -150,6 +159,7 @@ public class PosterGenerationProcessor {
             PosterGenerationFailure finalFailure = failure;
             transactionTemplate.executeWithoutResult(status -> fail(generationId, finalFailure));
         }
+        metrics.recordDuration(Duration.ofNanos(System.nanoTime() - startedNanos), succeeded);
     }
 
     private PosterGeneration start(Long generationId) {
@@ -207,6 +217,7 @@ public class PosterGenerationProcessor {
                         log.info("event=POSTER_GENERATION_TEXT_DETECTED generationId={} attempt={} lines={}",
                                 generation.getId(), attempt, inspection.detectedTexts().size());
                         lastFailure = PosterGenerationFailure.TEXT_NOT_REMOVED;
+                        countRetry(attempt, RetryReason.TEXT);
                         continue;
                     }
                 }
@@ -216,6 +227,8 @@ public class PosterGenerationProcessor {
                 log.info("event=POSTER_GENERATION_IMAGE_UNSAFE generationId={} attempt={}",
                         generation.getId(), attempt);
                 lastFailure = PosterGenerationFailure.IMAGE_UNSAFE;
+                metrics.imageUnsafe();
+                countRetry(attempt, RetryReason.UNSAFE);
                 continue;
             }
             if (safety == PosterImageSafety.TOOL_FAILURE) {
@@ -225,6 +238,13 @@ public class PosterGenerationProcessor {
             return Generated.of(objectKey);
         }
         return Generated.failed(lastFailure);
+    }
+
+    // 마지막 시도에서 걸린 것은 다시 만들지 않으므로 재시도로 세지 않는다
+    private void countRetry(int attempt, RetryReason reason) {
+        if (attempt <= textRetries) {
+            metrics.retried(reason);
+        }
     }
 
     /*
@@ -243,15 +263,22 @@ public class PosterGenerationProcessor {
         LocalDateTime now = LocalDateTime.now(clock);
         if (campaign.getStatus() != CampaignStatus.DRAFT) {
             locked.fail(PosterGenerationFailure.CAMPAIGN_NOT_DRAFT, now);
+            metrics.failed(PosterGenerationFailure.CAMPAIGN_NOT_DRAFT);
             return false;
         }
         if (!texts.madeFrom(campaign)) {
             log.warn("event=POSTER_GENERATION_COUPON_CHANGED generationId={}", locked.getId());
             locked.fail(PosterGenerationFailure.GENERATION_FAILED, now);
+            metrics.failed(PosterGenerationFailure.GENERATION_FAILED);
             return false;
         }
+        /*
+         * 덮어써서 밀려난 이전 이미지는 여기서 지우지 않는다. 채택되지 않은 이미지는 보관 기간(image-retention) 동안 두고
+         * PosterImageRetentionJob 이 그 뒤에 지운다. 건수는 커밋 전에 세므로 커밋이 실패하면 한 건을 더 센다.
+         */
         posterUploadService.saveGeneratedPoster(campaign.getId(), texts, imageObjectKey);
-        locked.succeed(now);
+        locked.succeed(imageObjectKey, now);
+        metrics.succeeded();
         return true;
     }
 
@@ -276,7 +303,10 @@ public class PosterGenerationProcessor {
     private void fail(Long generationId, PosterGenerationFailure failure) {
         generationRepository.findByIdForUpdate(generationId)
                 .filter(generation -> generation.getStatus() == PosterGenerationStatus.RUNNING)
-                .ifPresent(generation -> generation.fail(failure, LocalDateTime.now(clock)));
+                .ifPresent(generation -> {
+                    generation.fail(failure, LocalDateTime.now(clock));
+                    metrics.failed(failure);
+                });
     }
 
     private String generatedObjectKey(PosterGeneration generation, int attempt) {

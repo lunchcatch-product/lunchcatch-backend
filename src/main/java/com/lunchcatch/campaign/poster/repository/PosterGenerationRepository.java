@@ -5,12 +5,15 @@ import com.lunchcatch.campaign.poster.entity.PosterGenerationStatus;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface PosterGenerationRepository extends JpaRepository<PosterGeneration, Long> {
 
@@ -45,4 +48,36 @@ public interface PosterGenerationRepository extends JpaRepository<PosterGenerati
             """)
     int failUnfinishedBefore(@Param("createdBefore") LocalDateTime createdBefore,
             @Param("errorCode") String errorCode, @Param("now") LocalDateTime now);
+
+    /*
+     * 포스터가 더 이상 가리키지 않는 채로 보관 기간이 지난 결과 이미지를 가진 요청을 요청 번호 순으로 찾는다.
+     * 채택된 이미지는 그 캠페인의 마지막 성공 요청의 것이라 뒤 성공 요청이 없어 걸리지 않는다. 포스터가 그 키를 가리키면 한 번 더 거른다.
+     * 보관 기간은 요청이 성공한 때가 아니라 뒤 요청이 성공해 이 이미지가 채택에서 밀려난 때부터 센다.
+     * 한 캠페인에는 끝나지 않은 요청이 하나뿐이라 요청 번호가 큰 성공 요청이 뒤 요청이다.
+     */
+    @Query("""
+            select g from PosterGeneration g
+            where g.resultImageKey is not null
+              and g.id > :afterId
+              and exists (select 1 from PosterGeneration n
+                          where n.campaignId = g.campaignId
+                            and n.status = com.lunchcatch.campaign.poster.entity.PosterGenerationStatus.SUCCEEDED
+                            and n.id > g.id
+                            and n.finishedAt < :supersededBefore)
+              and not exists (select 1 from Poster p
+                              where p.campaignId = g.campaignId
+                                and p.imageObjectKey = g.resultImageKey)
+            order by g.id
+            """)
+    List<PosterGeneration> findDiscardedImages(@Param("supersededBefore") LocalDateTime supersededBefore,
+            @Param("afterId") Long afterId, Pageable pageable);
+
+    /*
+     * S3 객체를 지운 뒤 같은 키일 때만 비운다.
+     * 그 사이 값이 바뀌었으면 건드리지 않는다.
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update PosterGeneration g set g.resultImageKey = null where g.id = :id and g.resultImageKey = :key")
+    int clearResultImageKey(@Param("id") Long id, @Param("key") String key);
 }
