@@ -114,7 +114,7 @@ RUN_SQL = 'PREPARE p FROM @sql;\nEXECUTE p;\nDEALLOCATE PREPARE p;\n'
 def defer_alter(t, var, column_sql):
     return (f"SET @{var} = NULL;\n"
             f"SELECT GROUP_CONCAT({column_sql} SEPARATOR ', ') INTO @{var} FROM lt_defer_idx WHERE table_name = '{t}';\n"
-            f"SET @sql = IF(@{var} IS NULL, 'DO 0', CONCAT('ALTER TABLE {t} ', @{var}, ', ALGORITHM=INPLACE, LOCK=NONE'));\n" + RUN_SQL)
+            f"SET @sql = IF(@{var} IS NULL, 'DO 0', CONCAT('ALTER TABLE {t} ', @{var}, ', ALGORITHM=INPLACE'));\n" + RUN_SQL)
 
 
 in_list = ', '.join(q(t) for t in DEFER_TABLES)
@@ -135,13 +135,16 @@ SELECT s.TABLE_NAME, s.INDEX_NAME,
                     WHERE f.TABLE_SCHEMA = s.TABLE_SCHEMA AND f.TABLE_NAME = s.TABLE_NAME AND f.INDEX_NAME = s.INDEX_NAME AND f.SEQ_IN_INDEX = 1)
  GROUP BY s.TABLE_NAME, s.INDEX_NAME;
 """ + ''.join(defer_alter(t, 'drop', "CONCAT('DROP INDEX `', index_name, '`')") for t in DEFER_TABLES)
-DEFER_END = ('-- 보조 인덱스를 다시 만든다\n' + ''.join(defer_alter(t, 'add', 'add_clause') for t in DEFER_TABLES)
+DEFER_END = ('SET SESSION unique_checks = 1;\nSET SESSION foreign_key_checks = 1;\n-- 보조 인덱스를 다시 만든다\n' + ''.join(defer_alter(t, 'add', 'add_clause') for t in DEFER_TABLES)
              + 'DROP TABLE lt_defer_idx;\n')
 
 w(f'''-- 광고 서빙 부하 시험 원천 데이터(loadtest/adserving/gen_data.py 가 만든다)
 SET @d = DATE('{args.date}');
 SET @lo = {B + 1};
 SET @hi = {B + 999_999};
+-- 대량 적재 동안 외래 키와 유일 검사를 끈다(MySQL 8.4 매뉴얼 10.5.5). 끝에서 켠다. 찜은 INSERT IGNORE 가 유일 인덱스로 중복을 거르므로 그 구간만 켠다
+SET SESSION foreign_key_checks = 0;
+SET SESSION unique_checks = 0;
 
 -- 1. 지우기
 DELETE FROM deduction_result WHERE campaign_id BETWEEN @lo AND @hi;
@@ -323,8 +326,10 @@ SELECT sid, mid, bd, cid, cid, IF(n % 2 = 0, 'ALLOCATION', 'RELEVANCE'), n % 10 
 INSERT INTO swipe_log (serve_id, member_id, business_date, campaign_id, category_code, action, occurred_at, created_at, updated_at)
 SELECT sid, mid, bd, cid, ELT(cid % {len(CATEGORIES)} + 1, {cats}), IF(((n DIV 10) + n) % 10 < 3, 'WISH', 'PASS'),
        t + INTERVAL 3 SECOND, t + INTERVAL 3 SECOND, t + INTERVAL 3 SECOND FROM {src};
+SET SESSION unique_checks = 1;
 INSERT IGNORE INTO wishlist (member_id, campaign_id, store_id, serve_id, created_at, updated_at)
 SELECT mid, cid, cid, sid, t + INTERVAL 3 SECOND, t + INTERVAL 3 SECOND FROM {src} WHERE ((n DIV 10) + n) % 10 < 3;
+SET SESSION unique_checks = 0;
 ''')
         if k <= 7:
             half = args.area_km / 2 if args.area_km else 1.0
