@@ -233,6 +233,30 @@ VALUES ('DAILY_0000', @d, 'FAILED', NOW(6), 'loadtest: 재실행으로 돌린다
 COMMIT;
 ''')
 
+# 지난 기록을 넣기 전에 보조 인덱스를 지우고 다 넣은 뒤 표마다 한 문장으로 만든다(#132).
+# 행마다 흩어진 인덱스 페이지를 고치는 쓰기가 정렬해서 한 번에 쌓는 쓰기로 바뀐다. 인덱스 정의는 코드에 베끼지 않고 information_schema.STATISTICS 에서 읽는다.
+# 유일 인덱스는 남긴다. 찜의 INSERT IGNORE 가 그 인덱스로 중복을 거른다. 표현식 인덱스와 외래 키의 첫 열 인덱스는 건드리지 않는다.
+# 지운 정의는 lt_defer_idx 에 두었다가 적재 뒤에 다시 만든다. 시드는 새로 만든 DB 에만 넣으므로 끊긴 시드를 되돌리는 길은 두지 않는다. READY 표시는 인덱스를 다 만든 뒤에 한다.
+DEFER_TABLES = ['serve_log', 'impression_log', 'swipe_log', 'wishlist', 'feed_visit_daily']
+RUN_SQL = 'PREPARE p FROM @sql;\nEXECUTE p;\nDEALLOCATE PREPARE p;\n'
+
+
+def defer_drop_sql(t):
+    return (
+        "SET @drop = NULL;\n"
+        "SELECT GROUP_CONCAT(CONCAT('DROP INDEX `', index_name, '`') SEPARATOR ', ') INTO @drop FROM lt_defer_idx WHERE table_name = '@T@';\n"
+        "SET @sql = IF(@drop IS NULL, 'DO 0', CONCAT('ALTER TABLE @T@ ', @drop, ', ALGORITHM=INPLACE, LOCK=NONE'));\n" + RUN_SQL
+    ).replace('@T@', t)
+
+
+def defer_add_sql(t):
+    return (
+        "SET @add = NULL;\n"
+        "SELECT GROUP_CONCAT(add_clause SEPARATOR ', ') INTO @add FROM lt_defer_idx WHERE table_name = '@T@';\n"
+        "SET @sql = IF(@add IS NULL, 'DO 0', CONCAT('ALTER TABLE @T@ ', @add, ', ALGORITHM=INPLACE, LOCK=NONE'));\n" + RUN_SQL
+    ).replace('@T@', t)
+
+
 if args.history_days > 0 and not args.rewind:
     #
     # 8. 측정일 앞의 서빙, 노출, 스와이프 기록(#1589). 표가 버퍼 풀보다 커진 상태에서 재려고 쌓는다.
@@ -256,6 +280,23 @@ SELECT a.d + 10 * b.d + 100 * c.d + 1000 * e.d + 10000 * f.d + 100000 * g.d + 10
 FROM lt_digit a, lt_digit b, lt_digit c, lt_digit e, lt_digit f, lt_digit g, lt_digit h
 WHERE a.d + 10 * b.d + 100 * c.d + 1000 * e.d + 10000 * f.d + 100000 * g.d + 1000000 * h.d < {n_rows};
 ''')
+    in_list = ', '.join(q(t) for t in DEFER_TABLES)
+    w("-- 8-1. 보조 인덱스를 적재 뒤에 만들려고 지운다\n"
+      f"""DROP TABLE IF EXISTS lt_defer_idx;
+CREATE TABLE lt_defer_idx (table_name VARCHAR(64) NOT NULL, index_name VARCHAR(64) NOT NULL, add_clause TEXT NOT NULL, PRIMARY KEY (table_name, index_name));
+INSERT INTO lt_defer_idx
+SELECT s.TABLE_NAME, s.INDEX_NAME,
+       CONCAT('ADD INDEX `', s.INDEX_NAME, '` (',
+              GROUP_CONCAT(CONCAT('`', s.COLUMN_NAME, '`', IF(s.SUB_PART IS NULL, '', CONCAT('(', s.SUB_PART, ')')), IF(s.COLLATION = 'D', ' DESC', ''))
+                           ORDER BY s.SEQ_IN_INDEX SEPARATOR ', '), ')')
+  FROM information_schema.STATISTICS s
+ WHERE s.TABLE_SCHEMA = DATABASE() AND s.TABLE_NAME IN ({in_list}) AND s.NON_UNIQUE = 1 AND s.INDEX_TYPE = 'BTREE' AND s.INDEX_NAME <> 'PRIMARY'
+   AND NOT EXISTS (SELECT 1 FROM information_schema.STATISTICS x WHERE x.TABLE_SCHEMA = s.TABLE_SCHEMA AND x.TABLE_NAME = s.TABLE_NAME
+                      AND x.INDEX_NAME = s.INDEX_NAME AND x.COLUMN_NAME IS NULL)
+   AND NOT EXISTS (SELECT 1 FROM information_schema.KEY_COLUMN_USAGE k WHERE k.TABLE_SCHEMA = s.TABLE_SCHEMA AND k.TABLE_NAME = s.TABLE_NAME
+                      AND k.REFERENCED_TABLE_NAME IS NOT NULL AND k.COLUMN_NAME = s.COLUMN_NAME AND s.SEQ_IN_INDEX = 1)
+ GROUP BY s.TABLE_NAME, s.INDEX_NAME;
+""" + ''.join(defer_drop_sql(t) for t in DEFER_TABLES))
     # 카드 열 장이 피드 하나다. 피드의 회원은 ACTIVE 명 사이를 돌고 날마다 ACTIVE 명씩 밀린다. 캠페인은 피드마다 다른 자리에서 시작해 한 피드의 카드가 서로 다르다
     cols = (f"n, DATE_SUB(@d, INTERVAL @k DAY) AS bd, "
             f"TIMESTAMP(DATE_SUB(@d, INTERVAL @k DAY), '10:00:00') + INTERVAL n * {step_ms} * 1000 MICROSECOND AS t, "
@@ -291,6 +332,7 @@ SELECT bd, mid, ROUND({CENTER[0]} + (MOD(mid * 7919, 10007) / 10007 - 0.5) * 2 *
                TIMESTAMP(DATE_SUB(@d, INTERVAL @k DAY), '10:00:00') + INTERVAL n SECOND AS t
           FROM lt_seq WHERE n < {min(ACTIVE, args.members)}) s;
 ''')
+    w('-- 8-2. 보조 인덱스를 다시 만든다\n' + ''.join(defer_add_sql(t) for t in DEFER_TABLES) + 'DROP TABLE lt_defer_idx;\n')
     w('DROP TABLE lt_digit, lt_seq;\n')
     # 지난 기록을 넣은 날과 꼴이다. rewind 가 이 날짜 이후의 행만 시험이 쓴 것으로 보고 지운다
     w("UPDATE lt_seed SET state = 'READY';\n")
