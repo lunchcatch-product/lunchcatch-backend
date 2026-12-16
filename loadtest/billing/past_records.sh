@@ -7,6 +7,9 @@
 #   AWS_PROFILE=<프로필> loadtest/billing/past_records.sh [날짜 수]
 #   loadtest/billing/past_records.sh --print [날짜 수] | <mysql>     SQL 만 찍는다. 로컬 MySQL 에 넣어 확인할 때 쓴다
 #
+# --print 는 멈추고 실패하는 판정을 하지 않는다. 출력의 seed_check 가 ok 인지, 끝의 over_budget, ledger_mismatch,
+# wishlist_short 행이 없는지 넣는 쪽이 본다. ok 가 아니면 SQL 이 이어 돌아도 그 결과를 쓰지 않는다.
+#
 # 규모 시드를 넣은 뒤, 시험 전에 한 번 부른다. 날짜 수는 규모 시드의 SEED_HISTORY_DAYS 를 넘지 않는다(기본 30).
 #
 # reset 을 되풀이하는 시험이면 따로 부르지 않고 loadtest/adserving/run.sh 에 SEED_PAST_RECORDS=1 을 준다(#127).
@@ -39,6 +42,8 @@ for name in DAYS EVENT_ROWS WISHLIST_VIEWS COUPON_PERCENT; do
   [[ "$value" =~ ^[1-9][0-9]{0,6}$ ]] || die "$name 은 1 이상의 정수여야 한다: $value"
 done
 [ "$DAYS" -le 400 ] || die "DAYS 는 400 이하다: $DAYS"
+# 번호 표(lt_past_seq)가 다섯 자리라 하루 100,000행까지다
+[ "$EVENT_ROWS" -le 100000 ] || die "EVENT_ROWS 는 100000 이하다: $EVENT_ROWS"
 [ "$COUPON_PERCENT" -le 100 ] || die "COUPON_PERCENT 는 100 이하다: $COUPON_PERCENT"
 [ "$WISHLIST_VIEWS" -lt "$EVENT_ROWS" ] || die "WISHLIST_VIEWS 는 EVENT_ROWS 보다 작아야 한다"
 
@@ -54,6 +59,8 @@ SET @cut = (SELECT seed_date FROM lt_seed WHERE state = 'READY');
 SELECT CASE WHEN (SELECT COUNT(*) FROM lt_seed WHERE state = 'READY') <> 1 THEN 'no_seed'
             WHEN EXISTS (SELECT 1 FROM budget_daily_plan WHERE campaign_id BETWEEN @lo AND @hi AND business_date < @cut)
               THEN 'already_loaded'
+            WHEN NOT EXISTS (SELECT 1 FROM impression_log WHERE business_date = DATE_SUB(@cut, INTERVAL $DAYS DAY))
+              THEN 'short_seed'
             ELSE 'ok' END AS seed_check;
 SELECT '시드 뒤에 따로 넣어 다음 reset 이 이 기록을 지운다. reset 을 되풀이하면 run.sh 에 SEED_PAST_RECORDS=1 을 준다' AS warning
   FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lt_seed_counts';
@@ -114,7 +121,7 @@ SELECT c.campaign_id, @d, c.issue_quantity, TIMESTAMP(@d, c.usable_start_time), 
  WHERE c.campaign_id BETWEEN @lo AND @hi AND c.discount_target_type = 'ALL'
    AND (c.campaign_id + $k) % 100 < $COUPON_PERCENT;
 INSERT INTO member_coupon (coupon_event_id, member_id, coupon_code, status, usable_start_at, usable_end_at, created_at, updated_at)
-SELECT e.coupon_event_id, @lo + MOD(q.n * 7919 + e.campaign_id + $k * 131, @members),
+SELECT e.coupon_event_id, @lo + MOD(e.campaign_id * 7919 + $k * 131 + q.n, @members),
        UNHEX(MD5(CONCAT('lt-past-', e.coupon_event_id, '-', q.n))), IF(q.n % 2 = 0, 'USED', 'EXPIRED'),
        e.usable_start_at, e.usable_end_at, e.usable_start_at + INTERVAL q.n MINUTE, e.usable_end_at
   FROM coupon_event e JOIN lt_past_seq q ON q.n < e.issue_quantity
@@ -193,6 +200,11 @@ SELECT 'ledger_mismatch' AS problem, l.owner_id, l.ledger, COALESCE(b.billed, 0)
               GROUP BY owner_id) u ON u.owner_id = l.owner_id
  WHERE l.ledger + COALESCE(b.billed, 0) + COALESCE(u.held, 0) <> c.charged
  LIMIT 5;
+-- 쿠폰 로그가 많아 찜 목록 보기가 WISHLIST_VIEWS 에 못 미친 날이다
+SELECT 'wishlist_short' AS problem, DATE(occurred_at) AS day, COUNT(*) AS views
+  FROM event_log WHERE event_type = 'wishlist_view' AND event_id LIKE 'lt-past-%' AND occurred_at < @cut
+ GROUP BY DATE(occurred_at) HAVING COUNT(*) < $WISHLIST_VIEWS
+ LIMIT 5;
 SELECT table_name, table_rows, ROUND(data_length / 1048576) AS data_mb, ROUND(index_length / 1048576) AS index_mb
   FROM information_schema.tables
  WHERE table_schema = DATABASE()
@@ -205,7 +217,7 @@ SQL
 check_epilogue() {
   local out="$1"
   printf '%s\n' "$out"
-  if printf '%s\n' "$out" | grep -q -E '^(over_budget|ledger_mismatch)'; then
+  if printf '%s\n' "$out" | grep -q -E '^(over_budget|ledger_mismatch|wishlist_short)'; then
     die "넣은 기록이 서로 맞지 않는다. 위 행을 본다"
   fi
 }
@@ -229,7 +241,7 @@ LTSQL"
 
 out=$(run_sql 300 "$(prologue_sql)")
 printf '%s\n' "$out"
-printf '%s\n' "$out" | grep -q '^ok$' || die "규모 시드의 지난 기록이 없거나(no_seed) 이미 넣었다(already_loaded)"
+printf '%s\n' "$out" | grep -q '^ok$' || die "규모 시드의 지난 기록이 없거나(no_seed), 이미 넣었거나(already_loaded), 날짜 수만큼 쌓여 있지 않다(short_seed)"
 for k in $(seq "$DAYS" -1 1); do
   started=$(date +%s)
   run_sql 1800 "$(day_sql "$k")"
