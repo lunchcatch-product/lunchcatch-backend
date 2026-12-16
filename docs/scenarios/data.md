@@ -156,8 +156,8 @@
 
 | 묶음 | 분류 | 뜻 | 테이블과 핵심 값 | 제약 | 날짜 | 권장 개수 | 시나리오 수 |
 |---|---|---|---|---|---|---|---|
-| `PST.PASSED` | 기본 세계 | 캠페인 3001 의 검수 통과 포스터 | poster: campaign_id=3001, title='런치김밥 10% 할인', slot_values='{"title":{"type":"TEXT","value":"런치김밥"}}', html_content='<div>...</div>', image_object_key='posters/3001/menu.jpg'. poster_moderation_result(poster_id, result='PASS', reason=NULL) | uk_poster_campaign_id, fk_poster_campaign, image_object_key NOT NULL, chk_poster_moderation_result. 먼저 넣을 묶음: CMP.ACTIVE | created_at D-31 | 1 | 24 |
-| `PST.SAVED` | 기본 세계 | 저장된 포스터, 검수 전 | poster: campaign_id = DRAFT 캠페인, title, slot_values JSON(가게명, 할인, 기간 MM.dd~MM.dd, image), html_content, image_object_key(S3 에 실제 객체 필요, 200x200 이상). poster_moderation_result 없음 | uk_poster_campaign_id(캠페인당 1), fk_poster_campaign, image_object_key NOT NULL | 당일 | 포스터 1 | 5 |
+| `PST.PASSED` | 기본 세계 | 캠페인 3001 의 검수 통과 포스터 | poster: campaign_id=3001, title='런치김밥 10% 할인', slot_values 는 eventName(type text, value, baseText), discount(type text, value, baseText), period(type text, value), image(type image, value 는 이미지 주소) 네 슬롯의 JSON, html_content 는 그 값을 서버 레이아웃에 채운 HTML, image_object_key='campaigns/3001/poster/generated/{생성 요청 ID}-1.png'. poster_moderation_result(poster_id, result='PASS', reason=NULL) | uk_poster_campaign_id, fk_poster_campaign, image_object_key NOT NULL, chk_poster_moderation_result. 먼저 넣을 묶음: CMP.ACTIVE | created_at D-31 | 1 | 24 |
+| `PST.SAVED` | 기본 세계 | 저장된 포스터, 검수 전 | poster: campaign_id = DRAFT 캠페인, title, slot_values JSON(eventName, discount, period 는 쿠폰 사용 시간, image), html_content, image_object_key(S3 에 실제 객체 필요, 200x200 이상). poster_moderation_result 없음 | uk_poster_campaign_id(캠페인당 1), fk_poster_campaign, image_object_key NOT NULL | 당일 | 포스터 1 | 5 |
 | `PST.SAVED_FAILING` | 기본 세계 | 자동 검수 기준에 못 미치는 포스터 | PST.SAVED 와 같고 slot_values 와 html_content 에 campaign/moderation/forbidden-expressions.txt 의 금지 표현, 또는 image_object_key 가 200x200 미만 이미지나 글자 비율 0.5 초과 이미지 | PST.SAVED 와 같음 | 당일 | 포스터 1 | 1 |
 
 ## ADS 광고 서빙 (15)

@@ -177,9 +177,9 @@
 | ID | 시나리오 | 단계 | 화면(route) | API (METHOD path, exactly as in endpoints.txt) | 오류 코드 | 필요한 데이터 상태 | 기대 결과 | 시각 조건 |
 |---|---|---|---|---|---|---|---|---|
 | O-145 | 포스터 기간 동기화 | 1단계 사용 시간 변경 후 2단계 | /campaigns/:id/edit/poster | - | - | 저장된 포스터 있음 | 기간 슬롯을 현재 사용 시간으로 갱신 | - |
-| O-146 | 포스터 이미지 업로드 성공 | 고르면 바로 발급 -> S3 PUT -> 미리보기 | /campaigns/:id/edit/poster | POST /v1/owner/campaigns/{campaignId}/poster:prepareUpload | - | DRAFT, 집행 기간이 이미 저장됨 | objectKey 보관, "포스터를 모두 채웠어요", 다음 가능 | 주소 10분 유효 |
-| O-147 | 기간 미설정 상태 포스터 이미지 업로드 | 정상 순서(1->2단계) 새 캠페인 | /campaigns/:id/edit/poster | POST /v1/owner/campaigns/{campaignId}/poster:prepareUpload | - | DRAFT, startDate/endDate null | 기간 검사 없이 업로드 주소 발급, 포스터를 저장하고 다음 단계로 진행 | - |
-| O-148 | 포스터 이미지 업로드 거절 | 형식/크기/상태/소유 | /campaigns/:id/edit/poster | POST /v1/owner/campaigns/{campaignId}/poster:prepareUpload | POSTER-017, POSTER-018, CAMPAIGN-005, CAMPAIGN-006, CAMPAIGN-001 | - | "업로드 실패" + 다시 시도, 올리는 동안 이전 키는 비움 | - |
+| O-146 | 포스터 이미지 업로드 성공 | 고르면 바로 발급 -> S3 PUT -> 미리보기 | /campaigns/:id/edit/poster | POST /v1/owner/campaigns/{campaignId}/poster:prepareUpload | - | DRAFT, 집행 기간이 이미 저장됨 | 사진 한 장마다 업로드 주소를 받아 올리고 objectKey 를 보관한다. 업로드만으로는 포스터가 저장되지 않고 포스터는 전단지 이미지 생성 요청이 만든다 | 주소 10분 유효 |
+| O-147 | 기간 미설정 상태 포스터 이미지 업로드 | 정상 순서(1->2단계) 새 캠페인 | /campaigns/:id/edit/poster | POST /v1/owner/campaigns/{campaignId}/poster:prepareUpload | - | DRAFT, startDate/endDate null | 기간 검사 없이 업로드 주소 발급. 포스터는 저장되지 않는다 | - |
+| O-148 | 포스터 이미지 업로드 거절 | 형식/크기/상태/소유 | /campaigns/:id/edit/poster | POST /v1/owner/campaigns/{campaignId}/poster:prepareUpload | POSTER-017, POSTER-018, CAMPAIGN-005, CAMPAIGN-006, CAMPAIGN-001 | - | "업로드 실패" + 다시 시도, 올리는 동안 이전 키는 비움. 기존 포스터는 그대로다 | - |
 | O-153 | 확인 단계 포스터 글 불일치 | 서버 완성 HTML 표시 | /campaigns/:id/edit/review | GET /v1/owner/campaigns/{campaignId}/poster | - | 포스터 저장됨 | 2단계에서 고친 할인 내용/이벤트 문구 대신 서버가 채운 글이 보임 | - |
 | O-154 | 자동 검수 불통과 | 활성화 -> 검수 FAIL(금칙어, 이미지 판독 불가, 해상도 미달, 글자 비율 초과, 검수 도구 실패) -> 200 DRAFT | /campaigns/:id/edit/review | POST /v1/owner/campaigns/{campaignId}:activate | - | 검수 기준 미달 포스터 | "활성화를 요청하지 못했습니다 / 잠시 후 다시 시도해 주세요." 사유는 표시 안 됨, DRAFT 유지 | - |
 | O-155 | 활성화 시 포스터 없음 | 404 | /campaigns/:id/edit/review -> /campaigns/:id/edit/poster | POST /v1/owner/campaigns/{campaignId}:activate | POSTER-020 | 포스터 미저장 | 포스터 단계로 이동 + "포스터를 먼저 만들어 주세요." | - |
