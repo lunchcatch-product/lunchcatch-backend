@@ -38,7 +38,9 @@ campaign/poster/
 │   ├── PosterImageInspection.java       그 결과(READ, UNREADABLE, TOOL_FAILURE)
 │   ├── PosterImageInspector.java        S3 에서 이미지 크기를 읽고 Rekognition DetectText 로 글자를 찾는다
 │   ├── PosterImageSafety.java           안전 검사의 결과(SAFE, BLOCKED, TOOL_FAILURE)
-│   └── PosterImageSafetyChecker.java    Rekognition DetectModerationLabels 로 막을 라벨이 나오는지 본다
+│   ├── PosterImageSafetyChecker.java    안전 검사의 인터페이스
+│   ├── FakePosterImageSafetyChecker.java 항상 SAFE 인 대역. local 과 test 프로필에서만 뜬다
+│   └── RekognitionPosterImageSafetyChecker.java Rekognition DetectModerationLabels 로 막을 라벨이 나오는지 본다. local 과 test 가 아닌 프로필에서 뜬다
 ├── config/
 │   ├── PosterGenerationConfig.java      Codex 전용 실행기(가상 스레드) 빈
 │   ├── PosterGenerationProperties.java  campaign.poster-generation.* 설정
@@ -234,6 +236,13 @@ Codex 전용 실행기(`posterGenerationExecutor`)에 넘기고 응답한다. �
 - **Codex 실행 설정이 없으면 가짜 생성기가 뜬다(임시).** `local` 이나 `test` 프로필에서 `campaign.poster-generation.codex-command` 가 없거나 비어 있으면 `FakePosterImageGenerator` 가, 그 밖에는 `CodexPosterImageGenerator` 가 뜬다. 두 빈은 같은 설정값과 프로필을 보고 서로 반대로 판정하는 조건(`CodexCommandAbsentCondition`, `CodexCommandPresentCondition`)을 달아 함께 뜨지 않는다. `@ConditionalOnProperty` 는 빈 문자열을 값이 있는 것으로 보므로 쓰지 않았다. 가짜는 사진과 문구와 상관없이 400x600 고정 PNG 를 `result.png` 로 써서 돌려주고, 처리기는 그 뒤를 실제와 같이 진행한다. 기본 설정(`application.yml`)은 `codex` 를 두어 배포 환경의 동작을 바꾸지 않고, `local` 프로필만 이 값을 비워 둔다. 로컬에서 실제 Codex 를 쓰려면 `POSTER_GENERATION_CODEX_COMMAND` 를 준다. 가짜는 `local` 이나 `test` 프로필에서만 뜬다. 그 밖의 프로필에서 이 값이 비면 가짜로 넘어가지 않고 `CodexPosterImageGenerator` 가 `IllegalStateException` 으로 시작을 거부한다. 배포에서 값이 실수로 비어 고정 이미지가 점주 포스터로 저장되고 검수를 통과해 공개되는 일을 막으려는 것이다.
 - **`campaign.poster-generation.enabled` 로 생성을 끈다(임시).** 기본값은 `true` 다. 끄는 환경 변수는 `POSTER_GENERATION_ENABLED` 다. 꺼져 있으면 `PosterGenerationService.request` 가 요청을 `FAILED`(`POSTER-032`)로 접수하고 처리기에 넘기지 않으므로 Codex 도 S3 도 Rekognition 도 부르지 않는다. 응답 모양은 [`poster-api-design.md`](./poster-api-design.md) 의 "포스터 생성 요청"이 갖는다. 서버를 다시 띄워야 값이 바뀐다.
 
+### 안전 검사 구현 선택
+
+로컬에서는 안전 검사 대역이 항상 통과시킨다. 실제 Rekognition 호출은 배포 환경에서만 한다. 구현은 프로필만으로 정하고 설정으로 켜고 끄는
+키는 두지 않는다. `local` 과 `test` 프로필에서는 `FakePosterImageSafetyChecker` 가, 그 밖의 프로필에서는
+`RekognitionPosterImageSafetyChecker` 가 뜬다. 배포에서 대역이 뜨면 안전 검사가 사라지므로 `@Profile` 로 배포 프로필을 배제하고,
+`PosterImageSafetyCheckerSelectionTest` 가 프로필마다 어느 쪽이 뜨는지 본다. 글자 검사는 대역이 없고 호출이 실패하면 건너뛴다.
+
 ### Codex 인증
 
 **Codex 는 API 키가 아니라 ChatGPT 계정으로 로그인해 부른다.** API 키로 부르면 이미지 한 장과 에이전트 토큰마다
@@ -291,7 +300,7 @@ API 요금이 들고, ChatGPT 로그인은 구독 플랜의 사용 한도 안에
 
 | 항목 | 내용 |
 |---|---|
-| 단위 테스트 | `PosterImageSafetyCheckerTest`, `ForbiddenExpressionDictionaryTest`, `PosterGenerationProcessorTest`, `PosterGenerationRateLimiterTest`, `PosterGenerationServiceTest`, `PosterGenerationTest`, `CodexPosterImageGeneratorTest`(실제 Codex 대신 같은 인자를 받는 셸 스크립트를 띄움), `FakePosterImageGeneratorTest`, `PosterImageGeneratorSelectionTest`(설정값에 따라 두 구현 중 하나만 뜨는지), `PosterImageInspectorTest`(S3Client, RekognitionClient 를 Mockito 로 바꿈), `PosterModerationServiceTest` |
+| 단위 테스트 | `RekognitionPosterImageSafetyCheckerTest`, `PosterImageSafetyCheckerSelectionTest`, `ForbiddenExpressionDictionaryTest`, `PosterGenerationProcessorTest`, `PosterGenerationRateLimiterTest`, `PosterGenerationServiceTest`, `PosterGenerationTest`, `CodexPosterImageGeneratorTest`(실제 Codex 대신 같은 인자를 받는 셸 스크립트를 띄움), `FakePosterImageGeneratorTest`, `PosterImageGeneratorSelectionTest`(설정값에 따라 두 구현 중 하나만 뜨는지), `PosterImageInspectorTest`(S3Client, RekognitionClient 를 Mockito 로 바꿈), `PosterModerationServiceTest` |
 | 통합 테스트 | `OwnerPosterGenerationSecurityIntegrationTest`. 생성 요청과 상태 조회의 역할, 소유권, 다른 캠페인의 생성 요청 ID 를 실제 입구부터 본다 |
 | 통합 테스트 | `PosterModerationIntegrationTest`. `PosterImageInspector` 를 스텁하고 결과 저장과 DB 제약을 본다 |
 | 단어 100개 | DetectText 는 이미지 하나에서 단어를 100개까지만 찾는다. 글자가 아주 많은 포스터는 비율이 실제보다 낮게 나와 PASS 될 수 있다(`#535` 댓글) |

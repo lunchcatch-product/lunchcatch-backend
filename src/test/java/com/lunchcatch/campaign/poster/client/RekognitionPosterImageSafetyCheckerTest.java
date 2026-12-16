@@ -27,7 +27,7 @@ import software.amazon.awssdk.services.rekognition.model.ModerationLabel;
 import software.amazon.awssdk.services.rekognition.model.RekognitionException;
 
 @ExtendWith(MockitoExtension.class)
-class PosterImageSafetyCheckerTest {
+class RekognitionPosterImageSafetyCheckerTest {
 
     private static final String OBJECT_KEY = "campaigns/1/poster/generated/1-1.png";
 
@@ -37,7 +37,7 @@ class PosterImageSafetyCheckerTest {
     @TempDir
     Path tempDir;
 
-    private PosterImageSafetyChecker checker;
+    private RekognitionPosterImageSafetyChecker checker;
 
     @BeforeEach
     void setUp() throws IOException {
@@ -48,7 +48,7 @@ class PosterImageSafetyCheckerTest {
                 Graphic Violence
                 Pills
                 """);
-        checker = new PosterImageSafetyChecker(rekognitionClient, "media-bucket", 80f, terms.toUri().toString());
+        checker = new RekognitionPosterImageSafetyChecker(rekognitionClient, "media-bucket", 80f, terms.toUri().toString());
     }
 
     @Test
@@ -102,7 +102,7 @@ class PosterImageSafetyCheckerTest {
     @Test
     @DisplayName("설정한 신뢰도 기준이 그대로 MinConfidence 가 된다")
     void 설정한_신뢰도_기준을_따른다() {
-        PosterImageSafetyChecker strict = new PosterImageSafetyChecker(
+        RekognitionPosterImageSafetyChecker strict = new RekognitionPosterImageSafetyChecker(
                 rekognitionClient, "media-bucket", 95.5f, tempDir.resolve("blocked.txt").toUri().toString());
         givenLabels();
 
@@ -118,8 +118,8 @@ class PosterImageSafetyCheckerTest {
     @DisplayName("막을 라벨 목록은 파일에서 읽어 코드 변경 없이 바뀐다")
     void 막을_라벨_목록은_파일을_따른다() throws IOException {
         Path other = Files.writeString(tempDir.resolve("other.txt"), "Gambling\n");
-        PosterImageSafetyChecker gambling =
-                new PosterImageSafetyChecker(rekognitionClient, "media-bucket", 80f, other.toUri().toString());
+        RekognitionPosterImageSafetyChecker gambling =
+                new RekognitionPosterImageSafetyChecker(rekognitionClient, "media-bucket", 80f, other.toUri().toString());
         givenLabels(label("Pills", null, 99f));
         assertThat(gambling.check(OBJECT_KEY)).isEqualTo(PosterImageSafety.SAFE);
 
@@ -157,7 +157,7 @@ class PosterImageSafetyCheckerTest {
     @Test
     @DisplayName("막을 라벨 파일이 없으면 시작을 거부한다")
     void 파일이_없으면_시작을_거부한다() {
-        assertThatThrownBy(() -> new PosterImageSafetyChecker(
+        assertThatThrownBy(() -> new RekognitionPosterImageSafetyChecker(
                 rekognitionClient, "media-bucket", 80f, tempDir.resolve("none.txt").toUri().toString()))
                 .isInstanceOf(IllegalStateException.class);
     }
@@ -167,7 +167,7 @@ class PosterImageSafetyCheckerTest {
     void 파일이_비어_있으면_시작을_거부한다() throws IOException {
         Path empty = Files.writeString(tempDir.resolve("empty.txt"), "# 주석뿐\n");
 
-        assertThatThrownBy(() -> new PosterImageSafetyChecker(
+        assertThatThrownBy(() -> new RekognitionPosterImageSafetyChecker(
                 rekognitionClient, "media-bucket", 80f, empty.toUri().toString()))
                 .isInstanceOf(IllegalStateException.class);
     }
@@ -175,8 +175,8 @@ class PosterImageSafetyCheckerTest {
     @Test
     @DisplayName("저장소가 싣는 막을 라벨 파일은 범주별 라벨을 담고 술과 흡연은 담지 않는다")
     void 싣는_파일의_내용() {
-        PosterImageSafetyChecker shipped = new PosterImageSafetyChecker(
-                rekognitionClient, "media-bucket", 80f, PosterImageSafetyChecker.BLOCKED_LABELS_PATH);
+        RekognitionPosterImageSafetyChecker shipped = new RekognitionPosterImageSafetyChecker(
+                rekognitionClient, "media-bucket", 80f, RekognitionPosterImageSafetyChecker.BLOCKED_LABELS_PATH);
 
         assertThat(shipped.blockedLabels()).contains(
                         "explicit", "graphic violence", "pills", "hate symbols", "gambling")
