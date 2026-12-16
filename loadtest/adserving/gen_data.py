@@ -101,7 +101,10 @@ DELETE FROM feed_visit_daily WHERE member_id BETWEEN @lo AND @hi;
 # 유일 인덱스는 남긴다. 찜의 INSERT IGNORE 가 그 인덱스로 중복을 거른다. 외래 키의 첫 열 인덱스와 표현식 인덱스도 건드리지 않는다.
 # 시드는 새로 만든 DB 에만 넣으므로 끊긴 시드를 되돌리는 길은 두지 않는다. rewind 는 지난 기록 표를 두고 기본 표만 다시 넣으므로 기본 표만 다룬다.
 # READY 표시는 인덱스를 다 만든 뒤에 한다.
+# 앱과 배치는 시드 중에도 떠 있다. 노출 릴레이(ImpressionDispatchJob)가 1초마다 impression_log 를 idx_imp_dispatch 로 조회하므로 그 인덱스는 지우지 않는다.
+# 지우면 릴레이가 큰 표를 통째로 훑어 RDS 의 디스크 대역폭을 다 쓰고 응답이 끊겨 장애 조치까지 갔다.
 #
+KEEP_INDEXES = ['idx_imp_dispatch']
 BASE_TABLES = ['member', 'member_profile', 'feed_filter', 'feed_filter_category', 'owner', 'store', 'store_business_hour',
                'store_image', 'store_menu', 'campaign', 'campaign_status_log', 'point_account', 'payment', 'point_ledger',
                'admin', 'batch_execution_log']
@@ -117,6 +120,7 @@ def defer_alter(t, var, column_sql):
 
 
 in_list = ', '.join(q(t) for t in DEFER_TABLES)
+keep_list = ', '.join(q(i) for i in KEEP_INDEXES)
 DEFER_START = f"""-- 보조 인덱스를 적재 뒤에 만들려고 지운다
 DROP TABLE IF EXISTS lt_defer_idx;
 CREATE TABLE lt_defer_idx (table_name VARCHAR(64) NOT NULL, index_name VARCHAR(64) NOT NULL, add_clause TEXT NOT NULL, PRIMARY KEY (table_name, index_name));
@@ -126,7 +130,7 @@ SELECT s.TABLE_NAME, s.INDEX_NAME,
               GROUP_CONCAT(CONCAT('`', s.COLUMN_NAME, '`', IF(s.SUB_PART IS NULL, '', CONCAT('(', s.SUB_PART, ')')), IF(s.COLLATION = 'D', ' DESC', ''))
                            ORDER BY s.SEQ_IN_INDEX SEPARATOR ', '), ')')
   FROM information_schema.STATISTICS s
- WHERE s.TABLE_SCHEMA = DATABASE() AND s.TABLE_NAME IN ({in_list}) AND s.NON_UNIQUE = 1 AND s.INDEX_TYPE = 'BTREE' AND s.INDEX_NAME <> 'PRIMARY'
+ WHERE s.TABLE_SCHEMA = DATABASE() AND s.TABLE_NAME IN ({in_list}) AND s.NON_UNIQUE = 1 AND s.INDEX_TYPE = 'BTREE' AND s.INDEX_NAME <> 'PRIMARY' AND s.INDEX_NAME NOT IN ({keep_list})
    AND NOT EXISTS (SELECT 1 FROM information_schema.STATISTICS x WHERE x.TABLE_SCHEMA = s.TABLE_SCHEMA AND x.TABLE_NAME = s.TABLE_NAME
                       AND x.INDEX_NAME = s.INDEX_NAME AND x.COLUMN_NAME IS NULL)
    AND NOT EXISTS (SELECT 1 FROM information_schema.STATISTICS f JOIN information_schema.KEY_COLUMN_USAGE k
