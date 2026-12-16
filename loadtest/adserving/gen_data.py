@@ -223,9 +223,10 @@ w('''
  * 7. 그날 00:00 묶음을 실패로 둔다.
  * run.sh 가 관리자 재실행 API 로 이 묶음을 다시 돌려 예약, 활성화, 당일 광고 후보 적재를 만든다.
  * 그날 배치 기록을 지우고 넣는 것을 한 트랜잭션으로 한다. 묶음의 행이 비면 배치 서버가 시작하지 못한 묶음으로 보고 돈다(#1516).
+ * 묶음은 전날 날짜로도 행을 남긴다(BILLING_DAILY_RELEASE). 전날 행도 함께 지운다. 남기면 rewind 의 행 수 대조가 1 에서 2 로 어긋나 전체 재생성으로 떨어진다(#132).
  */
 START TRANSACTION;
-DELETE FROM batch_execution_log WHERE business_date = @d;
+DELETE FROM batch_execution_log WHERE business_date >= DATE_SUB(@d, INTERVAL 1 DAY);
 INSERT INTO batch_execution_log (job_name, business_date, status, finished_at, failure_reason, processed_count, owner_id,
                                  created_at, updated_at)
 VALUES ('DAILY_0000', @d, 'FAILED', NOW(6), 'loadtest: 재실행으로 돌린다', NULL, 'loadtest', NOW(6), NOW(6));
