@@ -45,6 +45,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -324,17 +326,16 @@ class PosterUploadServiceTest {
                 .contains("\"baseText\":\"전체 메뉴 10원 할인\"").contains("\"suffix\":\"오늘만\"");
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(strings = {"campaigns/501/poster/generated/30-1.png", "campaigns/501/poster/own-photo.jpg"})
     @DisplayName("덮어써도 이전 이미지를 바로 지우지 않는다. 점주 사진이든 생성 이미지든 S3 를 부르지 않고 정리 작업이 보관 기간 뒤에 지운다")
-    void 덮어써도_이전_이미지를_바로_지우지_않는다() {
-        for (String previousKey : List.of("campaigns/501/poster/generated/30-1.png", "campaigns/501/poster/own-photo.jpg")) {
-            Poster existing = Poster.create(CAMPAIGN_ID, "old title", EDITED_SLOT_VALUES, "old html", previousKey);
-            when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
+    void 덮어써도_이전_이미지를_바로_지우지_않는다(String previousKey) {
+        Poster existing = Poster.create(CAMPAIGN_ID, "old title", EDITED_SLOT_VALUES, "old html", previousKey);
+        when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(existing));
 
-            service.saveGeneratedPoster(CAMPAIGN_ID, texts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"), OBJECT_KEY);
+        service.saveGeneratedPoster(CAMPAIGN_ID, texts("분식집", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30"), OBJECT_KEY);
 
-            assertThat(existing.getImageObjectKey()).isEqualTo(OBJECT_KEY);
-        }
+        assertThat(existing.getImageObjectKey()).isEqualTo(OBJECT_KEY);
         verifyNoInteractions(s3Client);
     }
 

@@ -29,14 +29,17 @@ class PosterGenerationMetricsTest {
     @Test
     @DisplayName("첫 건을 놓치지 않게 성공과 모든 실패 사유의 건수를 0 으로 미리 만든다")
     void 건수를_0으로_미리_만든다() {
-        assertThat(count("result", "success")).isZero();
+        // find 는 이미 등록된 것만 읽는다. counter 는 없으면 새로 만들어 지연 등록도 통과시킨다
+        assertThat(registered(PosterGenerationMetrics.GENERATION, "result", "success")).isZero();
         for (PosterGenerationFailure failure : PosterGenerationFailure.values()) {
-            assertThat(count("result", failure.code())).isZero();
+            assertThat(registered(PosterGenerationMetrics.GENERATION, "result", failure.code())).isZero();
         }
-        assertThat(registry.counter(PosterGenerationMetrics.CODEX_TIMEOUT).count()).isZero();
-        assertThat(registry.counter(PosterGenerationMetrics.IMAGE_UNSAFE).count()).isZero();
-        assertThat(registry.counter(PosterGenerationMetrics.RETRY, "reason", "text").count()).isZero();
-        assertThat(registry.counter(PosterGenerationMetrics.RETRY, "reason", "unsafe").count()).isZero();
+        assertThat(registered(PosterGenerationMetrics.CODEX_TIMEOUT, null, null)).isZero();
+        assertThat(registered(PosterGenerationMetrics.IMAGE_UNSAFE, null, null)).isZero();
+        assertThat(registered(PosterGenerationMetrics.RETRY, "reason", "text")).isZero();
+        assertThat(registered(PosterGenerationMetrics.RETRY, "reason", "unsafe")).isZero();
+        assertThat(registry.find(PosterGenerationMetrics.DURATION).tag("outcome", "success").timer()).isNotNull();
+        assertThat(registry.find(PosterGenerationMetrics.DURATION).tag("outcome", "failure").timer()).isNotNull();
     }
 
     @Test
@@ -90,6 +93,16 @@ class PosterGenerationMetricsTest {
 
         registry.getMeters().forEach(meter -> meter.getId().getTags()
                 .forEach(tag -> assertThat(tag.getKey()).isIn("result", "outcome", "reason")));
+    }
+
+    private double registered(String name, String key, String value) {
+        io.micrometer.core.instrument.search.Search search = registry.find(name);
+        if (key != null) {
+            search = search.tag(key, value);
+        }
+        io.micrometer.core.instrument.Counter counter = search.counter();
+        assertThat(counter).as("%s %s=%s 가 미리 등록되어 있다", name, key, value).isNotNull();
+        return counter.count();
     }
 
     private double count(String key, String value) {
