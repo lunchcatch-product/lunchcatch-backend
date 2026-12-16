@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,6 +47,12 @@ class FunnelAggregationIntegrationTest extends AbstractAnalyticsIntegrationTest 
     private MockMvc mvc;
     @Autowired
     private DailyAggregationJob job;
+
+    // 같은 MySQL 을 쓰는 광고 서빙의 스와이프 테스트가 swipe_log 전체를 세므로 이 클래스가 넣은 행을 남기지 않는다
+    @AfterEach
+    void removeSwipes() {
+        jdbc.update("DELETE FROM swipe_log WHERE campaign_id = ?", CAMPAIGN);
+    }
 
     @BeforeEach
     void cleanUp() {
