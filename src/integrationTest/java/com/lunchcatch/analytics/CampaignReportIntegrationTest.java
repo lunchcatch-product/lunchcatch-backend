@@ -77,6 +77,7 @@ class CampaignReportIntegrationTest extends AbstractAnalyticsIntegrationTest {
         jdbc.update("DELETE FROM payment WHERE owner_id = ?", OWNER);
         jdbc.update("DELETE FROM event_log WHERE campaign_id = ?", CAMPAIGN);
         jdbc.update("DELETE FROM impression_log WHERE campaign_id = ?", CAMPAIGN);
+        jdbc.update("DELETE FROM swipe_log WHERE campaign_id = ?", CAMPAIGN);
         for (String child : new String[] {"campaign_daily_impression_reason_report", "campaign_hourly_report",
                 "campaign_daily_slot_report", "campaign_daily_report_history"}) {
             jdbc.update("DELETE FROM " + child + " WHERE campaign_daily_report_id IN "
@@ -328,21 +329,20 @@ class CampaignReportIntegrationTest extends AbstractAnalyticsIntegrationTest {
     }
 
     private void wish(LocalDateTime occurredAt) {
-        Timestamp at = Timestamp.valueOf(occurredAt);
-        jdbc.update("""
-                INSERT INTO event_log (event_id, event_type, member_id, campaign_id, store_id, wish_id,
-                                       occurred_at, created_at, updated_at)
-                VALUES (?, 'wish', 973300, ?, ?, 1, ?, ?, ?)
-                """, UUID.randomUUID().toString(), CAMPAIGN, STORE, at, at, at);
+        swipe("WISH", occurredAt);
     }
 
     private void pass(LocalDateTime occurredAt) {
+        swipe("PASS", occurredAt);
+    }
+
+    private void swipe(String action, LocalDateTime occurredAt) {
         Timestamp at = Timestamp.valueOf(occurredAt);
         jdbc.update("""
-                INSERT INTO event_log (event_id, event_type, member_id, campaign_id, store_id,
+                INSERT INTO swipe_log (serve_id, member_id, business_date, campaign_id, category_code, action,
                                        occurred_at, created_at, updated_at)
-                VALUES (?, 'pass', 973300, ?, ?, ?, ?, ?)
-                """, UUID.randomUUID().toString(), CAMPAIGN, STORE, at, at, at);
+                VALUES (UUID_TO_BIN(UUID()), 973300, ?, ?, 'KOREAN', ?, ?, ?, ?)
+                """, Date.valueOf(occurredAt.toLocalDate()), CAMPAIGN, action, at, at, at);
     }
 
     private void sourceDone(LocalDate date) {

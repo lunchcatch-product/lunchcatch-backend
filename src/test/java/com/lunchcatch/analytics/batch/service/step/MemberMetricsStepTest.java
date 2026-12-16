@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import com.lunchcatch.analytics.batch.MemberMetrics;
 import com.lunchcatch.analytics.batch.repository.MemberAnalyticsRepository;
 import com.lunchcatch.analytics.batch.service.AggregationSources;
+import com.lunchcatch.adserving.contract.AdservingStatsQueryService;
 import com.lunchcatch.analytics.event.repository.EventLogRepository;
 import com.lunchcatch.member.contract.MemberDailyStats;
 import com.lunchcatch.member.contract.MemberStatsQueryService;
@@ -34,17 +35,24 @@ class MemberMetricsStepTest {
     @Mock
     private AggregationSources sources;
     @Mock
+    private AdservingStatsQueryService adserving;
+    @Mock
     private EventLogRepository eventLog;
     @Mock
     private MemberAnalyticsRepository repository;
 
     private MemberMetricsStep step() {
-        return new MemberMetricsStep(members, sources, eventLog, repository, CLOCK);
+        return new MemberMetricsStep(members, sources, adserving, eventLog, repository, CLOCK);
     }
 
     private void active(List<Long> impressionMembers, List<Long> otherEventMembers) {
+        active(impressionMembers, List.of(), otherEventMembers);
+    }
+
+    private void active(List<Long> impressionMembers, List<Long> swipedMembers, List<Long> otherEventMembers) {
         when(sources.validImpressionMemberIds(DAY)).thenReturn(impressionMembers);
-        when(eventLog.findMemberIdsExceptImpression(DAY)).thenReturn(otherEventMembers);
+        when(adserving.swipedMemberIds(DAY)).thenReturn(swipedMembers);
+        when(eventLog.findMemberIdsExceptImpressionAndSwipe(DAY)).thenReturn(otherEventMembers);
     }
 
     @Test
@@ -66,6 +74,14 @@ class MemberMetricsStepTest {
     void 유효_노출만_받은_회원도_활성_회원에_든다() {
         when(members.dailyStats(DAY)).thenReturn(new MemberDailyStats(0, 10, 0, 0));
         active(List.of(1L, 2L), List.of());
+
+        assertThat(step().collect(DAY).activeMemberCount()).isEqualTo(2);
+    }
+
+    @Test
+    void 유효_노출_없이_스와이프만_한_회원도_활성_회원에_든다() {
+        when(members.dailyStats(DAY)).thenReturn(new MemberDailyStats(0, 10, 0, 0));
+        active(List.of(1L), List.of(1L, 5L), List.of());
 
         assertThat(step().collect(DAY).activeMemberCount()).isEqualTo(2);
     }
