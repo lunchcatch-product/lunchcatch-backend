@@ -36,6 +36,7 @@
 # SEED_AREA_KM(기본 6.3)은 회원과 가게, k6 의 요청 위치를 흩는 정사각형의 한 변(km)이다. 0 이면 중심 가까이 둔다.
 # 로컬에서 빠르게 돌릴 때는 SEED_STORES=1000 SEED_AREA_KM=0 SEED_HISTORY_DAYS=0 으로 기록이 없는 작은 시드를 쓴다.
 # seed, reset 과 그것을 부르는 version, plan 이 같은 값을 쓴다. 지난 기록을 넣으면 seed 의 원격 명령 상한이 SEED_TIMEOUT(기본 900초)이다.
+# SEED_PAST_RECORDS=1 이면 같은 일수만큼 정산, 쿠폰, 분석의 지난 기록(loadtest/billing/past_records.sh)도 행 수를 남기기 전에 넣는다(#127). 기본은 0 이다.
 set -euo pipefail
 
 LOCAL=""
@@ -77,6 +78,11 @@ if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then
   [ "$SEED_HISTORY_ROWS" -ge 1 ] && [ "$SEED_HISTORY_ROWS" -le 10000000 ] || { echo "SEED_HISTORY_ROWS 는 1 이상 10,000,000 이하의 정수로 준다" >&2; exit 1; }
 fi
 SEED_TIMEOUT="${SEED_TIMEOUT:-900}"
+SEED_PAST_RECORDS="${SEED_PAST_RECORDS:-0}"
+[[ "$SEED_PAST_RECORDS" =~ ^[01]$ ]] || { echo "SEED_PAST_RECORDS 는 0 이나 1 로 준다" >&2; exit 1; }
+if [ "$SEED_PAST_RECORDS" = 1 ] && [ "$SEED_HISTORY_DAYS" -eq 0 ]; then
+  echo "SEED_PAST_RECORDS=1 은 SEED_HISTORY_DAYS 가 1 이상일 때만 준다. 지난 기록은 규모 시드의 지난 노출 위에 넣는다" >&2; exit 1
+fi
 # version 이 쓰는 값이다(#1306). 그날 00:00 묶음을 다시 돌린다
 PREPARE_STEP=1
 # 따로 준 결과 문서는 시나리오가 바꾸지 않는다
@@ -180,7 +186,7 @@ $1"
 #
 # 지난 기록을 넣은 시드를 시험일 행만 되돌려 다시 쓰는 장치다(rewind). 회차마다 데이터베이스를 다시 만들고 기록을 다시 넣는 데는 시드가 커서 오래 걸린다.
 # 시드 직후 표마다 행 수를 lt_seed_counts 에 남긴다. 되돌릴 때 그때 비어 있던 표는 시험이 쓴 것뿐이라 모두 비우고(분석의 event_log, 쿠폰 재고처럼 시드 목록에 없는 표를 이것이 잡는다),
-# 지난 기록 표 셋은 시드의 rewind 가 시험일 이후 행만 지운다. 끝나면 행 수가 남긴 값과 같은지 본다. 다르면 멈춘다.
+# 지난 기록 표 셋과 정산, 쿠폰, 분석의 지난 기록(SEED_PAST_RECORDS)은 시드의 rewind 가 시험일 이후 행만 지운다. 끝나면 행 수가 남긴 값과 같은지 본다. 다르면 멈춘다.
 # 일부러 달라지는 표(앱이 스스로 쌓는 표)는 REWIND_ALLOW 에 표 이름을 공백으로 준다. 큰 기록 표 셋과 Flyway 이력 표(flyway_), lt_ 로 시작하는 보조 표는 세지 않는다.
 #
 IFS= read -r -d '' COUNTS_SH <<'SH' || true
@@ -252,11 +258,16 @@ if [ "$has_seed" = 1 ]; then
   [ -n "$cut" ] || { echo "지난 기록의 적재가 끝나지 않았다. seed 를 처음부터 다시 돌린다" >&2; exit 1; }
 fi'
 
-# 꼴에는 생성기 파일의 해시도 넣는다. 다른 생성기가 만든 기록 위에 이 생성기가 만든 회원과 캠페인을 섞지 않는다
+# 꼴에는 생성기 파일의 해시도 넣는다. 다른 생성기가 만든 기록 위에 이 생성기가 만든 회원과 캠페인을 섞지 않는다.
+# 정산의 지난 기록을 넣었으면 그 스크립트의 해시를 덧붙인다. 넣지 않은 시드와 꼴이 달라 그 위에서 rewind 하지 않는다
 seed_shape() {
-  local sum
+  local sum past=""
   sum=$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:12])' "$ROOT/loadtest/adserving/gen_data.py") || die "생성기의 해시를 읽지 못했다"
-  echo "$members:$SEED_STORES:$SEED_AREA_KM:$SEED_HISTORY_DAYS:$SEED_HISTORY_ROWS:$sum"
+  if [ "$SEED_PAST_RECORDS" = 1 ]; then
+    past=$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:12])' "$ROOT/loadtest/billing/past_records.sh") || die "지난 기록 스크립트의 해시를 읽지 못했다"
+    past=":past-$past"
+  fi
+  echo "$members:$SEED_STORES:$SEED_AREA_KM:$SEED_HISTORY_DAYS:$SEED_HISTORY_ROWS:$sum$past"
 }
 
 seed() {
@@ -268,13 +279,21 @@ seed() {
   if [ -n "$LOCAL" ]; then
     python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
       --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --shape "$shape" | local_mysql
+    if [ "$SEED_PAST_RECORDS" = 1 ]; then
+      local out
+      out=$(bash "$ROOT/loadtest/billing/past_records.sh" --print "$SEED_HISTORY_DAYS" | local_mysql -N) || die "정산의 지난 기록을 넣지 못했다"
+      printf '%s\n' "$out"
+      printf '%s\n' "$out" | grep -q '^ok$' || die "정산의 지난 기록을 넣을 시드가 아니다"
+      ! printf '%s\n' "$out" | grep -q -E '^(over_budget|ledger_mismatch)' || die "정산의 지난 기록이 서로 맞지 않는다"
+    fi
     if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then db_run "$COUNTS_SH
 snapshot_counts"; fi
     local_mysql -N -e "select 'member', count(*) from member where member_id >= 30000001;"
     return
   fi
   local after=""
-  if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then after="snapshot_counts"; fi
+  # 정산의 지난 기록을 넣을 때는 그 뒤에 행 수를 남긴다
+  if [ "$SEED_HISTORY_DAYS" -gt 0 ] && [ "$SEED_PAST_RECORDS" = 0 ]; then after="snapshot_counts"; fi
   remote "$(instance app)" "$SEED_TIMEOUT" "set -euo pipefail
 $DB_ENV
 $COUNTS_SH
@@ -288,6 +307,11 @@ mysql < seed.sql
 $after
 mysql -N -e \"select 'member', count(*) from member where member_id >= 30000001;
 select 'batch', status from batch_execution_log where business_date = '\$D' and job_name = 'DAILY_0000';\""
+  if [ "$SEED_PAST_RECORDS" = 1 ]; then
+    "$ROOT/loadtest/billing/past_records.sh" "$SEED_HISTORY_DAYS" || die "정산의 지난 기록을 넣지 못했다. seed 를 처음부터 다시 돌린다"
+    db_run "$COUNTS_SH
+snapshot_counts"
+  fi
 }
 
 #

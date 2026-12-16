@@ -79,6 +79,19 @@ DELETE FROM serve_log WHERE business_date >= @cut;
 DELETE FROM feed_visit_daily WHERE business_date >= @cut;
 DELETE FROM wishlist WHERE created_at >= @cut;
 '''
+    # 정산, 쿠폰, 분석의 지난 기록(loadtest/billing/past_records.sh)도 시드 날 앞이라 남기고 시험이 쓴 행만 지운다.
+    # 시험 중 13:30 해제가 시드 날 하루 전의 계획을 해제했으면 되돌린다. 해제가 쓴 원장 행은 시드 날 이후라 함께 지워진다.
+    # 원장의 충전 행은 결제를 가리켜 결제와 함께 지우고 다시 넣는다
+    billing_delete = '''DELETE FROM deduction_result WHERE campaign_id BETWEEN @lo AND @hi AND business_date >= @cut;
+DELETE FROM budget_daily_plan WHERE campaign_id BETWEEN @lo AND @hi AND business_date >= @cut;
+UPDATE budget_daily_plan SET released_at = NULL, updated_at = created_at
+ WHERE campaign_id BETWEEN @lo AND @hi AND business_date < @cut AND released_at >= @cut;
+DELETE FROM point_ledger WHERE owner_id BETWEEN @lo AND @hi AND (created_at >= @cut OR payment_id IS NOT NULL);
+DELETE FROM coupon_usage_history WHERE created_at >= @cut;
+DELETE FROM member_coupon WHERE created_at >= @cut;
+DELETE FROM coupon_event WHERE business_date >= @cut;
+DELETE FROM event_log WHERE created_at >= @cut;
+'''
 else:
     # 처음부터 넣는 시드는 지우기 전에 기준 표를 LOADING 으로 다시 만든다. 지우는 중이나 넣는 중에 끊겨도 표식이 없어지거나 READY 로 남지 않는다.
     # 지난 기록을 넣지 않는 시드(일수 0)는 앞 시드의 표식을 지운다. 남겨 두면 clean 이 지난 시드의 날짜를 쓴다
@@ -90,6 +103,10 @@ DELETE FROM wishlist WHERE member_id BETWEEN @lo AND @hi;
 DELETE FROM serve_log WHERE member_id BETWEEN @lo AND @hi;
 DELETE FROM feed_visit_daily WHERE member_id BETWEEN @lo AND @hi;
 '''
+    billing_delete = '''DELETE FROM deduction_result WHERE campaign_id BETWEEN @lo AND @hi;
+DELETE FROM budget_daily_plan WHERE campaign_id BETWEEN @lo AND @hi;
+DELETE FROM point_ledger WHERE owner_id BETWEEN @lo AND @hi;
+'''
 
 w(f'''-- 광고 서빙 부하 시험 원천 데이터(loadtest/adserving/gen_data.py 가 만든다)
 SET @d = DATE('{args.date}');
@@ -97,10 +114,7 @@ SET @lo = {B + 1};
 SET @hi = {B + 999_999};
 
 -- 1. 지우기
-DELETE FROM deduction_result WHERE campaign_id BETWEEN @lo AND @hi;
-{history_delete}DELETE FROM ad_candidate WHERE campaign_id BETWEEN @lo AND @hi;
-DELETE FROM budget_daily_plan WHERE campaign_id BETWEEN @lo AND @hi;
-DELETE FROM point_ledger WHERE owner_id BETWEEN @lo AND @hi;
+{history_delete}{billing_delete}DELETE FROM ad_candidate WHERE campaign_id BETWEEN @lo AND @hi;
 DELETE FROM payment WHERE owner_id BETWEEN @lo AND @hi;
 DELETE FROM point_account WHERE owner_id BETWEEN @lo AND @hi;
 DELETE FROM store_campaign_summary WHERE store_id BETWEEN @lo AND @hi;

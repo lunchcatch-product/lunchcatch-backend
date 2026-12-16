@@ -3,6 +3,8 @@
 # 부하 시험 환경의 RDS 에 지난 날짜의 노출 기록을 넣는다(#1594).
 # reset 은 데이터베이스를 지워 serve_log, impression_log, deduction_result 가 빈 채로 시작한다. 운영처럼 표가 버퍼 풀보다 큰 조건을 만들려고 넣는다.
 # reset 과 prepare 뒤, run 앞에 부른다. 다음 reset 이 데이터베이스째 지우므로 따로 지우지 않는다.
+# 규모 시드(SEED_HISTORY_DAYS)를 쓰는 환경에서는 부르지 않는다. 다음 reset 의 rewind 가 시드 대역의 판정을 지우거나 행 수가 달라져
+# 시드를 처음부터 다시 넣는다. 그 환경의 지난 판정은 loadtest/billing/past_records.sh 가 넣는다.
 #
 #   AWS_PROFILE=<프로필> loadtest/billing/history.sh [날짜 수]
 #

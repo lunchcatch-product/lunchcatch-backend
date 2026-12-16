@@ -9,9 +9,10 @@
 #
 # 규모 시드를 넣은 뒤, 시험 전에 한 번 부른다. 날짜 수는 규모 시드의 SEED_HISTORY_DAYS 를 넘지 않는다(기본 30).
 #
-# rewind 와 함께 쓰지 않는다. reset 이 rewind 로 시드를 되돌리면 gen_data.py 가 시드 대역의 판정, 예산 계획, 원장, 결제를
-# 날짜와 상관없이 지워 이 스크립트가 넣은 기록도 사라진다. 행 수 확인은 시드 직후의 값과 같아져 통과한다.
-# 그래서 reset 뒤에는 다시 부른다. 재계산처럼 원본을 바꾸지 않는 시험은 한 번 넣고 reset 없이 되풀이한다.
+# reset 을 되풀이하는 시험이면 따로 부르지 않고 loadtest/adserving/run.sh 에 SEED_PAST_RECORDS=1 을 준다(#127).
+# seed 가 이 스크립트를 행 수를 남기기 전에 불러, reset 의 rewind 가 이 기록을 남기고 시험일 행만 되돌린다.
+# 시드 뒤에 따로 부르면 남긴 행 수와 달라져 다음 reset 이 rewind 대신 시드를 처음부터 넣고, 그때 이 기록은 사라진다.
+# 재계산처럼 원본을 바꾸지 않는 시험은 따로 한 번 넣고 reset 없이 되풀이해도 된다.
 #
 # 넣는 양은 규모 시드와 시스템 설계를 따른다. 캠페인, 점주, 가게는 시드의 것(같은 번호)을 그대로 쓴다.
 #   예산 계획      캠페인마다 하루 한 행. 하루 예산은 캠페인의 값, 단가는 platform_setting 의 IMPRESSION_UNIT_PRICE. 다음 날 13:30 에 해제했다.
@@ -54,7 +55,7 @@ SELECT CASE WHEN (SELECT COUNT(*) FROM lt_seed WHERE state = 'READY') <> 1 THEN 
             WHEN EXISTS (SELECT 1 FROM budget_daily_plan WHERE campaign_id BETWEEN @lo AND @hi AND business_date < @cut)
               THEN 'already_loaded'
             ELSE 'ok' END AS seed_check;
-SELECT 'rewind 를 쓰는 환경이면 다음 reset 이 이 기록을 지운다. reset 뒤에는 다시 부른다' AS warning
+SELECT '시드 뒤에 따로 넣어 다음 reset 이 이 기록을 지운다. reset 을 되풀이하면 run.sh 에 SEED_PAST_RECORDS=1 을 준다' AS warning
   FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'lt_seed_counts';
 DROP TABLE IF EXISTS lt_past_digit, lt_past_seq;
 CREATE TABLE lt_past_digit (d INT PRIMARY KEY);
