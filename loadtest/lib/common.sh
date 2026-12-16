@@ -14,13 +14,13 @@
 # lc-infra 의 member-env.sh 가 어느 계정에서나 이 접두사로 띄운다 (lunch-catch/lc-infra#53). 리소스, SSM 경로, 컨테이너 이름이 모두 이것이다
 PROJECT="${PROJECT:-lunchcatch-lt}"
 REGION="${AWS_REGION:-ap-northeast-2}"
-REPO="https://github.com/lunch-catch/lc-backend.git"
-IMAGE_REPO="lunch-catch/lc-backend"
+REPO="https://github.com/lunchcatch-product/lunchcatch-backend.git"
+IMAGE_REPO="lunchcatch-product/lunchcatch-backend"
 export AWS_REGION="$REGION"
 ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 # 로컬 구성의 compose 이름이다. 컨테이너가 lunchcatch-local-app-1 처럼 뜬다
 LOCAL_PROJECT=lunchcatch-local
-LC_INFRA_DIR="${LC_INFRA_DIR:-$ROOT/../lc-infra}"
+LC_INFRA_DIR="${LC_INFRA_DIR:-$ROOT/../infra}"
 # 2주가 지난 판을 고정한다. 4.2 부터 컨테이너 안에서 붙는다
 ASPROF_VERSION=4.5
 # OpenTelemetry Java 에이전트도 2주가 지난 판을 고정한다
