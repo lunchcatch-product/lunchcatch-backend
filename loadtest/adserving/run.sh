@@ -34,6 +34,7 @@
 # LOADTEST_REF 로 브랜치나 커밋을 따로 고를 수 있다.
 # 시드는 시스템 설계의 규모다. 가게 수 SEED_STORES(기본 10000), 지난 기록의 일수 SEED_HISTORY_DAYS(기본 30)와 하루 행 수 SEED_HISTORY_ROWS(기본 600000)로 바꾼다(#37).
 # SEED_AREA_KM(기본 6.3)은 회원과 가게, k6 의 요청 위치를 흩는 정사각형의 한 변(km)이다. 0 이면 중심 가까이 둔다.
+# SEED_FILTER_PERCENT(기본 30)는 피드 필터를 저장한 회원의 비율이다. 0 이면 필터 표를 비워 둬 필터 없이 잰 이전 회차와 같은 조건이 된다(#129).
 # 로컬에서 빠르게 돌릴 때는 SEED_STORES=1000 SEED_AREA_KM=0 SEED_HISTORY_DAYS=0 으로 기록이 없는 작은 시드를 쓴다.
 # seed, reset 과 그것을 부르는 version, plan 이 같은 값을 쓴다. 지난 기록을 넣으면 seed 의 원격 명령 상한이 SEED_TIMEOUT(기본 900초)이다.
 set -euo pipefail
@@ -64,6 +65,7 @@ SEED_STORES="${SEED_STORES:-10000}"
 SEED_HISTORY_DAYS="${SEED_HISTORY_DAYS:-30}"
 SEED_HISTORY_ROWS="${SEED_HISTORY_ROWS:-600000}"
 SEED_AREA_KM="${SEED_AREA_KM:-6.3}"
+SEED_FILTER_PERCENT="${SEED_FILTER_PERCENT:-30}"
 # 0, 0.0, 00 은 모두 근거리 모드다. 한 번 정규화해 시드와 요청 범위, k6 호환성 검사가 같은 모드를 쓴다
 [[ "$SEED_AREA_KM" =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]] || { echo "SEED_AREA_KM 은 숫자(km)로 준다" >&2; exit 1; }
 if [ "$(awk -v a="$SEED_AREA_KM" 'BEGIN { print (a + 0 == 0) }')" = 1 ]; then SEED_AREA_KM=0; fi
@@ -71,6 +73,7 @@ if [ "$(awk -v a="$SEED_AREA_KM" 'BEGIN { print (a + 0 == 0) }')" = 1 ]; then SE
 # 생성기가 받는 범위다. 어긋나면 DB 와 캐시를 비운 뒤가 아니라 시작할 때 막는다
 [[ "$SEED_STORES" =~ ^[0-9]+$ ]] && [ "$SEED_STORES" -ge 1 ] && [ "$SEED_STORES" -le 999999 ] || { echo "SEED_STORES 는 1 이상 999,999 이하의 정수로 준다" >&2; exit 1; }
 [[ "$SEED_HISTORY_DAYS" =~ ^[0-9]+$ ]] || { echo "SEED_HISTORY_DAYS 는 0 이상의 정수로 준다" >&2; exit 1; }
+[[ "$SEED_FILTER_PERCENT" =~ ^[0-9]+$ ]] && [ "$SEED_FILTER_PERCENT" -le 100 ] || { echo "SEED_FILTER_PERCENT 는 0 이상 100 이하의 정수로 준다" >&2; exit 1; }
 # 하루 행 수는 일수가 0이어도 생성기에 넘기므로 정수여야 한다. 범위는 일수가 있을 때만 본다
 [[ "$SEED_HISTORY_ROWS" =~ ^[0-9]+$ ]] || { echo "SEED_HISTORY_ROWS 는 정수로 준다" >&2; exit 1; }
 if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then
@@ -256,7 +259,7 @@ fi'
 seed_shape() {
   local sum
   sum=$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:12])' "$ROOT/loadtest/adserving/gen_data.py") || die "생성기의 해시를 읽지 못했다"
-  echo "$members:$SEED_STORES:$SEED_AREA_KM:$SEED_HISTORY_DAYS:$SEED_HISTORY_ROWS:$sum"
+  echo "$members:$SEED_STORES:$SEED_AREA_KM:$SEED_HISTORY_DAYS:$SEED_HISTORY_ROWS:$SEED_FILTER_PERCENT:$sum"
 }
 
 seed() {
@@ -267,7 +270,7 @@ seed() {
   # 로컬은 지금 작업 트리의 생성기로 로컬 MySQL 에 넣는다
   if [ -n "$LOCAL" ]; then
     python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
-      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --shape "$shape" | local_mysql
+      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --filter-percent "$SEED_FILTER_PERCENT" --shape "$shape" | local_mysql
     if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then db_run "$COUNTS_SH
 snapshot_counts"; fi
     local_mysql -N -e "select 'member', count(*) from member where member_id >= 30000001;"
@@ -283,7 +286,7 @@ cat > gen.py <<'PY'
 $(cat "$ROOT/loadtest/adserving/gen_data.py")
 PY
 docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" --members $members --stores $SEED_STORES --area-km $SEED_AREA_KM \
-  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --shape $shape > seed.sql
+  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --filter-percent $SEED_FILTER_PERCENT --shape $shape > seed.sql
 mysql < seed.sql
 $after
 mysql -N -e \"select 'member', count(*) from member where member_id >= 30000001;
@@ -303,7 +306,7 @@ rewind_seed() {
     db_run "$COUNTS_SH
 truncate_empty" || return 1
     python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
-      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --shape "$shape" --rewind | local_mysql || return 1
+      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --filter-percent "$SEED_FILTER_PERCENT" --shape "$shape" --rewind | local_mysql || return 1
     db_run "$COUNTS_SH
 verify_counts"
     return
@@ -321,7 +324,7 @@ cat > gen.py <<'PY'
 $(cat "$ROOT/loadtest/adserving/gen_data.py")
 PY
 docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" --members $members --stores $SEED_STORES --area-km $SEED_AREA_KM \
-  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --shape $shape --rewind > seed.sql
+  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --filter-percent $SEED_FILTER_PERCENT --shape $shape --rewind > seed.sql
 mysql < seed.sql
 verify_counts"
 }
