@@ -54,7 +54,15 @@ class RekognitionPosterImageSafetyCheckerTest {
     @Test
     @DisplayName("막을 라벨이 나오면 BLOCKED 이다")
     void 막을_라벨이_나오면_막는다() {
-        givenLabels(label("Explicit Nudity", "Explicit", 95f), label("Explicit", null, 95f));
+        givenLabels(label("Explicit", null, 95f));
+
+        assertThat(checker.check(OBJECT_KEY)).isEqualTo(PosterImageSafety.BLOCKED);
+    }
+
+    @Test
+    @DisplayName("라벨 이름은 목록에 없고 바로 위 범주 이름만 목록에 있어도 BLOCKED 이다")
+    void 부모_라벨만_목록에_있어도_막는다() {
+        givenLabels(label("Explicit Nudity", "Explicit", 95f));
 
         assertThat(checker.check(OBJECT_KEY)).isEqualTo(PosterImageSafety.BLOCKED);
     }

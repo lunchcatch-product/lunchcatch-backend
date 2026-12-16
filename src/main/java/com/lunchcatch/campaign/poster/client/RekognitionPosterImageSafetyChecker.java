@@ -1,6 +1,7 @@
 package com.lunchcatch.campaign.poster.client;
 
 import com.lunchcatch.campaign.poster.config.PosterGenerationProperties;
+import com.lunchcatch.global.logging.FailureLogDetails;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -71,9 +72,9 @@ public class RekognitionPosterImageSafetyChecker implements PosterImageSafetyChe
                             || blockedLabels.contains(normalize(label.parentName())))
                     .toList();
         } catch (SdkException e) {
-            // 권한 누락처럼 매번 실패하는 상황을 로그에서 알아보게 예외 종류만 남긴다. 지표는 #105 에서 더한다
-            log.warn("event=POSTER_IMAGE_SAFETY_CHECK_FAILED objectKey={} reason={}", objectKey,
-                    e.getClass().getSimpleName());
+            // 권한 누락처럼 매번 실패하는 상황을 로그에서 알아보게 예외 메시지 대신 원인 정보를 남긴다. 지표는 #105 에서 더한다
+            log.warn("event=POSTER_IMAGE_SAFETY_CHECK_FAILED objectKey={} details={}", objectKey,
+                    FailureLogDetails.from(e));
             return PosterImageSafety.TOOL_FAILURE;
         }
         if (blocked.isEmpty()) {

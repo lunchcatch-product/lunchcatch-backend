@@ -115,7 +115,7 @@
 - 호출 실패는 재시도하지 않고 바로 끝낸다. 이미지의 문제가 아니라 다시 만들어도 같이 실패할 가능성이 높고 Codex 를 한 번 더
   띄우는 비용만 든다. 점주가 새 `requestId` 로 다시 요청하는 것이 재시도 역할을 한다. `RekognitionConfig` 의 SDK 재시도 끔과
   5초 제한도 그대로 쓴다.
-- 로그는 `RekognitionPosterImageSafetyChecker` 가 WARN `POSTER_IMAGE_SAFETY_CHECK_FAILED` 로 `objectKey` 와 예외 종류만 남긴다.
+- 로그는 `RekognitionPosterImageSafetyChecker` 가 WARN `POSTER_IMAGE_SAFETY_CHECK_FAILED` 로 `objectKey` 와 `FailureLogDetails` 가 뽑은 원인 정보만 남기고 예외 메시지는 남기지 않는다.
   권한 누락처럼 매번 실패하는 상황을 이 로그로 알아본다. 지표는 #105 에서 더한다.
 - 걸렸을 때의 다시 생성은 글자 검사와 횟수(`text-retries`)를 함께 쓴다. 따로 세면 Codex 를 최대 두 배로 띄워
   정리 작업의 15분 제한을 넘길 수 있다. 계속 걸리면 `POSTER-035` 로 끝낸다.

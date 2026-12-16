@@ -241,7 +241,7 @@ Codex 전용 실행기(`posterGenerationExecutor`)에 넘기고 응답한다. �
 로컬에서는 안전 검사 대역이 항상 통과시킨다. 실제 Rekognition 호출은 배포 환경에서만 한다. 구현은 프로필만으로 정하고 설정으로 켜고 끄는
 키는 두지 않는다. `local` 과 `test` 프로필에서는 `FakePosterImageSafetyChecker` 가, 그 밖의 프로필에서는
 `RekognitionPosterImageSafetyChecker` 가 뜬다. 배포에서 대역이 뜨면 안전 검사가 사라지므로 `@Profile` 로 배포 프로필을 배제하고,
-`PosterImageSafetyCheckerSelectionTest` 가 프로필마다 어느 쪽이 뜨는지 본다. 글자 검사는 대역이 없고 호출이 실패하면 건너뛴다.
+`PosterImageSafetyCheckerSelectionTest` 가 프로필마다 어느 쪽이 뜨는지 본다. 배포 환경이 `local` 이나 `test` 프로필을 켜지 않는 것이 전제다. 함께 켜면 대역이 뜨며 가짜 생성기와 같은 프로필 규칙이다. 글자 검사는 대역이 없고 호출이 실패하면 건너뛴다.
 
 ### Codex 인증
 
