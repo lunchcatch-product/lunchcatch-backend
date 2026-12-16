@@ -67,7 +67,9 @@ public class PosterImageSafetyChecker {
                             || blockedLabels.contains(normalize(label.parentName())))
                     .toList();
         } catch (SdkException e) {
-            log.warn("event=POSTER_IMAGE_SAFETY_CHECK_FAILED objectKey={}", objectKey, e);
+            // 권한 누락처럼 매번 실패하는 상황을 로그에서 알아보게 예외 종류만 남긴다. 지표는 #105 에서 더한다
+            log.warn("event=POSTER_IMAGE_SAFETY_CHECK_FAILED objectKey={} reason={}", objectKey,
+                    e.getClass().getSimpleName());
             return PosterImageSafety.TOOL_FAILURE;
         }
         if (blocked.isEmpty()) {

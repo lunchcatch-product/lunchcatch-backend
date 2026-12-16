@@ -401,8 +401,8 @@ class PosterGenerationProcessorTest {
     }
 
     @Test
-    @DisplayName("안전 검사 도구가 실패하면 글자 검사처럼 검사를 건너뛰고 저장한다")
-    void 안전_검사_도구가_실패하면_건너뛴다() {
+    @DisplayName("안전 검사 호출이 실패하면 이미지를 쓰지 않고 다시 만들지도 않고 POSTER-032 로 끝내며 올린 이미지를 지운다")
+    void 안전_검사_도구가_실패하면_실패로_끝낸다() {
         givenGenerated(Optional.of(result));
         givenInspection(PosterImageInspection.read(1024, 1536, 0, List.of()));
         when(imageSafetyChecker.check(anyString())).thenReturn(PosterImageSafety.TOOL_FAILURE);
@@ -410,7 +410,9 @@ class PosterGenerationProcessorTest {
         processor.run(GENERATION_ID);
 
         verify(imageGenerator, times(1)).generate(any(), any(), any(), any());
-        assertThat(generation.getStatus()).isEqualTo(PosterGenerationStatus.SUCCEEDED);
+        assertFailed("POSTER-032");
+        verify(posterUploadService, never()).saveGeneratedPoster(any(), any(), any());
+        assertThat(deletedKeys()).containsExactly("campaigns/501/poster/generated/31-1.png");
     }
 
     @Test

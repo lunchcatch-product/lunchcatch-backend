@@ -220,7 +220,7 @@ Codex 전용 실행기(`posterGenerationExecutor`)에 넘기고 응답한다. �
 |---|---|---|
 | S3 | `GetObject`. 스트림의 헤더만 읽어 크기를 구하고 닫는다 | `S3Config` 의 타임아웃(시도 3초, 전체 5초)을 그대로 쓴다 |
 | Rekognition | `DetectText`. S3 객체를 직접 넘겨 이미지를 서버로 받지 않는다 | 서울 리전만 허용된다(lc-infra #9 의 `aws:RequestedRegion`). 타임아웃 5초, SDK 재시도 끔. 검수와 생성 이미지의 글자 검출이 함께 쓴다 |
-| Rekognition | `DetectModerationLabels`. 생성 이미지의 S3 객체를 직접 넘기고 `MinConfidence` 로 `campaign.poster-generation.safety-min-confidence` 를 보낸다 | `DetectText` 와 같은 클라이언트라 리전, 타임아웃, 재시도 설정도 같다. 서버 역할에 `rekognition:DetectModerationLabels` 권한이 있어야 하고 없으면 호출이 실패해 안전 검사를 건너뛴다 |
+| Rekognition | `DetectModerationLabels`. 생성 이미지의 S3 객체를 직접 넘기고 `MinConfidence` 로 `campaign.poster-generation.safety-min-confidence` 를 보낸다 | `DetectText` 와 같은 클라이언트라 리전, 타임아웃, 재시도 설정도 같다. 서버 역할에 `rekognition:DetectModerationLabels` 권한이 있어야 하고 없으면 호출이 실패해 모든 생성이 `POSTER-032` 로 끝난다 |
 | S3 | 생성 처리가 사진을 `GetObject` 로 임시 디렉터리에 받고 생성 이미지를 `PutObject` 로 올린다 | `S3Config` 의 타임아웃을 그대로 쓴다 |
 | Codex CLI | `codex exec --json --skip-git-repo-check --ephemeral --sandbox workspace-write` 를 프로세스로 띄우고 사진을 `--image` 로, 지시와 점주 문구를 표준 입력으로 넘긴다. Codex 가 내장 이미지 생성 도구로 만든 이미지는 Codex 홈의 `generated_images/{스레드 ID}/` 에 남는다. 서버가 `--json` 출력의 `thread.started` 에서 스레드 ID 를 읽어 그 이미지를 가져오고 폴더를 지운다. 파일을 옮기는 일을 Codex 에게 시키면 이미지 내용을 명령 인자에 넣거나 승인이 필요한 명령을 써서 실패하는 일이 있었다 | 한 번에 180초(`codex-timeout`)를 넘기면 프로세스를 끝낸다. 인증은 아래 "Codex 인증" 을 따르고 앱은 인증을 다루지 않는다. 다시 시도는 처리기가 정한다 |
 
@@ -266,7 +266,7 @@ API 요금이 들고, ChatGPT 로그인은 구독 플랜의 사용 한도 안에
 | 만든 이미지가 안전 검사에 걸림 | 글자 검사와 다시 만드는 횟수(`text-retries`)를 함께 쓰며 1회 다시 만든다. 계속 걸리면 `POSTER-035` 로 끝낸다. 시도마다 올린 이미지는 모두 지운다. 점주에게는 걸린 라벨과 신뢰도를 알리지 않는다 |
 | 생성 이미지를 Rekognition 이 디코딩하지 못함 | `POSTER-032` |
 | Rekognition 이 실패함 | 글자 검출을 건너뛰고 저장한다. 활성화 때 검수가 다시 보므로 글자가 많으면 그때 걸린다 |
-| 안전 검사의 Rekognition 호출이 실패하거나 시간을 넘김 | 안전 검사를 건너뛰고 그 이미지를 저장한다. 글자 검사와 달리 활성화 때 자동 검수가 안전을 다시 보지 않으므로 검사받지 않은 이미지가 포스터가 될 수 있다. 이유와 대안은 `campaign_장애_처리_설계.md` 가 갖는다 |
+| 안전 검사의 Rekognition 호출이 실패하거나 시간을 넘김 | 그 이미지를 쓰지 않고 다시 만들지도 않고 `POSTER-032` 로 끝낸다. 올린 이미지는 모두 지운다. 글자 검사 도구 실패와 달리 건너뛰지 않는다. 이유는 `campaign_장애_처리_설계.md` 가 갖는다 |
 | 저장 직전에 캠페인이 `DRAFT` 가 아님 | `CAMPAIGN-006` |
 | 생성이 꺼져 있음(`campaign.poster-generation.enabled=false`) | 호출 제한을 센 뒤 요청을 `FAILED` 와 `POSTER-032` 로 접수하고 처리기에 넘기지 않는다. 요청 문구와 사진 키 범위는 검사하고 S3 확인만 하지 않아 S3 가 멈춰도 이렇게 끝난다(#106 에서 임시로 정함) |
 | 서버가 처리 중에 내려감 | 그 서버가 맡던 요청은 `PENDING` 이나 `RUNNING` 으로 남고 다른 서버가 이어받지 않는다. 배치 서버의 `PosterGenerationCleanupJob` 이 1분마다 돌아 요청 시각부터 15분이 지난 끝나지 않은 요청을 `POSTER-032` 로 끝낸다. 점주는 새 `requestId` 로 다시 요청한다. 서버를 내릴 때 실행 중인 Codex 를 기다리지 않고 끊는다 |

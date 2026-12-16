@@ -176,7 +176,9 @@ public class PosterGenerationProcessor {
      * 글자가 없고 안전 검사에 걸리지 않는 이미지가 나올 때까지 정한 횟수만큼 다시 만든다. 만든 이미지는 매번 S3 에 올려 Rekognition 이 읽게 한다.
      * 두 검사는 다시 만드는 횟수(textRetries)를 함께 쓴다. 따로 세면 Codex 를 최대 두 배로 띄워 정리 작업의 제한 시간을 넘길 수 있다.
      * 모든 시도에서 걸리면 마지막 시도에서 걸린 쪽이 실패 사유다. 글자가 검출된 이미지는 안전 검사를 부르지 않는다.
-     * Rekognition 이 실패하면 그 검사를 건너뛰고 그 이미지를 쓴다. 글자 검사는 활성화 때 자동 검수가 다시 보지만 안전 검사는 다시 보는 곳이 없다.
+     * 글자 검사 도구가 실패하면 그 검사를 건너뛴다. 활성화 때 자동 검수가 글자 비율을 다시 보기 때문이다.
+     * 안전 검사 호출이 실패하면 건너뛰지 않고 POSTER-032 로 끝낸다. 안전 검사를 다시 보는 곳이 없고 사람도 검수하지 않아 검사받지 않은 이미지를 포스터로 쓰지 않는다.
+     * 호출 실패는 이미지의 문제가 아니라 다시 만들어도 같이 실패할 가능성이 높고 Codex 를 한 번 더 띄우는 비용만 든다. 그래서 다시 만들지 않고 바로 끝내며 점주가 새 요청으로 다시 하는 것이 재시도 역할을 한다.
      */
     private Generated generateWithoutText(PosterGeneration generation, Path workDir, List<Path> foodPhotos,
             List<Path> venuePhotos, List<String> uploadedKeys) {
@@ -217,7 +219,8 @@ public class PosterGenerationProcessor {
                 continue;
             }
             if (safety == PosterImageSafety.TOOL_FAILURE) {
-                log.warn("event=POSTER_GENERATION_SAFETY_CHECK_SKIPPED generationId={}", generation.getId());
+                log.warn("event=POSTER_GENERATION_SAFETY_CHECK_FAILED generationId={}", generation.getId());
+                return Generated.failed(PosterGenerationFailure.GENERATION_FAILED);
             }
             return Generated.of(objectKey);
         }
