@@ -1,0 +1,48 @@
+# develop 에 병합될 때 테스트 의존성을 받아 Gradle 의존성 캐시에 채운다.
+#
+# PR 게이트(G-BUILD)는 캐시를 읽기만 한다(setup-gradle 의 PR 기본값). 캐시를 쓰는 곳은 develop 에 push 될 때 도는
+# deploy-dev.yml 과 image.yml 인데 둘 다 ./gradlew bootJar 만 돌려 운영 의존성만 해석한다. 그래서 테스트 의존성의 pom 은
+# 캐시에 없고, PR 마다 Maven Central 에서 받다가 가끔 429(Too Many Requests)로 compileIntegrationTestJava 가 떨어진다.
+#
+# 이 워크플로는 테스트 소스 집합의 컴파일 클래스패스를 해석해 그 의존성을 캐시에 넣는다. PR 게이트에 캐시 쓰기를 열지 않는
+# 이유는 PR 마다 캐시를 만들어 저장소의 캐시 한도를 채우기 때문이다.
+#
+# deploy-dev.yml 과 image.yml 은 lunchcatch-infra 에 원본이 있어 고치면 두 곳을 함께 고쳐야 한다. 이 워크플로는 원본이 없다.
+
+name: Gradle 캐시 채우기
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+# 캐시는 실행이 끝까지 가야 저장된다. 앞선 실행을 버리지 않고 같은 브랜치끼리 줄을 세운다.
+concurrency:
+  group: warm-gradle-cache
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    name: 테스트 의존성 캐시
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # 액션은 태그가 아니라 커밋으로 고정한다. 다른 워크플로와 같은 기준이다.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # develop 에서 도는 이 단계는 읽기와 쓰기를 모두 하는 기본값이다.
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+
+      # 테스트를 돌리지 않고 컴파일 클래스패스의 jar 와 pom 을 받는 것이 목적이다. G-BUILD 가 막히던 단계와 같은 태스크다.
+      - name: 테스트 의존성 받기
+        run: ./gradlew compileTestJava compileIntegrationTestJava --no-daemon
