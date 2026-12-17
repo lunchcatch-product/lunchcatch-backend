@@ -41,7 +41,8 @@
 # SEED_SNAPSHOT_TAG 는 스냅샷 이름 뒤에 붙는 표시다. 시드의 꼴이 같아도 서빙 마이그레이션 수준이 다른 스냅샷을 가른다. 예: SEED_SNAPSHOT_TAG=v8
 # 로컬에서 빠르게 돌릴 때는 SEED_STORES=1000 SEED_AREA_KM=0 SEED_HISTORY_DAYS=0 으로 기록이 없는 작은 시드를 쓴다.
 # seed, reset 과 그것을 부르는 version, plan 이 같은 값을 쓴다. 지난 기록을 넣으면 seed 의 원격 명령 상한이 SEED_TIMEOUT(기본 3600초)이다.
-# AWS 에서 지난 기록을 넣는 seed 는 RDS 의 Multi-AZ 와 백업 보존 기간을 낮춰 넣고 끝나면 원래 값으로 되돌린 뒤에 끝난다. 시험은 운영과 같은 구성에서 잰다.
+# AWS 에서 지난 기록을 넣는 seed 는 RDS 를 건드리지 않고 Multi-AZ 를 켠 채 넣는다. SEED_LOWER_DB=1 을 주면 Multi-AZ 와 백업 보존 기간을 낮춰 넣고 끝나면 원래 값으로 되돌린 뒤에 끝난다.
+# 어느 쪽이든 시험은 운영과 같은 구성에서 잰다.
 set -euo pipefail
 
 LOCAL=""
@@ -73,6 +74,7 @@ SEED_AREA_KM="${SEED_AREA_KM:-6.3}"
 SEED_FILTER_PERCENT="${SEED_FILTER_PERCENT:-30}"
 # SEED_NO_DISPATCH=1 은 노출 로그의 dispatched_at 과 dispatch_attempts 를 빼고 넣는다. 그 열이 없는 노출 수집 v1(서빙 마이그레이션 V7)에 지난 기록을 넣을 때 쓴다
 SEED_NO_DISPATCH="${SEED_NO_DISPATCH:-0}"
+SEED_LOWER_DB="${SEED_LOWER_DB:-0}"
 GEN_NO_DISPATCH=""; [ "$SEED_NO_DISPATCH" = 1 ] && GEN_NO_DISPATCH="--no-dispatch"
 # 0, 0.0, 00 은 모두 근거리 모드다. 한 번 정규화해 시드와 요청 범위, k6 호환성 검사가 같은 모드를 쓴다
 [[ "$SEED_AREA_KM" =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]] || { echo "SEED_AREA_KM 은 숫자(km)로 준다" >&2; exit 1; }
@@ -371,13 +373,14 @@ snapshot_counts"; fi
     check_db_balance $((LT_EBS_MIN + SEED_HISTORY_DAYS * SEED_HISTORY_ROWS * 23 / 10000000)) "이 시드와 다음 회차"
     t0=$(utc_iso "$(date +%s)")
     #
-    # 몇십 분 걸리는 시드와 DB 를 낮추고 되돌리는 동안 API 서버의 교체를 멈춘다. 백업 보존 기간을 바꿀 때 DB 가 재시작해 헬스체크가 실패할 수 있고,
+    # 몇십 분 걸리는 시드 동안 API 서버의 교체를 멈춘다. DB 를 낮추면 백업 보존 기간을 바꿀 때 DB 가 재시작해 헬스체크가 실패할 수 있고,
     # 교체가 켜져 있으면 ASG 가 서버를 바꿔 그 서버에서 돌던 시드 명령이 죽는다(2026-12-17 시드 중에 한 번 있었고 원인은 밝히지 못했다). 대상 그룹이 healthy 가 된 뒤에 다시 켠다
     #
     apps=$(instances app)
     # shellcheck disable=SC2086
     aws autoscaling suspend-processes --auto-scaling-group-name "$PROJECT-app" --scaling-processes $SCALING_PAUSE
-    db_lower
+    # 낮추지 않는 시드도 앞 시드가 낮춘 채 끝낸 DB(원래 값이 SSM 에 남음)는 먼저 되돌린다. 그 DB 로는 시험을 걸지 않는다
+    if [ "$SEED_LOWER_DB" = 1 ]; then db_lower; else db_restore_if_left; fi
   fi
   # remote 는 실패하면 종료하므로 하위 셸에서 불러 실패를 받는다
   ( remote "$(instance app)" "$SEED_TIMEOUT" "set -euo pipefail
@@ -398,11 +401,11 @@ select 'batch', status from batch_execution_log where business_date = '\$D' and 
   # 그 밖의 실패는 DB 를 되돌리고 멈춘다. 배치는 멈춘 채 남는다(위 stop_batches 의 설명)
   #
   if [ "$rc" -eq 75 ]; then
-    [ -z "$long" ] || echo "ERROR: 시드 명령의 종료를 확인하지 못했다. DB 를 낮춘 채, API 서버 교체를 멈춘 채 둔다. 명령이 끝났는지 확인한 뒤 문서의 중단 복구 절차를 따른다" >&2
+    [ -z "$long" ] || echo "ERROR: 시드 명령의 종료를 확인하지 못했다. $([ "$SEED_LOWER_DB" = 1 ] && echo 'DB 를 낮춘 채, ')API 서버 교체를 멈춘 채 둔다. 명령이 끝났는지 확인한 뒤 문서의 중단 복구 절차를 따른다" >&2
     exit 75
   fi
   if [ -n "$long" ]; then
-    db_restore
+    [ "$SEED_LOWER_DB" != 1 ] || db_restore
     if [ "$rc" -ne 0 ]; then
       resume_replace_when_healthy "$apps"
       exit "$rc"

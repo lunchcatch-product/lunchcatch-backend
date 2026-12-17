@@ -326,6 +326,21 @@ tasks.register('integrationTest', Test) {
     jacoco {
         enabled = false
     }
+
+    /*
+     * CI 가 통합 테스트를 러너 여럿에 나눠 돌릴 때 쓴다. 클래스 이름의 해시로 나눠 한 클래스가 한 곳에만 든다.
+     * 중첩 클래스는 바깥 클래스를 따라가서 같은 곳에서 돈다. 값이 없으면 전부 돈다.
+     * 각 러너가 자기 DB 컨테이너를 띄우므로 서로의 데이터에 닿지 않는다.
+     */
+    def shardCount = (findProperty('integrationShardCount') ?: '1') as int
+    def shardIndex = (findProperty('integrationShardIndex') ?: '0') as int
+    if (shardCount > 1) {
+        include { element ->
+            element.directory ||
+                    Math.floorMod(element.relativePath.pathString.replaceAll('(\\$.*)?\\.class$', '').hashCode(),
+                            shardCount) == shardIndex
+        }
+    }
 }
 
 /*
