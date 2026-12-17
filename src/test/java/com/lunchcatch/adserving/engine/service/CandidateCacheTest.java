@@ -8,7 +8,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.lunchcatch.adserving.config.AdservingTuningDefaults;
 import com.lunchcatch.adserving.engine.CandidateChange;
 import com.lunchcatch.adserving.engine.entity.AdCandidate;
 import com.lunchcatch.adserving.engine.entity.CandidateCampaignState;
@@ -29,7 +28,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.QueryTimeoutException;
 
-@DisplayName("당일 광고 후보 메모리")
+@DisplayName("그날 후보 메모리")
 class CandidateCacheTest {
 
     private static final double LAT = 37.5563;
@@ -39,7 +38,7 @@ class CandidateCacheTest {
     private final AdCandidateRepository repository = mock(AdCandidateRepository.class);
     private final MovingClock clock = new MovingClock(LocalDateTime.of(2026, 10, 1, 12, 0).atZone(ClockConfig.ZONE).toInstant());
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
-    private final CandidateCache cache = new CandidateCache(repository, meterRegistry, clock, AdservingTuningDefaults.cache());
+    private final CandidateCache cache = new CandidateCache(repository, meterRegistry, clock);
 
     private final AdCandidate near = candidate(101, LAT, LNG).build();
     private final AdCandidate far = candidate(102, LAT + 1, LNG).build();
@@ -82,7 +81,7 @@ class CandidateCacheTest {
         }
 
         @Test
-        void 영업일이_바뀌면_당일_광고_후보를_새로_읽는다() {
+        void 영업일이_바뀌면_그날_후보를_새로_읽는다() {
             when(repository.findByIdBusinessDate(BUSINESS_DATE)).thenReturn(List.of(near));
             when(repository.findByIdBusinessDate(BUSINESS_DATE.plusDays(1))).thenReturn(List.of());
             cache.findServableWithin(BUSINESS_DATE, AROUND);

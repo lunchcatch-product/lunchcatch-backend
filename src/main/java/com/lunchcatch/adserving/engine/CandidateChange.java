@@ -3,7 +3,7 @@ package com.lunchcatch.adserving.engine;
 import java.time.LocalDate;
 
 /*
- * 당일 광고 후보가 바뀌었다는 서버 사이 알림이다(#1042). 보내는 쪽은 CandidateChangeNotifier, 받는 쪽은 CandidateChangeSubscriber 다.
+ * 그날 후보가 바뀌었다는 서버 사이 알림이다(#1042). 보내는 쪽은 CandidateChangeNotifier, 받는 쪽은 CandidateChangeSubscriber 다.
  * 메시지는 "영업일:캠페인 ID" 이고 그날 전체가 바뀌었으면 캠페인 자리에 * 를 둔다. campaignId 가 null 이면 그날 전체다.
  */
 public record CandidateChange(LocalDate businessDate, Long campaignId) {

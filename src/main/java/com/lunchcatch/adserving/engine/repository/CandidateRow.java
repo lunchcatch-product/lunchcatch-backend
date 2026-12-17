@@ -6,7 +6,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 
-// 00:00 적재가 넣는 당일 광고 후보 한 행이다. 열은 ad_candidate 와 같고 소진 시각은 넣지 않는다
+// 00:00 적재가 넣는 그날 후보 한 행이다. 열은 ad_candidate 와 같고 소진 시각은 넣지 않는다
 public record CandidateRow(
         LocalDate businessDate,
         Long campaignId,

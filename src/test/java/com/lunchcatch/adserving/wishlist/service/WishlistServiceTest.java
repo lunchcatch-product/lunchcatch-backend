@@ -95,7 +95,7 @@ class WishlistServiceTest {
     }
 
     @Test
-    void 저장소가_준_찜_순서대로_당일_광고_후보의_표시_값을_채운다() {
+    void 저장소가_준_찜_순서대로_그날_후보의_표시_값을_채운다() {
         LocalDateTime later = LocalDateTime.of(2026, 10, 1, 10, 15, 34, 20_000_000);
         LocalDateTime earlier = LocalDateTime.of(2026, 9, 30, 11, 0);
         when(wishlistRepository.findByMemberIdOrderByCreatedAtDescIdDesc(MEMBER_ID))
@@ -147,7 +147,7 @@ class WishlistServiceTest {
     }
 
     @Test
-    void 당일_광고_후보에_없는_캠페인은_표시_값이_null_이고_식별자와_찜한_시각은_있다() {
+    void 그날_후보에_없는_캠페인은_표시_값이_null_이고_식별자와_찜한_시각은_있다() {
         LocalDateTime createdAt = LocalDateTime.of(2026, 9, 30, 11, 0);
         when(wishlistRepository.findByMemberIdOrderByCreatedAtDescIdDesc(MEMBER_ID))
                 .thenReturn(List.of(wish(1, 101, createdAt)));
@@ -247,9 +247,9 @@ class WishlistServiceTest {
         verify(exclusionRepository).add(BUSINESS_DATE, MEMBER_ID, 101L, CLOCK.instant());
     }
 
-    // 어제 찜하고 당일 광고 후보에 없는 캠페인도 찜 여부와 관계없이 거절한다(#420)
+    // 어제 찜하고 오늘 후보에서 빠진 캠페인도 찜 여부와 관계없이 거절한다(#420)
     @Test
-    void 당일_광고_후보가_아니면_CAMPAIGN_NOT_SERVING_이고_찜도_당일_이력도_쓰지_않는다() {
+    void 그날_후보가_아니면_CAMPAIGN_NOT_SERVING_이고_찜도_당일_이력도_쓰지_않는다() {
         when(adCandidateRepository.findByIdBusinessDateAndIdCampaignId(BUSINESS_DATE, 999L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.wish(MEMBER_ID, 999L))

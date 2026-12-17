@@ -13,7 +13,7 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /*
- * 당일 광고 후보은 00:00 배치가 만들고 엔티티에 생성 경로가 아직 없다.
+ * 후보 스냅샷은 00:00 배치가 만들고 엔티티에 생성 경로가 아직 없다.
  * 테스트는 리플렉션으로 채운다. 기본값은 전체 성별, 전 연령대, 노출 반경 3000m, 예약액 10만 원, 단가 10원이다.
  */
 public final class AdCandidateFixture {

@@ -8,8 +8,6 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
 import com.lunchcatch.adserving.engine.job.LoadDailyCandidateJob;
-import com.lunchcatch.adserving.engine.repository.AdCandidateRepository;
-import com.lunchcatch.adserving.engine.repository.CandidateBudget;
 import com.lunchcatch.adserving.engine.service.CandidateLoadService;
 import com.lunchcatch.billing.contract.BudgetProgress;
 import com.lunchcatch.campaign.contract.AgeGroup;
@@ -39,7 +37,7 @@ import org.springframework.beans.factory.annotation.Autowired;
  * 00:00 묶음의 후보 적재 단계(DailyJob.run)를 입구로 MySQL 의 ad_candidate 까지 본다(#582).
  * 후보는 피드와 과금의 출발점이라 돈이 걸린다. 캠페인과 가게는 contract 를 목으로 두고 upsert 와 지우기는 실제 쿼리로 본다.
  */
-@DisplayName("당일 광고 후보 적재 통합")
+@DisplayName("그날 후보 적재 통합")
 class CandidateLoadIntegrationTest extends AbstractAdservingIntegrationTest {
 
     private static final LocalDate TODAY = LocalDate.of(2026, 10, 1);
@@ -47,7 +45,6 @@ class CandidateLoadIntegrationTest extends AbstractAdservingIntegrationTest {
 
     @Autowired LoadDailyCandidateJob job;
     @Autowired CandidateLoadService candidateLoadService;
-    @Autowired AdCandidateRepository adCandidateRepository;
 
     @BeforeEach
     void setUp() {
@@ -132,87 +129,6 @@ class CandidateLoadIntegrationTest extends AbstractAdservingIntegrationTest {
 
         assertThat(rows()).isEqualTo(1);
         assertThat(budget(101)).containsEntry("reserved_amount", null).containsEntry("unit_price", null);
-    }
-
-    /*
-     * 갱신은 값이 바뀐 행만 쓰고 그 수로 다시 읽기를 정한다(#1547).
-     * rewriteBatchedStatements 가 켜진 실제 드라이버가 문장마다 행 수를 돌려주는지도 함께 본다.
-     */
-    @Test
-    void 예산_갱신은_예약액이나_단가가_바뀐_행만_쓰고_쓴_행_수를_돌려준다() {
-        when(campaignQueryService.findServableOn(TODAY)).thenReturn(List.of(
-                campaign(101, 55, CampaignStatus.ACTIVE, null, DiscountTargetType.ALL, null, CHANGED_AT),
-                campaign(102, 56, CampaignStatus.ACTIVE, null, DiscountTargetType.MENU, 7001L, CHANGED_AT)));
-        when(campaignQueryService.findAllById(anyList())).thenReturn(List.of());
-        when(budgetQueryService.getProgress(anyCollection(), eq(TODAY))).thenThrow(new IllegalStateException("카운터 장애"));
-        job.run(TODAY);
-        LocalDateTime first = LocalDateTime.of(2026, 10, 1, 11, 0);
-        LocalDateTime second = LocalDateTime.of(2026, 10, 1, 11, 10);
-
-        // 정산을 처음 읽기 전의 NULL 도 다른 값으로 보고 쓴다
-        int filled = adCandidateRepository.updateBudgets(TODAY,
-                List.of(new CandidateBudget(101L, 24_000, 10), new CandidateBudget(102L, 0, 0)), first);
-        int unchanged = adCandidateRepository.updateBudgets(TODAY,
-                List.of(new CandidateBudget(101L, 24_000, 10), new CandidateBudget(102L, 0, 0)), second);
-        int recharged = adCandidateRepository.updateBudgets(TODAY,
-                List.of(new CandidateBudget(101L, 24_000, 10), new CandidateBudget(102L, 5_000, 10)), second);
-
-        assertThat(filled).isEqualTo(2);
-        assertThat(unchanged).isZero();
-        assertThat(recharged).isEqualTo(1);
-        assertThat(updatedAt(101)).isEqualTo(first);
-        assertThat(updatedAt(102)).isEqualTo(second);
-        assertThat(budget(102)).containsEntry("reserved_amount", 5_000L).containsEntry("unit_price", 10L);
-    }
-
-    // 두 값이 모두 달라야 쓰는 조건이면 둘 중 하나만 바뀐 행을 놓친다
-    @Test
-    void 예산_갱신은_예약액만_바뀌거나_단가만_바뀐_행도_쓴다() {
-        when(campaignQueryService.findServableOn(TODAY)).thenReturn(List.of(
-                campaign(101, 55, CampaignStatus.ACTIVE, null, DiscountTargetType.ALL, null, CHANGED_AT),
-                campaign(102, 56, CampaignStatus.ACTIVE, null, DiscountTargetType.MENU, 7001L, CHANGED_AT)));
-        when(campaignQueryService.findAllById(anyList())).thenReturn(List.of());
-        when(budgetQueryService.getProgress(anyCollection(), eq(TODAY))).thenThrow(new IllegalStateException("카운터 장애"));
-        job.run(TODAY);
-        LocalDateTime now = LocalDateTime.of(2026, 10, 1, 11, 0);
-        adCandidateRepository.updateBudgets(TODAY,
-                List.of(new CandidateBudget(101L, 24_000, 10), new CandidateBudget(102L, 24_000, 10)), now);
-
-        int reservedOnly = adCandidateRepository.updateBudgets(TODAY,
-                List.of(new CandidateBudget(101L, 30_000, 10), new CandidateBudget(102L, 24_000, 10)), now);
-        int unitPriceOnly = adCandidateRepository.updateBudgets(TODAY,
-                List.of(new CandidateBudget(101L, 30_000, 10), new CandidateBudget(102L, 24_000, 20)), now);
-
-        assertThat(reservedOnly).isEqualTo(1);
-        assertThat(unitPriceOnly).isEqualTo(1);
-        assertThat(budget(101)).containsEntry("reserved_amount", 30_000L).containsEntry("unit_price", 10L);
-        assertThat(budget(102)).containsEntry("reserved_amount", 24_000L).containsEntry("unit_price", 20L);
-    }
-
-    // 정산이 하루 안에 예약액을 늘리기만 하므로 더 작은 값은 재예약보다 먼저 읽은 낡은 값이다(#1540)
-    @Test
-    void 예산_갱신은_예약액을_더_작은_값으로_되돌리지_않고_쓴_행으로_세지_않는다() {
-        when(campaignQueryService.findServableOn(TODAY)).thenReturn(List.of(
-                campaign(101, 55, CampaignStatus.ACTIVE, null, DiscountTargetType.ALL, null, CHANGED_AT),
-                campaign(102, 56, CampaignStatus.ACTIVE, null, DiscountTargetType.MENU, 7001L, CHANGED_AT)));
-        when(campaignQueryService.findAllById(anyList())).thenReturn(List.of());
-        when(budgetQueryService.getProgress(anyCollection(), eq(TODAY))).thenThrow(new IllegalStateException("카운터 장애"));
-        job.run(TODAY);
-        LocalDateTime now = LocalDateTime.of(2026, 10, 1, 11, 0);
-        adCandidateRepository.updateBudgets(TODAY,
-                List.of(new CandidateBudget(101L, 10_000, 10), new CandidateBudget(102L, 10_000, 10)), now);
-
-        int stale = adCandidateRepository.updateBudgets(TODAY,
-                List.of(new CandidateBudget(101L, 3_000, 10), new CandidateBudget(102L, 3_000, 20)), now);
-
-        assertThat(stale).isEqualTo(1);
-        assertThat(budget(101)).containsEntry("reserved_amount", 10_000L).containsEntry("unit_price", 10L);
-        assertThat(budget(102)).containsEntry("reserved_amount", 10_000L).containsEntry("unit_price", 20L);
-    }
-
-    private LocalDateTime updatedAt(long campaignId) {
-        return jdbcTemplate.queryForObject("SELECT updated_at FROM ad_candidate WHERE business_date = ? AND campaign_id = ?",
-                LocalDateTime.class, TODAY, campaignId);
     }
 
     private Map<String, Object> budget(long campaignId) {

@@ -10,7 +10,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.lunchcatch.adserving.config.AdservingTuningDefaults;
 import com.lunchcatch.adserving.config.PacingProperties;
 import com.lunchcatch.adserving.engine.FeedAssembler;
 import com.lunchcatch.adserving.engine.entity.AdCandidate;
@@ -99,7 +98,7 @@ class FeedServiceTest {
 
     private FeedService serviceAt(LocalDateTime now) {
         Clock clock = Clock.fixed(now.atZone(ClockConfig.ZONE).toInstant(), ClockConfig.ZONE);
-        return new FeedService(new MemberInfoCache(memberQueryService, clock, AdservingTuningDefaults.cache()), rateLimitRepository, candidateCache,
+        return new FeedService(new MemberInfoCache(memberQueryService, clock), rateLimitRepository, candidateCache,
                 feedStateRepository, filterCategoryRepository, feedFilterRepository, swipeLogRepository,
                 serveFrequencyRepository, pacingProperties, serveRecordRepository,
                 serveLogBuffer, meterRegistry, clock);
@@ -300,7 +299,7 @@ class FeedServiceTest {
         }
 
         @Test
-        void 최대_반경을_덮는_범위로_당일_광고_후보를_읽는다() {
+        void 최대_반경을_덮는_범위로_그날_후보를_읽는다() {
             givenOnboardedMemberWithSavedLocation();
             givenAdmitted(SERVING_NOW);
             givenCandidates(List.of());
@@ -582,7 +581,7 @@ class FeedServiceTest {
 
         // 하루와 세션 횟수, 당일 이력, 유효 노출 수, 필터, 찜을 한 번에 읽는다(#1042 결정 5)
         @Test
-        void 당일_광고_후보의_유효_노출_수와_회원의_상태를_한_번에_읽는다() {
+        void 그날_후보의_유효_노출_수와_회원의_상태를_한_번에_읽는다() {
             givenOnboardedMemberWithSavedLocation();
             givenAdmitted(SERVING_NOW);
             givenCandidates(List.of(candidate(1, SAVED_LAT, SAVED_LNG).build(), candidate(2, SAVED_LAT, SAVED_LNG).build()));

@@ -12,7 +12,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /*
- * 당일 광고 후보가 바뀌었다고 Valkey pub/sub 로 모든 서버에 알린다(#1042 결정 1). 메시지 형식은 CandidateChange 가 갖는다.
+ * 그날 후보가 바뀌었다고 Valkey pub/sub 로 모든 서버에 알린다(#1042 결정 1). 메시지 형식은 CandidateChange 가 갖는다.
  * 트랜잭션 안이면 커밋된 뒤에 보낸다. 커밋 전에 보내면 다른 서버가 바뀌기 전 값을 다시 읽는다.
  * 보내지 못해도 예외를 올리지 않고 센다. 받는 쪽이 5초마다 다시 읽어 맞춰지므로 후보를 바꾼 쪽을 실패시키지 않는다.
  */
@@ -31,7 +31,7 @@ public class CandidateChangeNotifier {
         send(CandidateChange.one(businessDate, campaignId).message());
     }
 
-    // 당일 광고 후보가 통째로 바뀌었다(적재, 예산).
+    // 그날 후보가 통째로 바뀌었다(적재, 예산).
     public void reloaded(LocalDate businessDate) {
         send(CandidateChange.wholeDay(businessDate).message());
     }

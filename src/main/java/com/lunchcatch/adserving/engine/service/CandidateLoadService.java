@@ -14,7 +14,6 @@ import com.lunchcatch.store.contract.StoreMenuInfo;
 import com.lunchcatch.store.contract.StoreMenuQueryResult;
 import com.lunchcatch.store.contract.StoreQueryService;
 import io.micrometer.core.instrument.MeterRegistry;
-import jakarta.annotation.PostConstruct;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -32,7 +31,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /*
- * 00:00 묶음에서 당일 광고 후보을 만든다(FR-099 (8), FR-093). 서빙은 이 스냅샷만 읽고 다른 도메인 테이블을 읽지 않는다.
+ * 00:00 묶음에서 그날의 피드 후보 스냅샷을 만든다(FR-099 (8), FR-093). 서빙은 이 스냅샷만 읽고 다른 도메인 테이블을 읽지 않는다.
  * 적재와 7일 지난 행 지우기는 한 트랜잭션이고, 적재 중에 커밋된 상태 전이는 커밋 뒤 새 트랜잭션의 재조회로 반영한다(#582).
  */
 @Slf4j
@@ -55,14 +54,6 @@ public class CandidateLoadService {
     private final CandidateChangeNotifier candidateChangeNotifier;
     private final MeterRegistry meterRegistry;
     private final Clock clock;
-
-    // 적재는 하루 한 번이라 0 을 미리 두지 않으면 그날 처음 빠진 캠페인이 증가로 잡히지 않는다
-    @PostConstruct
-    void registerCounters() {
-        for (String reason : List.of("store_missing", "menu_missing", "menu_invalid")) {
-            meterRegistry.counter(SKIPPED_METRIC, "reason", reason);
-        }
-    }
 
     /*
      * 그날 서빙 대상을 읽어 후보로 넣고, 넣은 캠페인과 그때 읽은 상태 전이 시각을 돌려준다. 재조회가 이 시각과 견준다.
