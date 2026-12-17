@@ -21,7 +21,7 @@
 #
 # run 의 끝에 --profile cpu|wall|both 를 주면 회차 내내 프로파일링을 붙인다. both 는 cpu 와 wall 을 한 기록(JFR)으로 함께 뜬다. 회차가 끝나면 경고 로그 건수를 결과 문서에 적고 커밋한다.
 # run 의 --scenario feed 는 노출을 보내지 않고 피드만 보낸다(feed.js). 주지 않으면 피드와 노출을 보낸다(feed_impression.js).
-# 피드만 보낸 회차는 경고 로그 건수를 서빙 결과 문서에 적는다.
+# 피드만 보낸 회차는 경고 로그 건수를 피드 서빙 결과 문서에 적는다.
 # switch 에 --tracing <이름> 을 주면 OpenTelemetry 에이전트를 붙여 띄우고, 주지 않으면 뗀다. 이름은 트레이싱의 run 라벨이 된다.
 # switch 에 --no-pool 을 주면 Valkey 연결 풀을 끄고 띄운다. 주지 않으면 켠다.
 # switch 에 --env KEY=VALUE 를 주면 그 환경변수를 넣어 띄운다. 여러 번 줄 수 있다. 다시 빌드하지 않고 조정 값(예: ADSERVING_IMPRESSION_WRITEBUFFER_BATCHSIZE=1000)을 바꿔 잰다(#1170).
@@ -87,7 +87,7 @@ RESULT_DOC_GIVEN="${RESULT_DOC:-}"
 RESULT_DOC="${RESULT_DOC:-docs/design/adserving/loadtest/노출_수집_부하_시험_결과.md}"
 # capacity 의 결과 문서다(#1417). 노출 수집 결과와 섞지 않는다
 CAPACITY_DOC="docs/design/adserving/loadtest/서버_처리량_시험_결과.md"
-SERVING_RESULT_DOC="docs/design/adserving/loadtest/서빙_부하_시험_결과.md"
+FEED_SERVING_RESULT_DOC="docs/design/adserving/loadtest/피드_서빙_부하_시험_결과.md"
 # 공통 지표 뒤에 묻는 광고 서빙의 지표다. 꼴은 loadtest/lib/common.sh 가 정한다
 DOMAIN_METRICS='
 served_cards_inc sum(increase(adserving_served_cards_total[$W]))
@@ -355,10 +355,10 @@ seeded_state" | awk 'NF' | tail -1) || { echo "시드 상태를 읽지 못해 �
   seed
 }
 
-# 버전 폴더는 결과 문서 옆에 시험 이름을 붙여 둔다(부하 시험 문서 8장). 서빙 버전은 이름이 serving- 으로 시작해 그대로 쓴다
+# 버전 폴더는 결과 문서 옆에 시험 이름을 붙여 둔다(부하 시험 문서 8장). 피드 서빙 버전은 이름이 feed-serving- 으로 시작해 그대로 쓴다
 version_dir() {
   case "$1" in
-    serving-*) echo "$(dirname "$SERVING_RESULT_DOC")/$1" ;;
+    feed-serving-*) echo "$(dirname "$FEED_SERVING_RESULT_DOC")/$1" ;;
     *) echo "$(dirname "$RESULT_DOC")/impression-$1" ;;
   esac
 }
@@ -604,7 +604,7 @@ JWT_SECRET=\"\$JWT\" python3 /tmp/lt-prepare.py http://localhost:8080 \$(TZ=Asia
     # --warmup 을 준 회차는 도메인의 데우기 길이 없이도 돈다. 처음 길이를 정하는 회차가 그렇다
     [ -n "$warmup" ] || warmup=$(warmup_seconds) || exit 1
     case "$scenario" in
-      feed) [ -n "$RESULT_DOC_GIVEN" ] || RESULT_DOC="$SERVING_RESULT_DOC" ;;
+      feed) [ -n "$RESULT_DOC_GIVEN" ] || RESULT_DOC="$FEED_SERVING_RESULT_DOC" ;;
       feed_impression) ;;
       *) die "시나리오는 feed 나 feed_impression 이다" ;;
     esac

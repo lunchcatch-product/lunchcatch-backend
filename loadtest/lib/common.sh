@@ -1453,7 +1453,7 @@ run_plan() {
     [ "$choice" = --diag ] && [ "$1" = --fixed ] || die "plan 의 --fixed 는 --diag 뒤에 준다"
     fixed+=(--fixed "${2:?--fixed 뒤에 함수를 준다}"); shift 2
   done
-  # 앞 버전은 같은 시나리오(--scenario)인 바로 앞 줄이다. 노출 수집과 서빙처럼 시험이 다르면 견주지 않는다(#1343)
+  # 앞 버전은 같은 시나리오(--scenario)인 바로 앞 줄이다. 노출 수집과 피드 서빙처럼 시험이 다르면 견주지 않는다(#1343)
   local -a prev_names=() prev_commits=() prev_scens=()
   local target=lt
   [ -z "${LOCAL:-}" ] || target=local

@@ -33,7 +33,7 @@ sequenceDiagram
 |---|---|---|
 | 저장된 노출 | `impression_log`(DB). 있으면 처음 판정을 돌려준다 | 읽지 않는다(#1044) |
 | serve 기록 | Valkey | Valkey |
-| 쿠폰 소진 | `ad_candidate`(DB) | 서버 메모리(#1042). [서빙 v2](../serving/adserving-serving-v2-design.md)의 당일 광고 후보를 함께 쓴다 |
+| 쿠폰 소진 | `ad_candidate`(DB) | 서버 메모리(#1042). [피드 서빙 v2](../feed-serving/adserving-feed-serving-v2-design.md)의 당일 광고 후보를 함께 쓴다 |
 
 v3 과 v3b 는 유효 노출 1건이 DB 를 2번 읽는다. v3c 부터는 노출마다 하던 DB 읽기가 없다. 메모리의 후보가 만료되면 서버마다 요청 하나가 다시 읽는다. 대신 쿠폰 소진이 [요청 중 읽기 설계](../adserving_요청_중_읽기_설계.md) 1장의 상한만큼 낡는다.
 
@@ -44,8 +44,8 @@ v3b, v3c, v4 는 노출을 저장하는 구조가 v3 과 같아 설계 문서를
 | 버전 | 더한 것 | 노출에서 바뀌는 것 | 설계 |
 |---|---|---|---|
 | v3b | 정산의 묶음 차감(#1049) | 릴레이가 넘긴 노출을 정산이 묶어 차감한다. 요청 경로는 v3 과 같다 | [정산 묶음 차감](../../billing/billing-batch-design.md#i-01-노출-차감--판정-기록) |
-| v3c | 서빙 최적화(#1042, #1044) | 노출마다 하던 DB 읽기 2번이 없어진다 | 위 "읽기" |
-| v4 | Valkey 연결 풀(#1107) | 정산의 파이프라인이 연결을 풀에서 빌린다. 읽기와 저장은 v3c 와 같다 | [서빙 v3](../serving/adserving-serving-v3-design.md) |
+| v3c | 피드 서빙 최적화(#1042, #1044) | 노출마다 하던 DB 읽기 2번이 없어진다 | 위 "읽기" |
+| v4 | Valkey 연결 풀(#1107) | 정산의 파이프라인이 연결을 풀에서 빌린다. 읽기와 저장은 v3c 와 같다 | [피드 서빙 v3](../feed-serving/adserving-feed-serving-v3-design.md) |
 
 ## 정한 값
 
