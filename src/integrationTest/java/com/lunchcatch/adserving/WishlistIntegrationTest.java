@@ -29,7 +29,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 /*
  * GET, POST, DELETE /v1/wishlist 를 HTTP 입구부터 MySQL 의 wishlist, ad_candidate 와 Valkey 의 당일 이력까지 본다.
- * 권한과 남의 찜을 돌려주지 않는 것이 이 테스트의 축이다. 찜한 시각 순서와 당일 광고 후보 조인, 같은 찜의 두 번째 저장도 실제 DB 로 본다.
+ * 권한과 남의 찜을 돌려주지 않는 것이 이 테스트의 축이다. 찜한 시각 순서와 그날 후보 조인, 같은 찜의 두 번째 저장도 실제 DB 로 본다.
  */
 @DisplayName("찜 목록 통합")
 class WishlistIntegrationTest extends AbstractAdservingIntegrationTest {
@@ -47,8 +47,8 @@ class WishlistIntegrationTest extends AbstractAdservingIntegrationTest {
         candidate(TODAY, 101, 55, "점심식당", "https://cdn.example.com/stores/55/logo.jpg", "MENU", "AMOUNT", 3000, "갈비살 정식");
         candidate(TODAY, 102, 56, "저녁식당", null, "ALL", "PERCENT", 20, null);
         /*
-         * 103 은 어제만 당일 광고 후보였다.
-         * 오늘은 당일 광고 후보에 없다.
+         * 103 은 어제만 후보였다.
+         * 오늘은 노출 후보가 아니다.
          */
         candidate(TODAY.minusDays(1), 103, 57, "어제식당", null, "ALL", "PERCENT", 10, null);
     }
@@ -84,7 +84,7 @@ class WishlistIntegrationTest extends AbstractAdservingIntegrationTest {
     }
 
     @Test
-    void 내_찜만_찜한_시각_내림차순으로_당일_광고_후보의_표시_값과_함께_돌려준다() throws Exception {
+    void 내_찜만_찜한_시각_내림차순으로_그날_후보의_표시_값과_함께_돌려준다() throws Exception {
         wish(MEMBER_ID, 102, 56, LocalDateTime.of(2026, 9, 30, 11, 0));
         wish(MEMBER_ID, 101, 55, LocalDateTime.of(2026, 10, 1, 10, 15, 34, 20_000_000));
         wish(OTHER_MEMBER_ID, 101, 55, LocalDateTime.of(2026, 10, 1, 10, 20));
@@ -122,7 +122,7 @@ class WishlistIntegrationTest extends AbstractAdservingIntegrationTest {
     }
 
     @Test
-    void 당일_광고_후보에_없는_캠페인은_표시_값이_null_이다() throws Exception {
+    void 오늘_노출_후보가_아닌_캠페인은_표시_값이_null_이다() throws Exception {
         wish(MEMBER_ID, 103, 57, LocalDateTime.of(2026, 9, 30, 11, 0));
 
         perform(get("/v1/wishlist"), Role.MEMBER)
@@ -214,9 +214,9 @@ class WishlistIntegrationTest extends AbstractAdservingIntegrationTest {
         assertThat(wishCount()).isEqualTo(1);
     }
 
-    // 어제 찜했어도 당일 광고 후보에 없으면 거절한다(#420)
+    // 어제 찜했어도 오늘 후보가 아니면 거절한다(#420)
     @Test
-    void 당일_광고_후보에_없으면_404_ADSERVING_004_이고_찜이_늘지_않는다() throws Exception {
+    void 오늘_노출_후보가_아니면_404_ADSERVING_004_이고_찜이_늘지_않는다() throws Exception {
         wish(MEMBER_ID, 103, 57, LocalDateTime.of(2026, 9, 30, 11, 0));
 
         wish("{\"campaignId\": 103}", Role.MEMBER)

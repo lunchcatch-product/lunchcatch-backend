@@ -1,14 +1,10 @@
 package com.lunchcatch.adserving.feed.service;
 
-import com.lunchcatch.adserving.config.ServeLogBufferProperties;
 import com.lunchcatch.adserving.feed.repository.FeedVisitRepository;
 import com.lunchcatch.adserving.feed.repository.FeedVisitRepository.Visit;
 import com.lunchcatch.adserving.feed.repository.ServeLogRepository;
 import com.lunchcatch.adserving.feed.repository.ServeLogRepository.Row;
-import com.lunchcatch.global.config.BacklogMetrics;
-import com.lunchcatch.global.logging.LogContext;
 import io.micrometer.core.instrument.MeterRegistry;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -31,17 +27,15 @@ import org.springframework.stereotype.Service;
 @Service
 public class ServeLogBuffer implements SmartLifecycle {
 
-    static final String WORKER_NAME = "serve-log-writer";
+    // 피드 1회가 카드 10장이라 5,000건이 약 50,000행, 목표 처리량(초당 5,000행)으로 10초 분량이다.
+    static final int CAPACITY = 5_000;
+    static final int FEEDS_PER_BATCH = 50;
 
-    // 공통 지표의 워커 이름이다. 이름별 기준을 둘 때 application.yml 의 lunchcatch.observability.targets.worker 키로 쓴다
-    static final String BACKLOG_NAME = "adserving.serve-log-write";
     static final String DROPPED_METRIC = "adserving_serve_log_dropped_total";
     static final String FAILED_METRIC = "adserving_serve_log_failed_total";
     static final String VISIT_FAILED_METRIC = "adserving_feed_visit_failed_total";
 
-    // 용량과 묶음은 설정(adserving.serve-log.buffer)이 갖는다
-    private final ServeLogBufferProperties properties;
-    private final BlockingQueue<ServedFeed> queue;
+    private final BlockingQueue<ServedFeed> queue = new ArrayBlockingQueue<>(CAPACITY);
     private final ServeLogRepository serveLogRepository;
     private final FeedVisitRepository feedVisitRepository;
     private final MeterRegistry meterRegistry;
@@ -50,22 +44,10 @@ public class ServeLogBuffer implements SmartLifecycle {
     private Thread worker;
 
     public ServeLogBuffer(ServeLogRepository serveLogRepository, FeedVisitRepository feedVisitRepository,
-                          MeterRegistry meterRegistry, BacklogMetrics backlogMetrics,
-                          ServeLogBufferProperties properties) {
-        this.properties = properties;
-        this.queue = new ArrayBlockingQueue<>(properties.capacity());
+                          MeterRegistry meterRegistry) {
         this.serveLogRepository = serveLogRepository;
         this.feedVisitRepository = feedVisitRepository;
         this.meterRegistry = meterRegistry;
-        // 사건이 없어도 0 으로 보이게 기동 때 만든다
-        List.of(DROPPED_METRIC, FAILED_METRIC, VISIT_FAILED_METRIC).forEach(meterRegistry::counter);
-        backlogMetrics.worker(BACKLOG_NAME, queue::size, this::oldestRequestedAt, properties.capacity());
-    }
-
-    // 대기열의 맨 앞이 가장 오래 기다린 피드다. 비었으면 null 이다
-    private LocalDateTime oldestRequestedAt() {
-        ServedFeed head = queue.peek();
-        return head == null ? null : head.requestedAt();
     }
 
     // 넣지 못하면 그 피드의 카드 수만큼 버린 것으로 센다.
@@ -77,8 +59,8 @@ public class ServeLogBuffer implements SmartLifecycle {
 
     // 대기열에서 한 묶음을 꺼내 쓴다. 꺼낸 것이 있으면 true 다.
     boolean flushOnce() {
-        List<ServedFeed> batch = new ArrayList<>(properties.feedsPerBatch());
-        queue.drainTo(batch, properties.feedsPerBatch());
+        List<ServedFeed> batch = new ArrayList<>(FEEDS_PER_BATCH);
+        queue.drainTo(batch, FEEDS_PER_BATCH);
         if (batch.isEmpty()) {
             return false;
         }
@@ -91,12 +73,6 @@ public class ServeLogBuffer implements SmartLifecycle {
      * 실패한 묶음은 다시 넣지 않고 버린다. 다시 넣으면 DB 가 멈춘 동안 같은 묶음이 계속 실패해 뒤의 것까지 막는다.
      */
     private void write(List<ServedFeed> batch) {
-        try (LogContext.Scope ignored = LogContext.open(WORKER_NAME)) {
-            writeInContext(batch);
-        }
-    }
-
-    private void writeInContext(List<ServedFeed> batch) {
         List<Row> rows = batch.stream()
                 .flatMap(f -> f.cards().stream().map(c -> new Row(f.businessDate(), f.feedId(), c.record(), c.progressRate(),
                         c.relevanceScore(), f.engineVersion())))
@@ -128,9 +104,9 @@ public class ServeLogBuffer implements SmartLifecycle {
                 if (first == null) {
                     continue;
                 }
-                List<ServedFeed> batch = new ArrayList<>(properties.feedsPerBatch());
+                List<ServedFeed> batch = new ArrayList<>(FEEDS_PER_BATCH);
                 batch.add(first);
-                queue.drainTo(batch, properties.feedsPerBatch() - 1);
+                queue.drainTo(batch, FEEDS_PER_BATCH - 1);
                 write(batch);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -142,7 +118,7 @@ public class ServeLogBuffer implements SmartLifecycle {
     @Override
     public void start() {
         running = true;
-        worker = Thread.ofPlatform().name(WORKER_NAME).daemon(true).start(this::runWorker);
+        worker = Thread.ofPlatform().name("serve-log-writer").daemon(true).start(this::runWorker);
     }
 
     /*

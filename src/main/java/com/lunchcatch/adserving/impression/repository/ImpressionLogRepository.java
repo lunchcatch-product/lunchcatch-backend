@@ -2,15 +2,26 @@ package com.lunchcatch.adserving.impression.repository;
 
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
 import com.lunchcatch.adserving.impression.entity.ImpressionLogId;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
 public interface ImpressionLogRepository extends JpaRepository<ImpressionLog, ImpressionLogId>, ImpressionLogInsert {
+
+    /*
+     * 잠금 읽기(FOR SHARE)로 읽는다. 트랜잭션의 스냅샷이 아니라 최신 커밋을 본다.
+     * 같은 노출이 동시에 와서 INSERT IGNORE 가 0행일 때, 스냅샷을 잡은 뒤 커밋된 먼저 넣은 쪽의 행을 읽으려는 것이다(#781).
+     */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select l from ImpressionLog l where l.id = :id")
+    Optional<ImpressionLog> findByIdForShare(@Param("id") ImpressionLogId id);
 
     /*
      * 하루 노출을 캠페인별로 한 번 훑어 판정과 사유를 함께 센다. 같은 행들에서 세어 축끼리의 합이 맞는다.
@@ -98,18 +109,6 @@ public interface ImpressionLogRepository extends JpaRepository<ImpressionLog, Im
     List<MemberConcentration> concentrationByCampaignOn(@Param("businessDate") LocalDate businessDate,
                                                         @Param("topMembers") int topMembers);
 
-    /*
-     * 그날 유효 노출을 받은 회원을 중복 없이 읽는다. 유효 노출은 무효 사유가 비어 있는 노출이다(ImpressionLog 의 생성 메서드).
-     * validity 로 거르면 그날 행을 모두 읽는다. idx_imp_date_reason 은 PK 의 member_id 를 함께 담아 인덱스만 읽고 끝난다.
-     */
-    @Query(value = """
-            SELECT DISTINCT member_id
-              FROM impression_log
-             WHERE business_date = :businessDate
-               AND invalid_reason IS NULL
-            """, nativeQuery = true)
-    List<Long> findValidMemberIdsOn(@Param("businessDate") LocalDate businessDate);
-
     interface CampaignCounts {
         long getCampaignId();
         long getValidCount();
@@ -151,4 +150,12 @@ public interface ImpressionLogRepository extends JpaRepository<ImpressionLog, Im
     @Modifying
     @Query(value = "DELETE FROM impression_log WHERE business_date < :before LIMIT :limit", nativeQuery = true)
     int deleteBusinessDateBefore(@Param("before") LocalDate before, @Param("limit") int limit);
+
+    @Query(value = """
+            SELECT DISTINCT member_id
+              FROM impression_log
+             WHERE business_date = :businessDate
+               AND invalid_reason IS NULL
+            """, nativeQuery = true)
+    List<Long> findValidMemberIdsOn(@Param("businessDate") LocalDate businessDate);
 }

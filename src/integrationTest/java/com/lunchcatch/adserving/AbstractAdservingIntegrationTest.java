@@ -1,8 +1,10 @@
 package com.lunchcatch.adserving;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+
 import com.lunchcatch.IntegrationTestSupport;
-import com.lunchcatch.adserving.engine.service.CandidateCache;
-import com.lunchcatch.adserving.feed.service.MemberInfoCache;
+import com.lunchcatch.adserving.impression.repository.ImpressionLogInsert;
 import com.lunchcatch.billing.contract.BudgetQueryService;
 import com.lunchcatch.billing.contract.PointDeductor;
 import com.lunchcatch.campaign.contract.CampaignQueryService;
@@ -10,10 +12,6 @@ import com.lunchcatch.campaign.contract.StoreAudienceUpdater;
 import com.lunchcatch.member.contract.MemberQueryService;
 import com.lunchcatch.store.contract.StoreQueryService;
 import java.time.Clock;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -21,7 +19,6 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 /*
@@ -44,24 +41,17 @@ abstract class AbstractAdservingIntegrationTest extends IntegrationTestSupport {
     @MockitoBean protected CampaignQueryService campaignQueryService;
     @MockitoBean protected StoreQueryService storeQueryService;
     @MockitoBean protected StoreAudienceUpdater storeAudienceUpdater;
-
-    @Autowired private CandidateCache candidateCache;
-    @Autowired private MemberInfoCache memberInfoCache;
+    @MockitoSpyBean(name = "impressionLogInsertImpl") protected ImpressionLogInsert impressionLogInsert;
 
     /*
-     * 테스트는 당일 광고 후보를 DB 에 바로 넣어 변경 알림이 없고 회원 조회를 테스트마다 다르게 꾸민다.
-     * 앞 테스트가 메모리에 둔 후보와 회원을 비워 처음부터 읽게 한다.
+     * 노출을 넣은 직후, 커밋하기 전에 action 을 돌린다. 같은 노출이 동시에 오는 경합(#781)과 저장이 롤백되는 경우를 재현하려는 것이다.
+     * action 이 예외를 던지면 노출 저장 트랜잭션이 롤백된다. 스파이는 테스트가 끝나면 되돌아간다.
      */
-    @BeforeEach
-    void clearMemoryCaches() {
-        ReflectionTestUtils.setField(candidateCache, "snapshot", null);
-        ((Map<?, ?>) ReflectionTestUtils.getField(memberInfoCache, "entries")).clear();
-        // 필터와 30일 찜의 캐시도 비운다. 테스트가 DB 에 바로 넣은 필터와 스와이프를 피드가 읽게 한다
-        for (String pattern : List.of("adserving:feedFilter:*", "adserving:feedWishes:*")) {
-            Set<String> cached = redisTemplate.keys(pattern);
-            if (cached != null && !cached.isEmpty()) {
-                redisTemplate.delete(cached);
-            }
-        }
+    protected void afterImpressionInsert(Runnable action) {
+        doAnswer(invocation -> {
+            Object inserted = invocation.callRealMethod();
+            action.run();
+            return inserted;
+        }).when(impressionLogInsert).insertIgnore(any(), any());
     }
 }
