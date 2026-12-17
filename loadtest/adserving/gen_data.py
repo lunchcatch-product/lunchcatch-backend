@@ -32,6 +32,8 @@ p.add_argument('--filter-percent', type=int, default=0,
                help='피드 필터를 저장한 회원의 비율(0 ~ 100). 0 이면 필터 표를 비워 둔다(#129)')
 p.add_argument('--rewind', action='store_true',
                help='지난 기록을 그대로 두고 시험일 이후의 행만 지운 뒤 나머지 데이터를 다시 넣는다. 먼저 지난 기록을 넣은 DB 에만 쓴다')
+p.add_argument('--slide', type=int, default=0,
+               help='--rewind 와 함께 쓴다. 지난 기록의 창을 이 일수만큼 앞으로 민다. 가장 오래된 날의 행을 지우고 새로 지난 날의 행을 넣어 시드 날짜를 오늘로 옮긴다. 스냅샷을 만든 날과 복원한 날이 다를 때 쓴다')
 p.add_argument('--shape', default='', help='지난 기록을 만든 값의 꼴. lt_seed 에 남겨 rewind 가 같은 시드 위인지 가린다')
 args = p.parse_args()
 # 번호 표(lt_seq)는 7자리까지만 만든다. 범위 밖의 값은 DB 를 바꾸기 전에 막는다.
@@ -44,6 +46,8 @@ if args.history_days < 0:
     p.error('--history-days 는 0 이상이다')
 if not 0 <= args.filter_percent <= 100:
     p.error('--filter-percent 는 0 이상 100 이하다')
+if args.slide and not (args.rewind and 1 <= args.slide <= args.history_days):
+    p.error('--slide 는 --rewind 와 함께 쓰고 1 이상 --history-days 이하다')
 if args.history_days > 0 and not 1 <= args.history_rows <= 10_000_000:
     p.error('--history-rows 는 1 이상 10,000,000 이하다')
 rnd = random.Random(args.seed)
@@ -83,6 +87,17 @@ DELETE FROM serve_log WHERE business_date >= @cut;
 DELETE FROM feed_visit_daily WHERE business_date >= @cut;
 DELETE FROM wishlist WHERE created_at >= @cut;
 '''
+    if args.slide:
+        #
+        # 창을 미는 중에 끊기면 지난 기록의 날이 모자라거나 겹친다. 끝날 때까지 READY 가 아니게 두어 다음 reset 이 이 시드를 쓰지 않게 한다.
+        # 밀기 전 창은 새 시드 날 기준으로 history_days + 1 일 전부터 history_days + slide 일 전까지다. 그 날의 행을 하루씩 지워 한 번의 지우기를 작게 둔다.
+        #
+        history_delete += "UPDATE lt_seed SET state = 'LOADING';\n"
+        for k in range(args.history_days + args.slide, args.history_days, -1):
+            for table in ('impression_log', 'swipe_log', 'serve_log'):
+                history_delete += f"DELETE FROM {table} WHERE business_date = DATE_SUB(@d, INTERVAL {k} DAY);\n"
+        history_delete += (f"DELETE FROM wishlist WHERE created_at < DATE_SUB(@d, INTERVAL {args.history_days} DAY);\n"
+                           f"DELETE FROM feed_visit_daily WHERE business_date < DATE_SUB(@d, INTERVAL {min(7, args.history_days)} DAY);\n")
 else:
     # 처음부터 넣는 시드는 지우기 전에 기준 표를 LOADING 으로 다시 만든다. 지우는 중이나 넣는 중에 끊겨도 표식이 없어지거나 READY 로 남지 않는다.
     # 지난 기록을 넣지 않는 시드(일수 0)는 앞 시드의 표식을 지운다. 남겨 두면 clean 이 지난 시드의 날짜를 쓴다
@@ -223,17 +238,17 @@ w('''
  * 7. 그날 00:00 묶음을 실패로 둔다.
  * run.sh 가 관리자 재실행 API 로 이 묶음을 다시 돌려 예약, 활성화, 당일 광고 후보 적재를 만든다.
  * 그날 배치 기록을 지우고 넣는 것을 한 트랜잭션으로 한다. 묶음의 행이 비면 배치 서버가 시작하지 못한 묶음으로 보고 돈다(#1516).
- * 묶음은 전날 날짜로도 행을 남긴다(BILLING_DAILY_RELEASE). 전날 행도 함께 지운다. 남기면 rewind 의 행 수 대조가 1 에서 2 로 어긋나 전체 재생성으로 떨어진다(#132).
+ * 묶음은 전날 날짜로도 행을 남긴다(BILLING_DAILY_RELEASE). 전날 행도 함께 지운다. 창을 밀어 시드 날이 며칠 뛰었으면(--slide) 옛 시드 날 이후의 행도 지운다(@cut). 남기면 rewind 의 행 수 대조가 1 에서 2 로 어긋나 전체 재생성으로 떨어진다(#132).
  */
 START TRANSACTION;
-DELETE FROM batch_execution_log WHERE business_date >= DATE_SUB(@d, INTERVAL 1 DAY);
+DELETE FROM batch_execution_log WHERE business_date >= LEAST(DATE_SUB(@d, INTERVAL 1 DAY), IFNULL(@cut, @d));
 INSERT INTO batch_execution_log (job_name, business_date, status, finished_at, failure_reason, processed_count, owner_id,
                                  created_at, updated_at)
 VALUES ('DAILY_0000', @d, 'FAILED', NOW(6), 'loadtest: 재실행으로 돌린다', NULL, 'loadtest', NOW(6), NOW(6));
 COMMIT;
 ''')
 
-if args.history_days > 0 and not args.rewind:
+if args.history_days > 0 and (not args.rewind or args.slide):
     #
     # 8. 측정일 앞의 서빙, 노출, 스와이프 기록(#1589). 표가 버퍼 풀보다 커진 상태에서 재려고 쌓는다.
     # 수가 커서 SQL 글로 만들지 않고 번호 표(lt_seq)로 MySQL 이 행을 만든다.
@@ -246,7 +261,7 @@ if args.history_days > 0 and not args.rewind:
     step_ms = 4 * 3600 * 1000 // n_rows
     cats = ', '.join(q(c) for c in CATEGORIES)
     w(f'''
--- 8. 지난 기록 {args.history_days}일, 표마다 하루 {n_rows}행
+-- 8. 지난 기록 {args.slide or args.history_days}일, 표마다 하루 {n_rows}행
 DROP TABLE IF EXISTS lt_digit, lt_seq;
 CREATE TABLE lt_digit (d INT PRIMARY KEY);
 INSERT INTO lt_digit VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9);
@@ -264,7 +279,7 @@ WHERE a.d + 10 * b.d + 100 * c.d + 1000 * e.d + 10000 * f.d + 100000 * g.d + 100
             f"{B + 1} + (((n DIV 10) % {ACTIVE}) + @k * {ACTIVE}) % {args.members} AS mid, "
             f"{B + 1} + (n + 137 * (n DIV 10)) % {args.stores} AS cid")
     chunk = 100_000
-    for k in range(args.history_days, 0, -1):
+    for k in range(args.slide or args.history_days, 0, -1):
         w(f"SET @k = {k};\nSET @t0 = UNIX_TIMESTAMP(TIMESTAMP(DATE_SUB(@d, INTERVAL @k DAY), '10:00:00')) * 1000;\n")
         for lo in range(0, n_rows, chunk):
             src = f'(SELECT {cols} FROM lt_seq WHERE n BETWEEN {lo} AND {min(lo + chunk, n_rows) - 1}) s'
@@ -293,6 +308,6 @@ SELECT bd, mid, ROUND({CENTER[0]} + (MOD(mid * 7919, 10007) / 10007 - 0.5) * 2 *
 ''')
     w('DROP TABLE lt_digit, lt_seq;\n')
     # 지난 기록을 넣은 날과 꼴이다. rewind 가 이 날짜 이후의 행만 시험이 쓴 것으로 보고 지운다
-    w("UPDATE lt_seed SET state = 'READY';\n")
+    w(f"UPDATE lt_seed SET seed_date = @d, shape = {q(args.shape)}, state = 'READY';\n" if args.slide else "UPDATE lt_seed SET state = 'READY';\n")
 
 print('\n'.join(out))

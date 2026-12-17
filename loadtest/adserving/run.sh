@@ -12,6 +12,8 @@
 #   AWS_PROFILE=<프로필> loadtest/adserving/run.sh clean                   drain 회차 사이에 노출, 판정, 원장 DEDUCT 를 비운다
 #   AWS_PROFILE=<프로필> loadtest/adserving/run.sh switch <sha> [--tracing <이름>] [--no-pool] [--env|--app-env|--batch-env KEY=VALUE]...  앱과 배치를 그 커밋 이미지로 다시 띄운다. GHCR 에 있어야 한다
 #   AWS_PROFILE=<프로필> loadtest/adserving/run.sh reset [회원 수]         Valkey 를 비우고 시험 데이터를 다시 넣는다
+#   AWS_PROFILE=<프로필> loadtest/adserving/run.sh snapshot [회원 수]      시드를 넣은 DB 를 스냅샷으로 남긴다. 이름은 snapshot-name 이 낸다(lc-infra #25)
+#   AWS_PROFILE=<프로필> loadtest/adserving/run.sh snapshot-name [회원 수] 그 꼴의 스냅샷 이름을 낸다. MEMBER_DB_SNAPSHOT 에 주고 member-env.sh up 하면 DB 를 그 스냅샷에서 만든다
 #   AWS_PROFILE=<프로필> loadtest/adserving/run.sh profile <이름> [초] [cpu|wall|both]  API 서버에 프로파일링을 붙인다
 #   AWS_PROFILE=<프로필> loadtest/adserving/run.sh version <버전> --sha <sha> [--from measure|diag] [--scenario feed] [--no-pool] [--env|--app-env|--batch-env KEY=VALUE]... [--rate 초당 피드] [--hold 유지 시간] [--servers 대수] [--runs 측정 회차 수]
 #                      버전 하나를 switch, 측정 1회(--runs 로 3회까지 늘린다, 회차마다 API 서버 2대에서 시작, --servers 를 주면 그 대수로 묶음)까지 돌고 멈춘다. 회차마다 reset, prepare 를 먼저 부른다. --from diag 는 진단 회차를 돈다(#1306, #1361)
@@ -32,7 +34,7 @@
 # drain 은 노출이 남아 있으면 멈춘다. 회차 사이에 clean 을 부른다(#1283).
 # 시나리오와 시드 생성기는 떠 있는 앱과 같은 커밋(SSM current-sha)에서 받는다. 값이 없으면 develop 이다.
 # LOADTEST_REF 로 브랜치나 커밋을 따로 고를 수 있다.
-# 시드는 시스템 설계의 규모다. 가게 수 SEED_STORES(기본 10000), 지난 기록의 일수 SEED_HISTORY_DAYS(기본 30)와 하루 행 수 SEED_HISTORY_ROWS(기본 600000)로 바꾼다(#37).
+# 시드는 시스템 설계의 규모다. 가게 수 SEED_STORES(기본 10000), 지난 기록의 일수 SEED_HISTORY_DAYS(기본 10)와 하루 행 수 SEED_HISTORY_ROWS(기본 600000)로 바꾼다(#37).
 # SEED_AREA_KM(기본 6.3)은 회원과 가게, k6 의 요청 위치를 흩는 정사각형의 한 변(km)이다. 0 이면 중심 가까이 둔다.
 # SEED_FILTER_PERCENT(기본 30)는 피드 필터를 저장한 회원의 비율이다. 0 이면 필터 표를 비워 둬 필터 없이 잰 이전 회차와 같은 조건이 된다(#129).
 # 로컬에서 빠르게 돌릴 때는 SEED_STORES=1000 SEED_AREA_KM=0 SEED_HISTORY_DAYS=0 으로 기록이 없는 작은 시드를 쓴다.
@@ -63,7 +65,7 @@ WARMUP_SECONDS=240
 # run 이 시작 번호부터 쓰는 회원 수다. 한 회원은 60초에 6번까지 피드를 받아 초당 피드 x 10 보다 커야 한다(feed_common.js)
 RUN_MEMBERS=12000
 SEED_STORES="${SEED_STORES:-10000}"
-SEED_HISTORY_DAYS="${SEED_HISTORY_DAYS:-30}"
+SEED_HISTORY_DAYS="${SEED_HISTORY_DAYS:-10}"
 SEED_HISTORY_ROWS="${SEED_HISTORY_ROWS:-600000}"
 SEED_AREA_KM="${SEED_AREA_KM:-6.3}"
 SEED_FILTER_PERCENT="${SEED_FILTER_PERCENT:-30}"
@@ -299,6 +301,45 @@ curl -fs localhost:8081/actuator/health/readiness"
   done
 }
 
+#
+# 시드를 넣은 DB 의 스냅샷 이름이다. 꼴(회원, 가게, 구역, 일수, 행 수, 필터, 생성기 해시)이 같으면 이름이 같다.
+# member-env.sh up 의 MEMBER_DB_SNAPSHOT 에 이 이름을 주면 DB 를 그 스냅샷에서 만들어 시드를 처음부터 넣지 않는다(lc-infra #25).
+#
+seed_snapshot_name() {
+  echo "$PROJECT-seed-$(printf '%s' "$(seed_shape)" | python3 -I -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:12])')"
+}
+
+#
+# 시드가 끝나 운영과 같은 구성으로 돌아온 DB 를 스냅샷으로 남긴다. 직접 만든 스냅샷이라 member-env.sh down 이 지우지 않는다.
+# 시드 날을 태그로 남긴다. 복원한 날이 시드 날과 다르면 reset 이 창을 민다(gen_data.py 의 --slide).
+#
+seed_snapshot() {
+  local name kept i=0 status
+  step snapshot
+  [ "$SEED_HISTORY_DAYS" -gt 0 ] || die "지난 기록이 없는 시드는 스냅샷으로 남기지 않는다"
+  name=$(seed_snapshot_name)
+  case "$(db_state)" in
+    "available True 1 0") ;;
+    *) die "DB 가 운영과 같은 구성(Multi-AZ 켬, 백업 보존 1)의 available 이 아니다: $(db_state)" ;;
+  esac
+  kept=$(db_run "$COUNTS_SH
+seeded_state" | awk 'NF' | tail -1) || die "시드 상태를 읽지 못했다"
+  [ "${kept%|*}" = "$(seed_shape)" ] || die "DB 의 시드(${kept:-없음})가 지금 꼴과 다르다. reset 으로 시드를 먼저 넣는다"
+  if aws rds describe-db-snapshots --db-snapshot-identifier "$name" > /dev/null 2>&1; then
+    die "스냅샷 $name 이 이미 있다. 새로 만들려면 aws rds delete-db-snapshot --db-snapshot-identifier $name 으로 지운 뒤 다시 부른다"
+  fi
+  aws rds create-db-snapshot --db-instance-identifier "$PROJECT-db" --db-snapshot-identifier "$name" \
+    --tags "Key=Project,Value=$PROJECT" "Key=SeedDate,Value=${kept##*|}" "Key=SeedShape,Value=${kept%|*}" > /dev/null
+  while :; do
+    status=$(aws rds describe-db-snapshots --db-snapshot-identifier "$name" --query 'DBSnapshots[0].Status' --output text)
+    [ "$status" != available ] || break
+    i=$((i + 1))
+    [ "$i" -le 180 ] || die "스냅샷 $name 이 90분 안에 available 이 되지 않았다(지금 $status)"
+    sleep 30
+  done
+  echo "스냅샷 $name 을 남겼다(시드 날 ${kept##*|}). 환경을 띄울 때 MEMBER_DB_SNAPSHOT=$name 을 준다"
+}
+
 seed() {
   step seed
   local shape
@@ -382,7 +423,7 @@ rewind_seed() {
     db_run "$COUNTS_SH
 truncate_empty" || return 1
     python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
-      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --filter-percent "$SEED_FILTER_PERCENT" --shape "$shape" --rewind | local_mysql || return 1
+      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --filter-percent "$SEED_FILTER_PERCENT" --shape "$shape" --rewind ${SLIDE_DAYS:+--slide "$SLIDE_DAYS"} | local_mysql || return 1
     db_run "$COUNTS_SH
 verify_counts"
     return
@@ -400,7 +441,7 @@ cat > gen.py <<'PY'
 $(cat "$ROOT/loadtest/adserving/gen_data.py")
 PY
 docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" --members $members --stores $SEED_STORES --area-km $SEED_AREA_KM \
-  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --filter-percent $SEED_FILTER_PERCENT --shape $shape --rewind > seed.sql
+  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --filter-percent $SEED_FILTER_PERCENT --shape $shape --rewind${SLIDE_DAYS:+ --slide $SLIDE_DAYS} > seed.sql
 mysql < seed.sql
 verify_counts"
 }
@@ -408,7 +449,7 @@ verify_counts"
 # 회차의 출발점이다. 지난 기록을 넣은 같은 꼴의 시드가 있으면 서버를 모두 멈추고 기록을 두고 시험일 행만 되돌린다(rewind). 아니면 데이터베이스를 다시 만들어 시드를 처음부터 넣는다.
 # rewind 가 끝나지 않으면 서버를 다시 띄운 뒤 같은 전체 reset 으로 이어 간다. 버전의 첫 회차는 switch --fresh-db 가 방금 데이터베이스를 새로 만들었으니 시드를 처음부터 넣는다
 reset_round() {
-  local kept="" want
+  local kept="" want slide_days
   [[ "$members" =~ ^[0-9]+$ ]] && [ "$members" -ge 1 ] && [ "$members" -le 999999 ] || die "회원 수는 1 이상 999,999 이하의 정수로 준다"
   # 읽기만 하는 확인이다. DB 와 서버를 바꾸기 전에 입력과 시드 상태를 본다
   case "${REWIND_ALLOW:-}" in *[!A-Za-z0-9_\ ]*) die "REWIND_ALLOW 는 표 이름을 공백으로 나눠 준다" ;; esac
@@ -419,8 +460,21 @@ seeded_state" | awk 'NF' | tail -1) || { echo "시드 상태를 읽지 못해 �
   fi
   # 시드 날이 오늘이 아니면 다시 만든다. 영업일이 바뀌면 전날의 배치 기록이 남고 보관 기간이 지난 접속 위치가 빠지며, 30일의 창이 하루 밀린다
   want="$(seed_shape)|$(TZ=Asia/Seoul date +%F)"
-  if [ -n "$kept" ] && [ "$kept" = "$want" ]; then
-    echo "reset 은 서버를 모두 멈춘 뒤 지난 기록을 두고 시험일 이후의 행만 되돌린다(rewind)"
+  slide_days=""
+  if [ -n "$kept" ] && [ "$kept" != "$want" ] && [ "${kept%|*}" = "${want%|*}" ]; then
+    # 꼴은 같고 시드 날만 다르다. 스냅샷을 며칠 지나 복원했거나 며칠 뒤에 다시 부른 것이다.
+    # 지난 기록의 일수의 절반까지는 창을 밀어 날짜 범위를 오늘에 맞춘다. 그보다 많이 밀려 있으면 낮추고 넣는 전체 시드가 더 빠르다
+    slide_days=$(python3 -I -c 'import datetime, sys; print((datetime.date.fromisoformat(sys.argv[2]) - datetime.date.fromisoformat(sys.argv[1])).days)' "${kept##*|}" "${want##*|}") || slide_days=""
+    case "$slide_days" in '' | *[!0-9]*) slide_days="" ;; esac
+    if [ -n "$slide_days" ] && { [ "$slide_days" -lt 1 ] || [ "$slide_days" -gt $((SEED_HISTORY_DAYS / 2)) ]; }; then slide_days=""; fi
+  fi
+  if [ -n "$kept" ] && { [ "$kept" = "$want" ] || [ -n "$slide_days" ]; }; then
+    if [ -n "$slide_days" ]; then
+      echo "시드 날(${kept##*|})이 오늘과 ${slide_days}일 다르다. 서버를 모두 멈춘 뒤 지난 기록의 창을 ${slide_days}일 밀고 시험일 이후의 행을 되돌린다(rewind --slide)"
+    else
+      echo "reset 은 서버를 모두 멈춘 뒤 지난 기록을 두고 시험일 이후의 행만 되돌린다(rewind)"
+    fi
+    SLIDE_DAYS="$slide_days"
     reset_state keep-db rewind_seed
     if [ -z "$RESET_HOOK_FAILED" ]; then return; fi
     echo "rewind 가 끝나지 않아 서버를 다시 띄웠다. 데이터베이스를 다시 만들어 시드를 처음부터 넣는다" >&2
@@ -522,6 +576,8 @@ case "${LOCAL:+local-}${1:-}" in
     shift
     run_version "$0" "${1:?버전 이름을 준다(예: v1)}" "${@:2}"
     ;;
+  local-snapshot|local-snapshot-name)
+    die "스냅샷은 AWS 에서만 쓴다" ;;
   local-rows|local-drain|local-clean)
     die "로컬에서는 seed, reset, prepare, run, metrics, profile, switch 만 쓴다" ;;
   local-reset)
@@ -629,6 +685,14 @@ curl -fs localhost:8081/actuator/health/readiness" &
     fi
     # 모두 떴으면 대상 그룹에서 healthy 가 된 뒤에 교체를 켠다(#1409)
     resume_replace_when_healthy "$apps"
+    ;;
+  snapshot-name)
+    members="${2:-120000}"
+    seed_snapshot_name
+    ;;
+  snapshot)
+    members="${2:-120000}"
+    seed_snapshot
     ;;
   reset)
     # 버전 사이에 앞 버전이 쌓은 것을 지운다(부하 시험 문서 5장). 데이터베이스와 캐시를 비운 뒤 시드를 넣는다
