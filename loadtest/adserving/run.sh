@@ -37,6 +37,8 @@
 # 시드는 시스템 설계의 규모다. 가게 수 SEED_STORES(기본 10000), 지난 기록의 일수 SEED_HISTORY_DAYS(기본 10)와 하루 행 수 SEED_HISTORY_ROWS(기본 600000)로 바꾼다(#37).
 # SEED_AREA_KM(기본 6.3)은 회원과 가게, k6 의 요청 위치를 흩는 정사각형의 한 변(km)이다. 0 이면 중심 가까이 둔다.
 # SEED_FILTER_PERCENT(기본 30)는 피드 필터를 저장한 회원의 비율이다. 0 이면 필터 표를 비워 둬 필터 없이 잰 이전 회차와 같은 조건이 된다(#129).
+# SEED_NO_DISPATCH=1 은 노출 로그의 dispatched_at 과 dispatch_attempts 를 빼고 넣는다. 그 열이 없는 노출 수집 v1(서빙 마이그레이션 V7)에 지난 기록을 넣을 때 쓴다.
+# SEED_SNAPSHOT_TAG 는 스냅샷 이름 뒤에 붙는 표시다. 시드의 꼴이 같아도 서빙 마이그레이션 수준이 다른 스냅샷을 가른다. 예: SEED_SNAPSHOT_TAG=v8
 # 로컬에서 빠르게 돌릴 때는 SEED_STORES=1000 SEED_AREA_KM=0 SEED_HISTORY_DAYS=0 으로 기록이 없는 작은 시드를 쓴다.
 # seed, reset 과 그것을 부르는 version, plan 이 같은 값을 쓴다. 지난 기록을 넣으면 seed 의 원격 명령 상한이 SEED_TIMEOUT(기본 3600초)이다.
 # AWS 에서 지난 기록을 넣는 seed 는 RDS 의 Multi-AZ 와 백업 보존 기간을 낮춰 넣고 끝나면 원래 값으로 되돌린 뒤에 끝난다. 시험은 운영과 같은 구성에서 잰다.
@@ -69,6 +71,9 @@ SEED_HISTORY_DAYS="${SEED_HISTORY_DAYS:-10}"
 SEED_HISTORY_ROWS="${SEED_HISTORY_ROWS:-600000}"
 SEED_AREA_KM="${SEED_AREA_KM:-6.3}"
 SEED_FILTER_PERCENT="${SEED_FILTER_PERCENT:-30}"
+# SEED_NO_DISPATCH=1 은 노출 로그의 dispatched_at 과 dispatch_attempts 를 빼고 넣는다. 그 열이 없는 노출 수집 v1(서빙 마이그레이션 V7)에 지난 기록을 넣을 때 쓴다
+SEED_NO_DISPATCH="${SEED_NO_DISPATCH:-0}"
+GEN_NO_DISPATCH=""; [ "$SEED_NO_DISPATCH" = 1 ] && GEN_NO_DISPATCH="--no-dispatch"
 # 0, 0.0, 00 은 모두 근거리 모드다. 한 번 정규화해 시드와 요청 범위, k6 호환성 검사가 같은 모드를 쓴다
 [[ "$SEED_AREA_KM" =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]] || { echo "SEED_AREA_KM 은 숫자(km)로 준다" >&2; exit 1; }
 if [ "$(awk -v a="$SEED_AREA_KM" 'BEGIN { print (a + 0 == 0) }')" = 1 ]; then SEED_AREA_KM=0; fi
@@ -262,7 +267,7 @@ fi'
 seed_shape() {
   local sum
   sum=$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:12])' "$ROOT/loadtest/adserving/gen_data.py") || die "생성기의 해시를 읽지 못했다"
-  echo "$members:$SEED_STORES:$SEED_AREA_KM:$SEED_HISTORY_DAYS:$SEED_HISTORY_ROWS:$SEED_FILTER_PERCENT:$sum"
+  echo "$members:$SEED_STORES:$SEED_AREA_KM:$SEED_HISTORY_DAYS:$SEED_HISTORY_ROWS:$SEED_FILTER_PERCENT:$sum${GEN_NO_DISPATCH:+:nd}"
 }
 
 #
@@ -306,7 +311,7 @@ curl -fs localhost:8081/actuator/health/readiness"
 # member-env.sh up 의 MEMBER_DB_SNAPSHOT 에 이 이름을 주면 DB 를 그 스냅샷에서 만들어 시드를 처음부터 넣지 않는다(lc-infra #25).
 #
 seed_snapshot_name() {
-  echo "$PROJECT-seed-$(printf '%s' "$(seed_shape)" | python3 -I -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:12])')"
+  echo "$PROJECT-seed-$(printf '%s' "$(seed_shape)" | python3 -I -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:12])')${SEED_SNAPSHOT_TAG:+-$SEED_SNAPSHOT_TAG}"
 }
 
 #
@@ -349,7 +354,7 @@ seed() {
   if [ -n "$LOCAL" ]; then
     stop_batches
     python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
-      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --filter-percent "$SEED_FILTER_PERCENT" --shape "$shape" | local_mysql
+      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --filter-percent "$SEED_FILTER_PERCENT" --shape "$shape" $GEN_NO_DISPATCH | local_mysql
     if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then db_run "$COUNTS_SH
 snapshot_counts"; fi
     local_mysql -N -e "select 'member', count(*) from member where member_id >= 30000001;"
@@ -383,7 +388,7 @@ cat > gen.py <<'PY'
 $(cat "$ROOT/loadtest/adserving/gen_data.py")
 PY
 docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" --members $members --stores $SEED_STORES --area-km $SEED_AREA_KM \
-  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --filter-percent $SEED_FILTER_PERCENT --shape $shape > seed.sql
+  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --filter-percent $SEED_FILTER_PERCENT --shape $shape $GEN_NO_DISPATCH > seed.sql
 mysql < seed.sql
 $after
 mysql -N -e \"select 'member', count(*) from member where member_id >= 30000001;
@@ -423,7 +428,7 @@ rewind_seed() {
     db_run "$COUNTS_SH
 truncate_empty" || return 1
     python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
-      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --filter-percent "$SEED_FILTER_PERCENT" --shape "$shape" --rewind ${SLIDE_DAYS:+--slide "$SLIDE_DAYS"} | local_mysql || return 1
+      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --filter-percent "$SEED_FILTER_PERCENT" --shape "$shape" $GEN_NO_DISPATCH --rewind ${SLIDE_DAYS:+--slide "$SLIDE_DAYS"} | local_mysql || return 1
     db_run "$COUNTS_SH
 verify_counts"
     return
@@ -441,7 +446,7 @@ cat > gen.py <<'PY'
 $(cat "$ROOT/loadtest/adserving/gen_data.py")
 PY
 docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" --members $members --stores $SEED_STORES --area-km $SEED_AREA_KM \
-  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --filter-percent $SEED_FILTER_PERCENT --shape $shape --rewind${SLIDE_DAYS:+ --slide $SLIDE_DAYS} > seed.sql
+  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --filter-percent $SEED_FILTER_PERCENT --shape $shape $GEN_NO_DISPATCH --rewind${SLIDE_DAYS:+ --slide $SLIDE_DAYS} > seed.sql
 mysql < seed.sql
 verify_counts"
 }

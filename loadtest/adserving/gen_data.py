@@ -34,8 +34,12 @@ p.add_argument('--rewind', action='store_true',
                help='지난 기록을 그대로 두고 시험일 이후의 행만 지운 뒤 나머지 데이터를 다시 넣는다. 먼저 지난 기록을 넣은 DB 에만 쓴다')
 p.add_argument('--slide', type=int, default=0,
                help='--rewind 와 함께 쓴다. 지난 기록의 창을 이 일수만큼 앞으로 민다. 가장 오래된 날의 행을 지우고 새로 지난 날의 행을 넣어 시드 날짜를 오늘로 옮긴다. 스냅샷을 만든 날과 복원한 날이 다를 때 쓴다')
+p.add_argument('--no-dispatch', action='store_true',
+               help='노출 로그에 dispatched_at 과 dispatch_attempts 를 넣지 않는다. 그 열이 생기기 전의 스키마(서빙 마이그레이션 V7 이하, 노출 수집 v1)에 지난 기록을 넣을 때 쓴다')
 p.add_argument('--shape', default='', help='지난 기록을 만든 값의 꼴. lt_seed 에 남겨 rewind 가 같은 시드 위인지 가린다')
 args = p.parse_args()
+DISPATCH_COLS = '' if args.no_dispatch else ',\n                            dispatched_at, dispatch_attempts'
+DISPATCH_VALS = '' if args.no_dispatch else ', t + INTERVAL 2 SECOND, 0'
 # 번호 표(lt_seq)는 7자리까지만 만든다. 범위 밖의 값은 DB 를 바꾸기 전에 막는다.
 # 회원과 가게의 번호는 시험 대역(1,000,000 개) 안에 둔다
 if not 1 <= args.members <= 999_999 or not 1 <= args.stores <= 999_999:
@@ -287,10 +291,9 @@ WHERE a.d + 10 * b.d + 100 * c.d + 1000 * e.d + 10000 * f.d + 100000 * g.d + 100
                        served_at, created_at, updated_at)
 SELECT sid, bd, fid, mid, cid, cid, IF(n % 2 = 0, 'ALLOCATION', 'RELEVANCE'), n % 10 + 1, t, t, t FROM {src};
 INSERT INTO impression_log (serve_id, member_id, business_date, campaign_id, store_id, slot_type, slot_position, displayed_at,
-                            lat_rounded, lng_rounded, validity, invalid_reason, sold_out, viewed_ms, created_at, updated_at,
-                            dispatched_at, dispatch_attempts)
+                            lat_rounded, lng_rounded, validity, invalid_reason, sold_out, viewed_ms, created_at, updated_at{DISPATCH_COLS})
 SELECT sid, mid, bd, cid, cid, IF(n % 2 = 0, 'ALLOCATION', 'RELEVANCE'), n % 10 + 1, t, {CENTER[0]:.3f}, {CENTER[1]:.3f},
-       'VALID', NULL, 0, 1500, t + INTERVAL 1 SECOND, t + INTERVAL 1 SECOND, t + INTERVAL 2 SECOND, 0 FROM {src};
+       'VALID', NULL, 0, 1500, t + INTERVAL 1 SECOND, t + INTERVAL 1 SECOND{DISPATCH_VALS} FROM {src};
 INSERT INTO swipe_log (serve_id, member_id, business_date, campaign_id, category_code, action, occurred_at, created_at, updated_at)
 SELECT sid, mid, bd, cid, ELT(cid % {len(CATEGORIES)} + 1, {cats}), IF(((n DIV 10) + n) % 10 < 3, 'WISH', 'PASS'),
        t + INTERVAL 3 SECOND, t + INTERVAL 3 SECOND, t + INTERVAL 3 SECOND FROM {src};
