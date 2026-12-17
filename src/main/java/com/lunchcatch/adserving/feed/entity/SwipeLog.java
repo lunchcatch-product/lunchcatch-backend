@@ -56,7 +56,7 @@ public class SwipeLog {
         this.occurredAt = Objects.requireNonNull(occurredAt);
     }
 
-    // 업종은 당일 광고 후보에서 복사한다. 30일 선호도를 셀 때 후보가 이미 사라졌어도 셀 수 있다.
+    // 업종은 그날 후보에서 복사한다. 30일 선호도를 셀 때 후보가 이미 사라졌어도 셀 수 있다.
     public static SwipeLog of(UUID serveId, Long memberId, LocalDate businessDate, Long campaignId,
                               String categoryCode, SwipeAction action, LocalDateTime occurredAt) {
         return new SwipeLog(SwipeLogId.of(serveId, memberId), businessDate, campaignId, categoryCode, action,

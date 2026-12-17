@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doReturn;
 
+import com.lunchcatch.adserving.engine.entity.AdCandidate;
+import com.lunchcatch.adserving.engine.repository.AdCandidateRepository;
 import com.lunchcatch.campaign.contract.CampaignStatusChangedEvent;
 import com.lunchcatch.global.config.ClockConfig;
+import com.lunchcatch.global.geo.BoundingBox;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.AfterEach;
@@ -29,6 +32,7 @@ class CandidateStatusChangedIntegrationTest extends AbstractAdservingIntegration
 
     @Autowired ApplicationEventPublisher publisher;
     @Autowired TransactionTemplate transactionTemplate;
+    @Autowired AdCandidateRepository adCandidateRepository;
 
     @BeforeEach
     void setUp() {
@@ -62,12 +66,9 @@ class CandidateStatusChangedIntegrationTest extends AbstractAdservingIntegration
         transactionTemplate.executeWithoutResult(status -> publisher.publishEvent(event));
     }
 
-    // 피드가 메모리에서 거르는 두 조건(서빙할 수 있고 소진되지 않았다)을 DB 의 그날 후보 행으로 본다
     private boolean servableNow() {
-        return jdbcTemplate.queryForObject("""
-                SELECT COUNT(*) FROM ad_candidate
-                 WHERE business_date = ? AND campaign_id = ? AND campaign_state = 'SERVABLE' AND sold_out_at IS NULL
-                """, Long.class, TODAY, CAMPAIGN_ID) > 0;
+        return adCandidateRepository.findServableWithin(TODAY, BoundingBox.around(37.4979, 127.0276, 5000)).stream()
+                .map(AdCandidate::getCampaignId).anyMatch(id -> id == CAMPAIGN_ID);
     }
 
     @Test
@@ -125,7 +126,7 @@ class CandidateStatusChangedIntegrationTest extends AbstractAdservingIntegration
     }
 
     @Test
-    void 당일_광고_후보가_없어도_예외_없이_넘어간다() {
+    void 그날_후보가_없어도_예외_없이_넘어간다() {
         publishInTransaction(new CampaignStatusChangedEvent(CAMPAIGN_ID, TODAY, false, PAUSED_AT));
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM ad_candidate", Long.class)).isZero();

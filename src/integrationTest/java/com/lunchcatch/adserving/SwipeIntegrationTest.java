@@ -184,7 +184,7 @@ class SwipeIntegrationTest extends AbstractAdservingIntegrationTest {
     }
 
     @Test
-    void 당일_광고_후보에_없는_캠페인이면_404_ADSERVING_004_이고_남기지_않는다() throws Exception {
+    void 오늘_후보에_없는_캠페인이면_404_ADSERVING_004_이고_남기지_않는다() throws Exception {
         send(body(999, "WISH"), Role.MEMBER)
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("ADSERVING-004"));

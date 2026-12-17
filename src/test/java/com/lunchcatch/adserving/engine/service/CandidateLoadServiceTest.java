@@ -1,6 +1,5 @@
 package com.lunchcatch.adserving.engine.service;
 
-import com.lunchcatch.adserving.engine.repository.CandidateChangeNotifier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -43,7 +42,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-@DisplayName("당일 광고 후보 적재")
+@DisplayName("그날 후보 적재")
 class CandidateLoadServiceTest {
 
     private static final LocalDate TODAY = LocalDate.of(2026, 10, 1);
@@ -54,9 +53,8 @@ class CandidateLoadServiceTest {
     private final StoreQueryService storeQueryService = mock(StoreQueryService.class);
     private final AdCandidateRepository adCandidateRepository = mock(AdCandidateRepository.class);
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
-    private final CandidateChangeNotifier notifier = org.mockito.Mockito.mock(CandidateChangeNotifier.class);
     private final CandidateLoadService service = new CandidateLoadService(campaignQueryService, storeQueryService,
-            adCandidateRepository, notifier, meterRegistry, Clock.fixed(NOW.atZone(ClockConfig.ZONE).toInstant(), ClockConfig.ZONE));
+            adCandidateRepository, meterRegistry, Clock.fixed(NOW.atZone(ClockConfig.ZONE).toInstant(), ClockConfig.ZONE));
 
     private static CampaignInfo campaign(long id, long storeId, CampaignStatus status, PauseReason reason,
                                          DiscountTargetType target, Long menuId) {
@@ -80,7 +78,6 @@ class CandidateLoadServiceTest {
     private List<CandidateRow> upserted() {
         ArgumentCaptor<List<CandidateRow>> captor = ArgumentCaptor.forClass(List.class);
         verify(adCandidateRepository).upsertAll(captor.capture(), eq(NOW), eq(NOW));
-        verify(notifier).reloaded(TODAY);
         return captor.getValue();
     }
 
@@ -301,14 +298,5 @@ class CandidateLoadServiceTest {
 
         verify(campaignQueryService, never()).findAllById(anyList());
         verify(adCandidateRepository, never()).changeState(any(), any(), any(), any(), any());
-    }
-
-    @Test
-    void 적재에서_빠진_캠페인_수를_기동_때_사유마다_0_으로_둔다() {
-        service.registerCounters();
-
-        assertThat(meterRegistry.find(CandidateLoadService.SKIPPED_METRIC).counters())
-                .extracting(counter -> counter.getId().getTag("reason"))
-                .containsExactlyInAnyOrder("store_missing", "menu_missing", "menu_invalid");
     }
 }
