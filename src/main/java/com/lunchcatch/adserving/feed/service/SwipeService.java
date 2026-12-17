@@ -10,7 +10,6 @@ import com.lunchcatch.adserving.feed.dto.SwipeRequest;
 import com.lunchcatch.adserving.feed.dto.SwipeResponse;
 import com.lunchcatch.adserving.feed.entity.SwipeLog;
 import com.lunchcatch.adserving.feed.entity.SwipeLogId;
-import com.lunchcatch.adserving.feed.repository.FeedStateRepository;
 import com.lunchcatch.adserving.feed.repository.SwipeLogRepository;
 import com.lunchcatch.adserving.wishlist.entity.Wishlist;
 import com.lunchcatch.adserving.wishlist.repository.WishlistRepository;
@@ -37,7 +36,6 @@ public class SwipeService {
     private final WishlistService wishlistService;
     private final AdCandidateRepository adCandidateRepository;
     private final ExclusionRepository exclusionRepository;
-    private final FeedStateRepository feedStateRepository;
     private final Clock clock;
 
     public SwipeResponse swipe(Long memberId, SwipeRequest request) {
@@ -73,10 +71,6 @@ public class SwipeService {
         }
         // 기록이 커밋된 뒤에 넣는다. Valkey 는 되돌릴 수 없어 기록보다 먼저 넣으면 실패한 스와이프도 피드에서 빠진다
         exclusionRepository.add(today, memberId, candidate.getCampaignId(), now);
-        // 30일 찜이 바뀌었다. 피드의 업종 선호도 캐시를 지워 다음 피드가 DB 에서 다시 세게 한다(#1042 결정 4)
-        if (request.swipeAction() == SwipeAction.WISH) {
-            feedStateRepository.evictWishes(today, memberId);
-        }
         return new SwipeResponse(true);
     }
 }

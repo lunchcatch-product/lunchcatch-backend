@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.Set;
 
-// 카드를 고르고 그리는 데 쓰는 당일 광고 후보 한 건이다. 계산이 엔티티를 받지 않게 옮겨 담는다.
+// 카드를 고르고 그리는 데 쓰는 그날 후보 한 건이다. 계산이 엔티티를 받지 않게 옮겨 담는다.
 public record FeedCandidate(
         Long campaignId,
         Long storeId,

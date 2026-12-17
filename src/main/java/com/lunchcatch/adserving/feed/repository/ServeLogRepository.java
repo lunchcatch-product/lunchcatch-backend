@@ -15,7 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /*
- * serve_log 를 묶어서 쓴다. 피드 1회마다 카드 10장을 남겨 쓰기가 많아 엔티티를 거치지 않고 JDBC 배치 INSERT 로 쓴다.
+ * serve_log 를 묶어서 쓴다. 초당 수천 행이라 엔티티를 거치지 않고 JDBC 배치 INSERT 로 쓴다.
  * 같은 serve_id 가 다시 오면 INSERT IGNORE 로 넘긴다. serve_id 는 서버가 만든 UUIDv7 이라 겹치는 일은 재시도뿐이다.
  */
 @Repository

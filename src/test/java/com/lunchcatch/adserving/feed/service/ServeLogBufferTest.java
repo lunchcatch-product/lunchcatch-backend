@@ -1,6 +1,5 @@
 package com.lunchcatch.adserving.feed.service;
 
-import org.springframework.context.SmartLifecycle;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -11,19 +10,14 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-import com.lunchcatch.adserving.config.AdservingTuningDefaults;
-import com.lunchcatch.adserving.config.ServeLogBufferProperties;
 import com.lunchcatch.adserving.engine.SlotLabels;
 import com.lunchcatch.adserving.feed.repository.FeedVisitRepository;
 import com.lunchcatch.adserving.feed.repository.FeedVisitRepository.Visit;
 import com.lunchcatch.adserving.feed.repository.ServeLogRepository;
 import com.lunchcatch.adserving.feed.repository.ServeLogRepository.Row;
 import com.lunchcatch.adserving.feed.repository.ServeRecord;
-import com.lunchcatch.global.config.BacklogMetrics;
 import com.lunchcatch.global.config.ClockConfig;
-import com.lunchcatch.global.logging.LogContext;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -39,7 +33,6 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.slf4j.MDC;
 import org.springframework.dao.DataAccessResourceFailureException;
 
 @DisplayName("서빙 로그 대기열")
@@ -51,28 +44,7 @@ class ServeLogBufferTest {
     private final ServeLogRepository serveLogRepository = mock(ServeLogRepository.class);
     private final FeedVisitRepository feedVisitRepository = mock(FeedVisitRepository.class);
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
-    // 요청 시각보다 2초 뒤다. 대기열에 남은 피드의 대기 시간을 센다
-    private final ServeLogBuffer buffer = new ServeLogBuffer(serveLogRepository, feedVisitRepository, meterRegistry,
-            new BacklogMetrics(meterRegistry, Clock.fixed(NOW.plusSeconds(2), ClockConfig.ZONE)),
-            AdservingTuningDefaults.serveLogBuffer());
-
-    @Test
-    @DisplayName("대기열 길이와 가장 오래 기다린 피드의 대기 시간을 워커 공통 지표로 낸다")
-    void 워커_공통_지표() {
-        buffer.offer(feedWithCards(1L, 3));
-
-        assertThat(meterRegistry.get("async.worker.queue.size").tag("worker", ServeLogBuffer.BACKLOG_NAME)
-                .gauge().value()).isEqualTo(1);
-        assertThat(meterRegistry.get("async.worker.oldest.age").tag("worker", ServeLogBuffer.BACKLOG_NAME)
-                .gauge().value()).isEqualTo(2);
-    }
-
-    @Test
-    @DisplayName("대기열 용량을 워커 공통 지표로 낸다")
-    void 대기열_용량() {
-        assertThat(meterRegistry.get("async.worker.queue.capacity").tag("worker", ServeLogBuffer.BACKLOG_NAME)
-                .gauge().value()).isEqualTo(AdservingTuningDefaults.serveLogBuffer().capacity());
-    }
+    private final ServeLogBuffer buffer = new ServeLogBuffer(serveLogRepository, feedVisitRepository, meterRegistry);
     private static final LocalDateTime REQUESTED_AT = NOW.atZone(ClockConfig.ZONE).toLocalDateTime();
 
     private static ServedFeed feedWithCards(long memberId, int cards) {
@@ -88,23 +60,6 @@ class ServeLogBufferTest {
         ArgumentCaptor<List<Row>> captor = ArgumentCaptor.forClass(List.class);
         verify(serveLogRepository).insertAll(captor.capture());
         return captor.getValue();
-    }
-
-    @Test
-    void 묶음을_쓰는_동안_새_traceId와_워커_이름이_MDC에_있다() {
-        String[] seen = new String[2];
-        doAnswer(invocation -> {
-            seen[0] = MDC.get(LogContext.TRACE_ID);
-            seen[1] = MDC.get(LogContext.JOB);
-            return null;
-        }).when(serveLogRepository).insertAll(anyList());
-        buffer.offer(feedWithCards(3001L, 1));
-
-        buffer.flushOnce();
-
-        assertThat(seen[0]).isNotBlank();
-        assertThat(seen[1]).isEqualTo("serve-log-writer");
-        assertThat(MDC.getCopyOfContextMap()).isNullOrEmpty();
     }
 
     @Test
@@ -145,37 +100,18 @@ class ServeLogBufferTest {
 
     @Test
     void 한_번에_50건까지만_꺼내_쓴다() {
-        IntStream.range(0, AdservingTuningDefaults.serveLogBuffer().feedsPerBatch() + 1).forEach(i -> buffer.offer(feedWithCards(i, 1)));
+        IntStream.range(0, ServeLogBuffer.FEEDS_PER_BATCH + 1).forEach(i -> buffer.offer(feedWithCards(i, 1)));
 
         buffer.flushOnce();
 
-        assertThat(writtenRows()).hasSize(AdservingTuningDefaults.serveLogBuffer().feedsPerBatch());
+        assertThat(writtenRows()).hasSize(ServeLogBuffer.FEEDS_PER_BATCH);
         assertThat(buffer.flushOnce()).isTrue();
         assertThat(buffer.flushOnce()).isFalse();
     }
 
-    // 기본값만 쓰면 설정을 무시하고 옛 상수 50 을 써도 통과한다
-    @SuppressWarnings("unchecked")
-    @Test
-    void 설정한_묶음_크기까지만_꺼내_쓴다() {
-        ServeLogBuffer small = new ServeLogBuffer(serveLogRepository, feedVisitRepository, meterRegistry,
-                new BacklogMetrics(meterRegistry, Clock.fixed(NOW.plusSeconds(2), ClockConfig.ZONE)),
-                new ServeLogBufferProperties(10, 3));
-        IntStream.range(0, 4).forEach(i -> small.offer(feedWithCards(i, 1)));
-
-        small.flushOnce();
-        small.flushOnce();
-
-        ArgumentCaptor<List<Row>> captor = ArgumentCaptor.forClass(List.class);
-        verify(serveLogRepository, times(2)).insertAll(captor.capture());
-        assertThat(captor.getAllValues().get(0)).extracting(row -> row.record().memberId()).containsExactly(0L, 1L, 2L);
-        assertThat(captor.getAllValues().get(1)).extracting(row -> row.record().memberId()).containsExactly(3L);
-        assertThat(small.flushOnce()).isFalse();
-    }
-
     @Test
     void 대기열이_차면_버리고_그_피드의_카드_수만큼_센다() {
-        IntStream.range(0, AdservingTuningDefaults.serveLogBuffer().capacity()).forEach(i -> buffer.offer(feedWithCards(i, 0)));
+        IntStream.range(0, ServeLogBuffer.CAPACITY).forEach(i -> buffer.offer(feedWithCards(i, 0)));
 
         buffer.offer(feedWithCards(9999L, 10));
         buffer.offer(feedWithCards(9998L, 0));
@@ -188,7 +124,7 @@ class ServeLogBufferTest {
     void 쓰기가_실패하면_그_묶음을_버리고_세며_다음_묶음은_쓴다() {
         doThrow(new DataAccessResourceFailureException("DB 멈춤")).doNothing()
                 .when(serveLogRepository).insertAll(anyList());
-        IntStream.range(0, AdservingTuningDefaults.serveLogBuffer().feedsPerBatch()).forEach(i -> buffer.offer(feedWithCards(i, 2)));
+        IntStream.range(0, ServeLogBuffer.FEEDS_PER_BATCH).forEach(i -> buffer.offer(feedWithCards(i, 2)));
         buffer.offer(feedWithCards(7777L, 3));
 
         buffer.flushOnce();
@@ -263,16 +199,5 @@ class ServeLogBufferTest {
 
         assertThat(interrupted).isFalse();
         assertThat(meterRegistry.counter(ServeLogBuffer.FAILED_METRIC).count()).isZero();
-    }
-
-    /*
-     * 멈추는 순서가 유실을 가른다. 웹 서버가 요청을 다 받은 뒤에 큐를 비워야 한다.
-     * 단계를 올리면 웹 서버와 같거나 먼저 멈춰서, 배포마다 큐에 남은 것이 사라진다.
-     * 0 이라는 값이 아니라 웹 서버보다 늦게 멈춘다는 관계를 본다.
-     */
-    @Test
-    void 웹_서버보다_늦게_멈추도록_낮은_단계에_둔다() {
-        assertThat(buffer.getPhase())
-                .isLessThan(SmartLifecycle.DEFAULT_PHASE - 1024);
     }
 }

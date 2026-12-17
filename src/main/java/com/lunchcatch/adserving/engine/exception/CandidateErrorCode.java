@@ -6,7 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 
 /*
- * 당일 광고 후보으로 판정하는 실패다.
+ * 그날 후보 스냅샷으로 판정하는 실패다.
  * 스와이프와 가게 상세 찜이 함께 쓴다. 둘 다 engine 을 부르므로 한 방향을 지키려고 feed 가 아니라 여기에 둔다(#420).
  */
 @Getter

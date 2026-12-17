@@ -3,11 +3,12 @@ package com.lunchcatch.adserving.exclusion.repository;
 import com.lunchcatch.auth.RedisFailureClassifier;
 import io.micrometer.core.instrument.MeterRegistry;
 import com.lunchcatch.global.config.ClockConfig;
-import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.ClassPathResource;
@@ -35,23 +36,29 @@ public class ExclusionRepository {
      */
     public static final String BYPASS_METRIC = "adserving_cache_bypass_total";
 
-    // 광고 서빙의 Valkey 저장소가 쓰는 use 태그다. 기동 때 쓰임새마다 0 으로 만든다
-    static final List<String> BYPASS_USES = List.of("exclusion", "feed_filter", "feed_rate_limit", "feed_wishes",
-            "impression_count", "serve_frequency", "serve_record");
-
     private static final RedisScript<Long> ADD_SCRIPT = loadScript();
 
     private final StringRedisTemplate redisTemplate;
     private final MeterRegistry meterRegistry;
 
-    // 사건이 없어도 0 으로 보이게 기동 때 만든다
-    @PostConstruct
-    void registerCounters() {
-        BYPASS_USES.forEach(use -> meterRegistry.counter(BYPASS_METRIC, "use", use));
+    static String key(LocalDate businessDate, Long memberId) {
+        return KEY_PREFIX + businessDate + ":" + memberId;
     }
 
-    public static String key(LocalDate businessDate, Long memberId) {
-        return KEY_PREFIX + businessDate + ":" + memberId;
+    // Valkey 가 멈추면 빈 집합으로 통과시킨다. 이미 넘긴 카드가 다시 보일 뿐 틀린 과금이나 권한으로 이어지지 않는다.
+    public Set<Long> findCampaignIds(LocalDate businessDate, Long memberId) {
+        try {
+            Set<String> members = redisTemplate.opsForSet().members(key(businessDate, memberId));
+            if (members == null) {
+                return Set.of();
+            }
+            return members.stream().map(Long::valueOf).collect(Collectors.toUnmodifiableSet());
+        } catch (DataAccessException e) {
+            log.warn("event=ADSERVING_FEED_EXCLUSION_FAILED memberId={} reason={} fallback=EMPTY_HISTORY",
+                    memberId, RedisFailureClassifier.causeLabel(e), e);
+            meterRegistry.counter(BYPASS_METRIC, "use", "exclusion").increment();
+            return Set.of();
+        }
     }
 
     /*

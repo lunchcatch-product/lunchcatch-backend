@@ -1,12 +1,10 @@
 package com.lunchcatch.adserving.engine.repository;
 
 import java.sql.Date;
-import java.sql.Statement;
 import java.sql.Time;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.Arrays;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -72,16 +70,10 @@ class AdCandidateLoadImpl implements AdCandidateLoad {
                 updated_at = n.updated_at
             """;
 
-    /*
-     * 값이 같은 행은 조건에서 빠져 쓰지 않는다. 10분마다 후보 전부를 덮던 쓰기가 노출 릴레이와 DB 를 다퉜다(#1547).
-     * 예약액과 단가는 정산을 처음 읽기 전에 NULL 이라 NULL 도 다른 값으로 보고 쓴다.
-     * 예약액은 더 작은 값으로 줄이지 않는다. 정산이 하루 안에 예약액을 늘리기만 해서(D-4) 더 작은 값은 재예약보다 먼저 읽은 낡은 값이다(#1540).
-     */
     private static final String UPDATE_BUDGET = """
             UPDATE ad_candidate
-               SET reserved_amount = GREATEST(COALESCE(reserved_amount, ?), ?), unit_price = ?, updated_at = ?
+               SET reserved_amount = ?, unit_price = ?, updated_at = ?
              WHERE business_date = ? AND campaign_id = ?
-               AND NOT (COALESCE(reserved_amount >= ?, FALSE) AND unit_price <=> ?)
             """;
 
     private final JdbcTemplate jdbcTemplate;
@@ -123,25 +115,18 @@ class AdCandidateLoadImpl implements AdCandidateLoad {
     }
 
     @Override
-    public int updateBudgets(LocalDate businessDate, List<CandidateBudget> budgets, LocalDateTime now) {
+    public void updateBudgets(LocalDate businessDate, List<CandidateBudget> budgets, LocalDateTime now) {
         if (budgets.isEmpty()) {
-            return 0;
+            return;
         }
         Timestamp at = Timestamp.valueOf(now);
         Date date = Date.valueOf(businessDate);
-        int[][] counts = jdbcTemplate.batchUpdate(UPDATE_BUDGET, budgets, 500, (ps, b) -> {
+        jdbcTemplate.batchUpdate(UPDATE_BUDGET, budgets, 500, (ps, b) -> {
             ps.setLong(1, b.reservedAmount());
-            ps.setLong(2, b.reservedAmount());
-            ps.setLong(3, b.unitPrice());
-            ps.setTimestamp(4, at);
-            ps.setDate(5, date);
-            ps.setLong(6, b.campaignId());
-            ps.setLong(7, b.reservedAmount());
-            ps.setLong(8, b.unitPrice());
+            ps.setLong(2, b.unitPrice());
+            ps.setTimestamp(3, at);
+            ps.setDate(4, date);
+            ps.setLong(5, b.campaignId());
         });
-        // 드라이버가 문장별 행 수를 알리지 않으면(SUCCESS_NO_INFO) 바뀐 것으로 센다. 다시 읽기를 빠뜨리는 것보다 한 번 더 읽는 편이 낫다
-        return Arrays.stream(counts).flatMapToInt(Arrays::stream)
-                .map(count -> count == Statement.SUCCESS_NO_INFO ? 1 : count)
-                .sum();
     }
 }

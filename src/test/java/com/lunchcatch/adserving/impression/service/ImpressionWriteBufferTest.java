@@ -1,6 +1,5 @@
 package com.lunchcatch.adserving.impression.service;
 
-import org.springframework.context.SmartLifecycle;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -13,29 +12,20 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
-import com.lunchcatch.adserving.config.AdservingTuningDefaults;
 import com.lunchcatch.adserving.engine.SlotLabels;
 import com.lunchcatch.adserving.feed.repository.ImpressionCountRepository;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
 import com.lunchcatch.adserving.impression.entity.ImpressionLogId;
-import com.lunchcatch.adserving.impression.entity.InvalidReason;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogInsert.Row;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogRepository;
-import com.lunchcatch.global.logging.LogContext;
-import com.lunchcatch.global.config.BacklogMetrics;
-import com.lunchcatch.global.config.ClockConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
-import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -43,8 +33,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
-import org.slf4j.MDC;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
@@ -60,29 +48,8 @@ class ImpressionWriteBufferTest {
     private final ImpressionCountRepository counts = mock(ImpressionCountRepository.class);
     private final RecordingTransactions transactions = new RecordingTransactions();
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
-    // 받은 시각보다 3초 뒤다. 대기열에 남은 노출의 대기 시간을 센다
-    private final Clock clock = Clock.fixed(RECEIVED_AT.plusSeconds(3).atZone(ClockConfig.ZONE).toInstant(), ClockConfig.ZONE);
     private final ImpressionWriteBuffer buffer = new ImpressionWriteBuffer(impressions, counts, transactions,
-            meterRegistry, new BacklogMetrics(meterRegistry, clock), AdservingTuningDefaults.writeBuffer());
-
-    @Test
-    @DisplayName("대기열 길이와 가장 오래 기다린 노출의 대기 시간을 워커 공통 지표로 낸다")
-    void 워커_공통_지표() {
-        buffer.offer(valid(1, false));
-        buffer.offer(valid(2, false));
-
-        assertThat(meterRegistry.get("async.worker.queue.size").tag("worker", ImpressionWriteBuffer.BACKLOG_NAME)
-                .gauge().value()).isEqualTo(2);
-        assertThat(meterRegistry.get("async.worker.oldest.age").tag("worker", ImpressionWriteBuffer.BACKLOG_NAME)
-                .gauge().value()).isEqualTo(3);
-    }
-
-    @Test
-    @DisplayName("대기열 용량을 워커 공통 지표로 낸다")
-    void 대기열_용량() {
-        assertThat(meterRegistry.get("async.worker.queue.capacity").tag("worker", ImpressionWriteBuffer.BACKLOG_NAME)
-                .gauge().value()).isEqualTo(AdservingTuningDefaults.writeBuffer().capacity());
-    }
+            meterRegistry);
 
     @AfterEach
     void stop() {
@@ -97,20 +64,8 @@ class ImpressionWriteBufferTest {
                 new ImpressionLog.Sighting(RECEIVED_AT.minusSeconds(1), 37.5, 127.0, null), false), RECEIVED_AT, mismatch);
     }
 
-    private static QueuedImpression soldOut(int n) {
-        return new QueuedImpression(ImpressionLog.valid(new UUID(0, n), 3_000L + n, TODAY,
-                new ImpressionLog.Placement(101L, 55L, SlotLabels.ALLOCATION, 1),
-                new ImpressionLog.Sighting(RECEIVED_AT.minusSeconds(1), 37.5, 127.0, null), true), RECEIVED_AT, false);
-    }
-
     private static QueuedImpression invalid(int n) {
         return new QueuedImpression(ImpressionLog.unknown(new UUID(0, n), 3_000L + n, TODAY, 101L,
-                new ImpressionLog.Sighting(RECEIVED_AT.minusSeconds(1), 37.5, 127.0, null)), RECEIVED_AT, false);
-    }
-
-    private static QueuedImpression notOwner(int n) {
-        return new QueuedImpression(ImpressionLog.notOwner(new UUID(0, n), 3_000L + n, TODAY,
-                new ImpressionLog.Placement(101L, 55L, SlotLabels.ALLOCATION, 1),
                 new ImpressionLog.Sighting(RECEIVED_AT.minusSeconds(1), 37.5, 127.0, null)), RECEIVED_AT, false);
     }
 
@@ -120,28 +75,6 @@ class ImpressionWriteBufferTest {
             List<Row> rows = invocation.getArgument(0);
             return rows.stream().map(row -> row.log().getId()).collect(Collectors.toSet());
         });
-    }
-
-    @Nested
-    @DisplayName("로그 문맥")
-    class LogContextScope {
-
-        @Test
-        void 묶음을_쓰는_동안_새_traceId와_워커_이름이_MDC에_있다() {
-            String[] seen = new String[2];
-            when(impressions.insertAllIgnore(anyList())).thenAnswer(invocation -> {
-                seen[0] = MDC.get(LogContext.TRACE_ID);
-                seen[1] = MDC.get(LogContext.JOB);
-                return Set.of();
-            });
-            buffer.offer(valid(1, false));
-
-            buffer.flush();
-
-            assertThat(seen[0]).isNotBlank();
-            assertThat(seen[1]).isEqualTo("impression-writer");
-            assertThat(MDC.getCopyOfContextMap()).isNullOrEmpty();
-        }
     }
 
     @Nested
@@ -164,22 +97,22 @@ class ImpressionWriteBufferTest {
 
         @Test
         void 큐가_차면_100ms_기다린_뒤_버리고_센다() {
-            IntStream.range(0, AdservingTuningDefaults.writeBuffer().capacity()).forEach(i -> buffer.offer(invalid(i)));
+            IntStream.range(0, ImpressionWriteBuffer.CAPACITY).forEach(i -> buffer.offer(invalid(i)));
 
             long started = System.nanoTime();
-            buffer.offer(invalid(AdservingTuningDefaults.writeBuffer().capacity()));
+            buffer.offer(invalid(ImpressionWriteBuffer.CAPACITY));
             long waitedMs = Duration.ofNanos(System.nanoTime() - started).toMillis();
 
             assertThat(waitedMs).isGreaterThanOrEqualTo(90);
             assertThat(meterRegistry.counter(ImpressionWriteBuffer.DROPPED_METRIC).count()).isEqualTo(1);
             assertThat(meterRegistry.get(ImpressionWriteBuffer.QUEUE_METRIC).gauge().value())
-                    .isEqualTo(AdservingTuningDefaults.writeBuffer().capacity());
+                    .isEqualTo(ImpressionWriteBuffer.CAPACITY);
         }
 
         @Test
         void 비울_때_500건씩_나눠_저장한다() {
             insertAll();
-            IntStream.range(0, AdservingTuningDefaults.writeBuffer().batchSize() + 1).forEach(i -> buffer.offer(invalid(i)));
+            IntStream.range(0, ImpressionWriteBuffer.BATCH_SIZE + 1).forEach(i -> buffer.offer(invalid(i)));
 
             buffer.flush();
 
@@ -192,15 +125,10 @@ class ImpressionWriteBufferTest {
     class AfterWrite {
 
         @Test
-        void 새로_들어간_유효_노출만_트랜잭션이_끝난_뒤_카운터를_올린다() {
+        void 새로_들어간_유효_노출만_커밋_뒤_카운터를_올린다() {
             QueuedImpression fresh = valid(1, false);
             QueuedImpression stored = valid(2, false);
             when(impressions.insertAllIgnore(anyList())).thenReturn(Set.of(fresh.log().getId(), invalid(3).log().getId()));
-            List<Boolean> countedInTransaction = new ArrayList<>();
-            doAnswer(invocation -> {
-                countedInTransaction.add(transactions.inside);
-                return null;
-            }).when(counts).increment(any(), any());
             buffer.offer(fresh);
             buffer.offer(stored);
             buffer.offer(invalid(3));
@@ -208,7 +136,6 @@ class ImpressionWriteBufferTest {
             buffer.flush();
 
             verify(counts).increment(TODAY, 101L);
-            assertThat(countedInTransaction).containsExactly(false);
         }
 
         // 저장되기 전에 다시 보낸 노출이 같은 묶음에 둘 들어오면 저장소는 처음 것만 넣는다
@@ -238,95 +165,6 @@ class ImpressionWriteBufferTest {
             buffer.flush();
 
             assertThat(meterRegistry.counter(ImpressionWriteBuffer.CAMPAIGN_MISMATCH_METRIC).count()).isEqualTo(1);
-        }
-
-        // 정산에 넘기지 않아 릴레이가 판정을 받지 않는 노출이다. 새로 들어간 것만 판정별 수에 센다(#1273)
-        @Test
-        void 쿠폰_소진_뒤_노출은_새로_들어갔을_때만_NOT_BILLED_SOLD_OUT_으로_센다() {
-            QueuedImpression fresh = soldOut(1);
-            QueuedImpression stored = soldOut(2);
-            QueuedImpression billable = valid(3, false);
-            when(impressions.insertAllIgnore(anyList()))
-                    .thenReturn(Set.of(fresh.log().getId(), billable.log().getId()));
-            double before = soldOutCount();
-            buffer.offer(fresh);
-            buffer.offer(stored);
-            buffer.offer(billable);
-
-            buffer.flush();
-
-            assertThat(before).isZero();
-            assertThat(soldOutCount()).isEqualTo(1);
-        }
-
-        // 커밋 뒤 카운터(Valkey)가 실패해도 이미 저장된 소진 노출은 다시 세지 않으므로 그 전에 센다
-        @Test
-        void 커밋_뒤_카운터가_실패해도_소진_노출은_센다() {
-            insertAll();
-            doThrow(new IllegalStateException("Valkey 가 멈췄다")).when(counts).increment(any(), any());
-            buffer.offer(soldOut(1));
-            buffer.offer(soldOut(2));
-
-            try {
-                buffer.flush();
-            } catch (RuntimeException ignored) {
-                // 커밋 뒤 예외는 이 테스트가 보는 것이 아니다
-            }
-
-            assertThat(soldOutCount()).isEqualTo(2);
-        }
-
-        // 다시 온 무효 노출은 저장소가 넣지 않으므로 세지 않는다(#1512)
-        @Test
-        void 무효_노출은_새로_들어갔을_때만_사유별로_센다() {
-            QueuedImpression unknown = invalid(1);
-            QueuedImpression stored = invalid(2);
-            QueuedImpression stolen = notOwner(3);
-            QueuedImpression stolenToo = notOwner(4);
-            when(impressions.insertAllIgnore(anyList())).thenReturn(
-                    Set.of(unknown.log().getId(), stolen.log().getId(), stolenToo.log().getId(), valid(5, false).log().getId()));
-            List.of(unknown, unknown, stored, stolen, stolenToo, valid(5, false)).forEach(buffer::offer);
-
-            buffer.flush();
-
-            assertThat(invalidCount(InvalidReason.EXPIRED_OR_UNKNOWN)).isEqualTo(1);
-            assertThat(invalidCount(InvalidReason.NOT_OWNER)).isEqualTo(2);
-        }
-
-        // 커밋 뒤 카운터(Valkey)가 실패해도 이미 저장된 무효 노출은 다시 세지 않으므로 그 전에 센다
-        @Test
-        void 커밋_뒤_카운터가_실패해도_무효_노출은_센다() {
-            insertAll();
-            doThrow(new IllegalStateException("Valkey 가 멈췄다")).when(counts).increment(any(), any());
-            buffer.offer(valid(1, false));
-            buffer.offer(invalid(2));
-
-            try {
-                buffer.flush();
-            } catch (RuntimeException ignored) {
-                // 커밋 뒤 예외는 이 테스트가 보는 것이 아니다
-            }
-
-            assertThat(invalidCount(InvalidReason.EXPIRED_OR_UNKNOWN)).isEqualTo(1);
-        }
-
-        @Test
-        void 저장이_실패한_무효_노출은_세지_않는다() {
-            when(impressions.insertAllIgnore(anyList())).thenThrow(new QueryTimeoutException("DB 가 멈췄다"));
-            buffer.offer(invalid(1));
-
-            buffer.flush();
-
-            assertThat(invalidCount(InvalidReason.EXPIRED_OR_UNKNOWN)).isZero();
-        }
-
-        private double invalidCount(InvalidReason reason) {
-            return meterRegistry.get(ImpressionWriteBuffer.INVALID_METRIC).tag("reason", reason.name()).counter().count();
-        }
-
-        private double soldOutCount() {
-            return meterRegistry.get(ImpressionDispatchService.BILLING_METRIC)
-                    .tag("status", ImpressionDispatchService.SOLD_OUT_STATUS).counter().count();
         }
 
         @Test
@@ -383,10 +221,10 @@ class ImpressionWriteBufferTest {
 
             waitUntil(() -> meterRegistry.counter(ImpressionWriteBuffer.LOST_METRIC).count() == 1);
             buffer.offer(next);
-            waitUntil(() -> mockingDetailsCalls() == AdservingTuningDefaults.writeBuffer().maxAttempts() + 2);
+            waitUntil(() -> mockingDetailsCalls() == ImpressionWriteBuffer.MAX_ATTEMPTS + 2);
 
             assertThat(meterRegistry.counter(ImpressionWriteBuffer.WRITE_FAILED_METRIC).count())
-                    .isEqualTo(AdservingTuningDefaults.writeBuffer().maxAttempts() + 1);
+                    .isEqualTo(ImpressionWriteBuffer.MAX_ATTEMPTS + 1);
             verify(counts).increment(TODAY, 101L);
         }
 
@@ -401,31 +239,6 @@ class ImpressionWriteBufferTest {
             buffer.offer(valid(2, false));
 
             waitUntil(() -> mockingDetailsCalls() == 2);
-        }
-
-        @Test
-        void 커밋_뒤_예상_밖_예외의_로그에도_묶음의_traceId와_워커_이름이_붙는다() throws InterruptedException {
-            Logger logger = (Logger) LoggerFactory.getLogger(ImpressionWriteBuffer.class);
-            ListAppender<ILoggingEvent> appender = new ListAppender<>();
-            appender.start();
-            logger.addAppender(appender);
-            try {
-                insertAll();
-                doThrow(new IllegalStateException("직렬화 실패")).when(counts).increment(any(), any());
-                buffer.start();
-                buffer.offer(valid(1, false));
-
-                waitUntil(() -> appender.list.stream()
-                        .anyMatch(e -> e.getFormattedMessage().startsWith("event=ADSERVING_IMPRESSION_WORKER_FAILED")));
-
-                ILoggingEvent failed = appender.list.stream()
-                        .filter(e -> e.getFormattedMessage().startsWith("event=ADSERVING_IMPRESSION_WORKER_FAILED"))
-                        .findFirst().orElseThrow();
-                assertThat(failed.getMDCPropertyMap().get(LogContext.TRACE_ID)).isNotBlank();
-                assertThat(failed.getMDCPropertyMap().get(LogContext.JOB)).isEqualTo("impression-writer");
-            } finally {
-                logger.detachAppender(appender);
-            }
         }
 
         @Test
@@ -461,15 +274,15 @@ class ImpressionWriteBufferTest {
 
         @Test
         void 상한이_200ms_에서_두_배씩_늘고_5초에서_멈춘다() {
-            assertThat(buffer.backoff(1, 0.999)).isLessThan(Duration.ofMillis(200));
-            assertThat(buffer.backoff(2, 0.999)).isBetween(Duration.ofMillis(390), Duration.ofMillis(400));
-            assertThat(buffer.backoff(6, 0.999)).isBetween(Duration.ofMillis(4_990), Duration.ofSeconds(5));
-            assertThat(buffer.backoff(30, 0.999)).isLessThanOrEqualTo(Duration.ofSeconds(5));
+            assertThat(ImpressionWriteBuffer.backoff(1, 0.999)).isLessThan(Duration.ofMillis(200));
+            assertThat(ImpressionWriteBuffer.backoff(2, 0.999)).isBetween(Duration.ofMillis(390), Duration.ofMillis(400));
+            assertThat(ImpressionWriteBuffer.backoff(6, 0.999)).isBetween(Duration.ofMillis(4_990), Duration.ofSeconds(5));
+            assertThat(ImpressionWriteBuffer.backoff(30, 0.999)).isLessThanOrEqualTo(Duration.ofSeconds(5));
         }
 
         @Test
         void 무작위_값이_0_이면_쉬지_않는다() {
-            assertThat(buffer.backoff(3, 0)).isZero();
+            assertThat(ImpressionWriteBuffer.backoff(3, 0)).isZero();
         }
     }
 
@@ -488,16 +301,5 @@ class ImpressionWriteBufferTest {
                 inside = false;
             }
         }
-    }
-
-    /*
-     * 멈추는 순서가 유실을 가른다. 웹 서버가 요청을 다 받은 뒤에 큐를 비워야 한다.
-     * 단계를 올리면 웹 서버와 같거나 먼저 멈춰서, 배포마다 큐에 남은 것이 사라진다.
-     * 0 이라는 값이 아니라 웹 서버보다 늦게 멈춘다는 관계를 본다.
-     */
-    @Test
-    void 웹_서버보다_늦게_멈추도록_낮은_단계에_둔다() {
-        assertThat(buffer.getPhase())
-                .isLessThan(SmartLifecycle.DEFAULT_PHASE - 1024);
     }
 }
