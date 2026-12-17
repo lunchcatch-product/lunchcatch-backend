@@ -27,10 +27,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
@@ -44,7 +42,6 @@ class PosterImageRetentionIntegrationTest extends AbstractCampaignIntegrationTes
 
     private static final LocalDate DATE = LocalDate.now(ClockConfig.ZONE).plusDays(10);
 
-    @MockitoBean private S3Client s3Client;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PosterRepository posterRepository;
     @Autowired private PosterImageRetentionService retention;

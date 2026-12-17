@@ -7,8 +7,10 @@ import com.lunchcatch.campaign.service.CampaignCouponConditionService;
 import java.time.Clock;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
+import software.amazon.awssdk.services.s3.S3Client;
 
 /*
  * campaign 통합 테스트가 공유하는 컨텍스트다.
@@ -39,4 +41,11 @@ public abstract class AbstractCampaignIntegrationTest extends IntegrationTestSup
      */
     @MockitoSpyBean
     protected PosterImageInspector posterImageInspector;
+
+    /*
+     * 이미지 정리 통합 테스트가 S3 삭제 호출을 확인하려고 목으로 둔다.
+     * 그 테스트만 목으로 두면 컨텍스트가 따로 뜨므로 이 도메인이 함께 쓴다. 다른 테스트는 S3 를 부르기 전에 끝난다.
+     */
+    @MockitoBean
+    protected S3Client s3Client;
 }

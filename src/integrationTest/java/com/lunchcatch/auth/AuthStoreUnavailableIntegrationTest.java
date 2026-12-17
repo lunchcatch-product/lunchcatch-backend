@@ -11,10 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.lunchcatch.admin.entity.Admin;
 import com.lunchcatch.admin.repository.AdminRepository;
-import com.lunchcatch.admin.repository.AdminLoginSessionRepository;
 import com.lunchcatch.owner.entity.Owner;
 import com.lunchcatch.owner.repository.OwnerRepository;
-import com.lunchcatch.owner.repository.OwnerSessionRepository;
 import jakarta.servlet.http.Cookie;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,7 +25,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /*
@@ -43,8 +40,6 @@ class AuthStoreUnavailableIntegrationTest extends AbstractAuthIntegrationTest {
     @Autowired OwnerRepository owners;
     @Autowired PasswordEncoder passwords;
     @Autowired JdbcTemplate jdbc;
-    @MockitoSpyBean OwnerSessionRepository ownerSessions;
-    @MockitoSpyBean AdminLoginSessionRepository adminSessions;
 
     private final List<Long> adminIds = new ArrayList<>();
     private final List<Long> ownerIds = new ArrayList<>();

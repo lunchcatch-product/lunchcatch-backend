@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.lunchcatch.auth.Role;
 import com.lunchcatch.auth.jwt.AccessTokenValidAfterRepository;
-import com.lunchcatch.auth.opaque.RefreshTokenBackupStore;
 import com.lunchcatch.auth.opaque.RefreshTokenRepository;
 import com.lunchcatch.auth.opaque.TokenHasher;
 import com.lunchcatch.member.entity.Member;
@@ -32,7 +31,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.BadSqlGrammarException;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -45,9 +43,6 @@ class MemberTokenRefreshIntegrationTest extends AbstractMemberIntegrationTest {
     @Autowired RefreshTokenRepository refreshTokens;
     @Autowired AccessTokenValidAfterRepository cutoff;
     @Autowired Clock clock;
-
-    @MockitoSpyBean(name = "memberRefreshTokenBackupStore")
-    RefreshTokenBackupStore backupStore;
 
     private Long memberId;
 

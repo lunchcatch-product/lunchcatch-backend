@@ -6,7 +6,9 @@ import com.lunchcatch.member.oauth.KakaoIdTokenExchanger;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.ActiveProfiles;
+import com.lunchcatch.auth.opaque.RefreshTokenBackupStore;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /*
  * member 통합 테스트가 공유하는 컨텍스트다.
@@ -20,4 +22,8 @@ public abstract class AbstractMemberIntegrationTest extends IntegrationTestSuppo
 
     @MockitoBean protected KakaoIdTokenExchanger exchanger;
     @MockitoBean protected KakaoUnlinkClient unlink;
+
+    // 재발급 경쟁 테스트가 DB 갱신 호출을 스텁한다. 그 테스트만 스파이로 두면 컨텍스트가 따로 뜬다.
+    @MockitoSpyBean(name = "memberRefreshTokenBackupStore")
+    protected RefreshTokenBackupStore backupStore;
 }
