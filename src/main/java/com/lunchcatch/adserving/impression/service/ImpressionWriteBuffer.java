@@ -1,17 +1,19 @@
 package com.lunchcatch.adserving.impression.service;
 
 import com.lunchcatch.adserving.feed.repository.ImpressionCountRepository;
-import com.lunchcatch.adserving.impression.entity.ImpressionLog;
 import com.lunchcatch.adserving.impression.entity.ImpressionLogId;
+import com.lunchcatch.adserving.impression.entity.InvalidReason;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogInsert.Row;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogRepository;
+import com.lunchcatch.global.config.BacklogMetrics;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ThreadLocalRandom;
@@ -41,6 +43,8 @@ public class ImpressionWriteBuffer implements SmartLifecycle {
 
     // 초당 1,000건의 10초 분량이다.
     static final int CAPACITY = 10_000;
+    // develop 의 노출 저장 워커와 같은 이름이다. 공통 지표의 꼬리표이자 기준 설정의 키다(-obs2 #1443)
+    static final String BACKLOG_NAME = "adserving.impression-write";
     static final int BATCH_SIZE = 500;
     static final Duration MAX_WAIT = Duration.ofMillis(200);
     static final Duration OFFER_TIMEOUT = Duration.ofMillis(100);
@@ -55,6 +59,8 @@ public class ImpressionWriteBuffer implements SmartLifecycle {
     static final String LOST_METRIC = "adserving_impression_write_lost_total";
     // 요청의 캠페인이 serve 기록과 달랐던 횟수다. 판정은 serve 기록으로 한다(#323).
     static final String CAMPAIGN_MISMATCH_METRIC = "adserving_impression_campaign_mismatch_total";
+    // 새로 저장한 무효 노출의 사유(reason)별 수다
+    static final String INVALID_METRIC = "adserving_impression_invalid_total";
 
     private final BlockingQueue<QueuedImpression> queue = new ArrayBlockingQueue<>(CAPACITY);
     private final ReentrantLock writing = new ReentrantLock();
@@ -70,12 +76,22 @@ public class ImpressionWriteBuffer implements SmartLifecycle {
     private Thread worker;
 
     public ImpressionWriteBuffer(ImpressionLogRepository impressions, ImpressionCountRepository counts,
-                                 TransactionTemplate transactions, MeterRegistry meterRegistry) {
+                                 TransactionTemplate transactions, MeterRegistry meterRegistry,
+                                 BacklogMetrics backlogMetrics) {
         this.impressions = impressions;
         this.counts = counts;
         this.transactions = transactions;
         this.meterRegistry = meterRegistry;
         meterRegistry.gaugeCollectionSize(QUEUE_METRIC, List.of(), queue);
+        backlogMetrics.worker(BACKLOG_NAME, queue::size, this::oldestReceivedAt, CAPACITY);
+        // 사건이 없어도 0 으로 보이게 기동 때 만든다
+        for (InvalidReason reason : InvalidReason.values()) {
+            invalidCounter(reason);
+        }
+    }
+
+    private Counter invalidCounter(InvalidReason reason) {
+        return meterRegistry.counter(INVALID_METRIC, "reason", reason.name());
     }
 
     // 큐가 차면 100ms 까지 기다리고 그래도 넣지 못하면 버리고 센다.
@@ -116,7 +132,7 @@ public class ImpressionWriteBuffer implements SmartLifecycle {
     }
 
     /*
-     * 한 트랜잭션으로 묶음을 넣고 새로 들어간 유효 노출을 돌려준다.
+     * 한 트랜잭션으로 묶음을 넣고 새로 들어간 노출을 돌려준다.
      * 카운터는 되돌릴 수 없어 커밋된 뒤에 올린다(장애 처리 가이드 "롤백 안 되는 효과").
      * 커밋했으면 true 다. 커밋 뒤의 카운터가 실패해도 다시 쓰지 않는다.
      */
@@ -131,7 +147,7 @@ public class ImpressionWriteBuffer implements SmartLifecycle {
                 Set<ImpressionLogId> seen = new HashSet<>();
                 return batch.stream()
                         .filter(impression -> seen.add(impression.log().getId()))
-                        .filter(impression -> impression.log().isValid() && inserted.contains(impression.log().getId()))
+                        .filter(impression -> inserted.contains(impression.log().getId()))
                         .toList();
             });
         } catch (RuntimeException e) {
@@ -139,7 +155,13 @@ public class ImpressionWriteBuffer implements SmartLifecycle {
             meterRegistry.counter(WRITE_FAILED_METRIC).increment();
             return false;
         }
+        // 아래 카운터(Valkey)가 실패하면 묶음의 나머지를 돌지 못하고 다시 쓰지도 않아, 무효 노출은 그 전에 한 번에 센다
+        fresh.stream().filter(impression -> !impression.log().isValid())
+                .forEach(impression -> invalidCounter(impression.log().getInvalidReason()).increment());
         for (QueuedImpression impression : fresh) {
+            if (!impression.log().isValid()) {
+                continue;
+            }
             counts.increment(impression.log().getBusinessDate(), impression.log().getCampaignId());
             if (impression.campaignMismatch()) {
                 meterRegistry.counter(CAMPAIGN_MISMATCH_METRIC).increment();
@@ -245,5 +267,11 @@ public class ImpressionWriteBuffer implements SmartLifecycle {
     @FunctionalInterface
     interface Pause {
         void sleep(long millis) throws InterruptedException;
+    }
+
+    // 대기열의 맨 앞이 가장 오래 기다린 노출이다. 비었으면 null 이다(-obs2 #1443)
+    private LocalDateTime oldestReceivedAt() {
+        QueuedImpression head = queue.peek();
+        return head == null ? null : head.receivedAt();
     }
 }
