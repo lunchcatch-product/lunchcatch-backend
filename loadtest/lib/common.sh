@@ -163,6 +163,173 @@ remote() {
   }
 }
 
+#
+# 몇십 분 걸리는 AWS 시드(지난 기록을 넣는 시드)를 시작하기 전에 두 가지를 본다(#132). 도메인의 run.sh 가 시드 앞에서 부른다.
+# 첫째는 API 서버와 배치 서버의 SSM 에이전트가 모두 Online 인지다. 아니면 그 서버로 보낸 시드 명령이 Undeliverable 로 실패한다(2026-12-17 시드 중에 한 번 있었다).
+# 둘째는 DB 디스크의 버스트 잔고다. 시드가 잔고를 쓰므로 시드 뒤에 회차 앞의 점검(run_precheck)이 요구하는 LT_EBS_MIN 이상이 남을 만큼 있어야 다음 회차가 바로 돈다.
+# 모자라면 회복하는 만큼 기다린다. 쉬는 동안 시간당 6%p 쯤 회복하고(2026-12-02 의 CloudWatch 기록에서 79% 가 105분 뒤 90%), 기다려도 오르지 않을 만큼 모자라면 기다리지 않고 알리고 진행한다.
+# 잔고를 읽지 못하면(만든 지 얼마 안 된 DB 는 지표가 아직 없다) 알리고 넘어간다.
+#
+ssm_online_all() {
+  local on id
+  on=$(aws ssm describe-instance-information --query "InstanceInformationList[?PingStatus=='Online'].InstanceId" --output text | tr '\t\n' '  ')
+  for id in $(instances app) $(instances batch); do
+    case " $on " in *" $id "*) ;; *) return 1 ;; esac
+  done
+}
+
+wait_ssm_online() {
+  local n=0
+  step "ssm online"
+  until ssm_online_all; do
+    n=$((n + 1))
+    [ "$n" -le 60 ] || die "10분 안에 모든 서버의 SSM 에이전트가 Online 이 되지 않았다. aws ssm describe-instance-information 으로 서버를 확인한다"
+    sleep 10
+  done
+}
+
+DB_BALANCE_RECOVER_PER_HOUR=6
+DB_BALANCE_WAIT_MAX=60
+
+# DB 디스크의 버스트 잔고(%)를 정수로 낸다. 지표가 아직 없으면 빈 값이다
+db_balance() {
+  local bal
+  bal=$(aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name "EBSByteBalance%" --dimensions Name=DBInstanceIdentifier,Value="$PROJECT-db" \
+    --start-time "$(utc_iso $(($(date +%s) - 600)))" --end-time "$(utc_iso "$(date +%s)")" --period 300 --statistics Average \
+    --query 'sort_by(Datapoints,&Timestamp)[-1].Average' --output text 2> /dev/null || echo None)
+  case "$bal" in None | "") return 0 ;; esac
+  printf '%s' "$bal" | awk '{printf "%.0f", $1}'
+}
+
+# 인자는 필요한 잔고(%)와 무엇에 필요한지의 말이다. 모자라면 회복에 드는 시간이 DB_BALANCE_WAIT_MAX 분 안일 때만 기다린다
+check_db_balance() {
+  local need="$1" what="$2" bal wait_min i=0
+  step "balance"
+  bal=$(db_balance)
+  [ -n "$bal" ] || { echo "디스크 버스트 잔고를 읽지 못했다(만든 지 얼마 안 된 DB 는 지표가 아직 없다)"; return 0; }
+  if [ "$bal" -ge "$need" ]; then echo "디스크 버스트 잔고 ${bal}% 로 ${what}에 필요한 ${need}% 이상이다"; return 0; fi
+  wait_min=$(((need - bal) * 60 / DB_BALANCE_RECOVER_PER_HOUR + 5))
+  if [ "$wait_min" -gt "$DB_BALANCE_WAIT_MAX" ]; then
+    echo "경고: 디스크 버스트 잔고가 ${bal}% 로 ${what}에 필요한 ${need}% 에 못 미친다. 회복에 ${wait_min}분이 걸려 기다리지 않고 진행한다. 디스크가 제한될 수 있다" >&2
+    return 0
+  fi
+  echo "디스크 버스트 잔고가 ${bal}% 로 ${what}에 필요한 ${need}% 에 못 미친다. 시간당 ${DB_BALANCE_RECOVER_PER_HOUR}%p 쯤 회복하므로 ${wait_min}분 안에서 기다린다"
+  while [ "$i" -lt "$wait_min" ]; do
+    sleep 60
+    i=$((i + 1))
+    bal=$(db_balance)
+    if [ -n "$bal" ] && [ "$bal" -ge "$need" ]; then echo "디스크 버스트 잔고 ${bal}% 로 올랐다(${i}분)"; return 0; fi
+    [ $((i % 5)) -ne 0 ] || echo "  잔고 ${bal:-?}%, ${i}분 지남"
+  done
+  echo "경고: ${wait_min}분을 기다려도 ${what}에 필요한 ${need}% 에 오르지 않았다(지금 ${bal:-?}%). 진행한다" >&2
+}
+
+#
+# 몇십 분 걸리는 AWS 시드는 RDS 를 잠시 낮춰 넣고 끝나면 운영과 같은 구성으로 되돌린다(#132). 도메인의 run.sh 가 시드 앞에서 db_lower 를, 뒤에서 db_restore 를 부른다.
+# 낮추는 것은 Multi-AZ 와 자동 백업 보존 기간이다. Multi-AZ 는 쓰기마다 대기 서버를 기다려 시드가 3배쯤 느리고, 보존 기간이 0 이면 바이너리 로그가 꺼져 적재가 빠르다.
+# 시험은 운영과 같은 구성에서 재야 하므로 되돌리는 것이 끝난 뒤에야 다음으로 간다. 보존 기간을 다시 켜면 DB 가 한 번 재시작하고 첫 백업을 돈다.
+# 되돌릴 값은 낮추기 전에 SSM 에 적어 둔다. 시드가 중간에 죽어도 다음 시드가 그 값으로 되돌린다.
+#
+DB_ORIGINAL_PARAM="/$PROJECT/seed-db-original"
+
+#
+# SSM 에 적어 둔 원래 값을 읽는다. 값이 없으면(ParameterNotFound) 아무것도 내지 않는다.
+# 다른 오류(조회 제한, 권한, 네트워크)는 없는 것으로 보지 않고 멈춘다. 없는 것으로 보면 낮춘 값을 원래 값으로 덮어써 원래 값을 잃는다.
+# 명령 치환 안에서 부르면 die 의 exit 가 하위 셸만 끝낸다. 부르는 쪽이 `|| exit 1` 로 이어 받는다.
+#
+db_original() {
+  local out rc=0
+  out=$(aws ssm get-parameter --name "$DB_ORIGINAL_PARAM" --query Parameter.Value --output text 2>&1) || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    printf '%s' "$out"
+    return 0
+  fi
+  case "$out" in *ParameterNotFound*) return 0 ;; esac
+  die "SSM 에서 $DB_ORIGINAL_PARAM 을 읽지 못했다. 없는 값으로 보지 않고 멈춘다: $out"
+}
+
+db_state() {
+  aws rds describe-db-instances --db-instance-identifier "$PROJECT-db" \
+    --query 'DBInstances[0].[DBInstanceStatus,MultiAZ,BackupRetentionPeriod,length(PendingModifiedValues)]' --output text | tr '\t' ' '
+}
+
+# 인자는 기다릴 Multi-AZ(True 또는 False)와 보존 기간이다. 변경을 요청한 직후에는 modifying 으로 넘어가기 전의 available 이 보여 한 번 쉬고, 두 번 연달아 맞아야 끝낸다
+db_wait() {
+  local want="available $1 $2 0" n=0 ok=0
+  sleep 60
+  while [ "$n" -lt 180 ]; do
+    if [ "$(db_state)" = "$want" ]; then
+      ok=$((ok + 1))
+      [ "$ok" -lt 2 ] || return 0
+    else
+      ok=0
+    fi
+    n=$((n + 1))
+    sleep 20
+  done
+  return 1
+}
+
+db_lower() {
+  local cur saved
+  step "db lower"
+  cur=$(aws rds describe-db-instances --db-instance-identifier "$PROJECT-db" --query 'DBInstances[0].[MultiAZ,BackupRetentionPeriod]' --output text | tr '\t' ':')
+  saved=$(db_original) || exit 1
+  if [ -n "$saved" ]; then
+    echo "이전 시드가 되돌리지 못하고 끝났다. 그때 적어 둔 값($saved)이 원래 값이라 그대로 둔다"
+  else
+    aws ssm put-parameter --name "$DB_ORIGINAL_PARAM" --type String --overwrite --value "$cur" > /dev/null
+  fi
+  echo "DB 를 Multi-AZ 끔, 백업 보존 0 으로 낮춘다(지금 $cur)"
+  aws rds modify-db-instance --db-instance-identifier "$PROJECT-db" --no-multi-az --backup-retention-period 0 --apply-immediately > /dev/null
+  db_wait False 0 || die "RDS 가 60분 안에 Multi-AZ 끔, 백업 0 이 되지 않았다. aws rds describe-db-instances 로 상태를 본다"
+}
+
+db_restore() {
+  local saved multi keep flag
+  step "db restore"
+  saved=$(db_original) || exit 1
+  [ -n "$saved" ] || die "되돌릴 값($DB_ORIGINAL_PARAM)이 없다. RDS 의 Multi-AZ 와 백업 보존 기간을 직접 확인해 되돌린다"
+  multi="${saved%%:*}"
+  keep="${saved##*:}"
+  if [ "$multi" = True ]; then flag=--multi-az; else flag=--no-multi-az; fi
+  echo "DB 를 원래 값(Multi-AZ $multi, 백업 보존 $keep)으로 되돌린다"
+  aws rds modify-db-instance --db-instance-identifier "$PROJECT-db" "$flag" --backup-retention-period "$keep" --apply-immediately > /dev/null
+  db_wait "$multi" "$keep" || die "RDS 가 60분 안에 원래 값으로 돌아오지 않았다. 되돌릴 값은 $DB_ORIGINAL_PARAM 에 남아 있다. aws rds describe-db-instances 로 상태를 본다"
+  aws ssm delete-parameter --name "$DB_ORIGINAL_PARAM" > /dev/null
+}
+
+#
+# 시드 시작 이후 DB 의 디스크와 CPU 를 5분 평균으로 요약한다. 시드 시간과 함께 결과 문서에 적는다. 인자는 시작 시각(utc_iso 가 돌려주는 UTC 시각)이다.
+# 마지막 5분 구간은 시드가 끝나기 전의 값일 수 있다.
+#
+db_metrics() {
+  local spec m d label
+  for spec in "EBSByteBalance%:1:디스크 잔고(%)" "WriteThroughput:1000000:쓰기 MB/s" "ReadThroughput:1000000:읽기 MB/s" "WriteIOPS:1:쓰기 IOPS" \
+              "WriteLatency:0.001:쓰기 지연 ms" "CPUUtilization:1:CPU %" "FreeStorageSpace:1000000000:남은 저장 GB"; do
+    IFS=: read -r m d label <<< "$spec"
+    printf '%s: ' "$label"
+    aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name "$m" --dimensions Name=DBInstanceIdentifier,Value="$PROJECT-db" \
+      --start-time "$1" --end-time "$(utc_iso "$(date +%s)")" --period 300 --statistics Average --query 'sort_by(Datapoints,&Timestamp)[].[Timestamp,Average]' --output text \
+      | awk -v d="$d" '{printf "%s=%.3g ", substr($1,12,5), $2/d}'
+    echo
+  done
+}
+
+#
+# 시드가 DB 를 낮춘 채 끝났으면(되돌리기가 실패해 원래 값이 SSM 에 남아 있으면) 그 DB 로 회차를 재면 안 된다. 운영과 다른 구성이다(#132).
+# reset 이 회차마다 부르므로 여기서 먼저 되돌린다. 로컬은 DB 를 낮추지 않아 건너뛴다.
+#
+db_restore_if_left() {
+  local saved
+  [ -z "${LOCAL:-}" ] || return 0
+  saved=$(db_original) || exit 1
+  [ -z "$saved" ] || {
+    echo "이전 시드가 DB 를 낮춘 채 끝났다(원래 값 $saved). 시험 전에 원래 구성으로 되돌린다"
+    db_restore
+  }
+}
+
 # 앱 컨테이너의 접속 정보로 RDS 에 붙는다. 부하 생성기는 DB 보안 그룹이 받지 않아 API 서버에서 돈다
 # 컨테이너 이름만 따옴표를 끊어 여기서 넣는다. 나머지는 원격에서 풀려야 해서 작은따옴표로 둔다
 DB_ENV='
@@ -457,14 +624,17 @@ $script"
 LOADGEN_TIMEOUT=1800
 # DB 의 EBS 대역폭 버스트 잔고(%)가 이보다 낮으면 회차를 시작하지 않는다(#1413).
 # db.t4g.micro 는 최대 대역폭을 24시간에 한 번 30분 남짓만 낸다(AWS RDS 인스턴스 사양표). 잔고가 바닥나면 COMMIT 까지 수십 초가 걸린다.
-# 2026-11-30 에 회차 하나(reset, 램프업 5분, 유지 5분)가 약 20 ~ 25% 를 쓴다고 추정해 여유를 둔 값이다
-LT_EBS_MIN="${LT_EBS_MIN:-30}"
+# 2026-12-02 의 CloudWatch 기록에서 피드 100TPS, 노출 약 1,000TPS 의 회차가 30 ~ 37%p 를 썼다(가벼운 회차는 4 ~ 6%p). 가장 무거운 37%p 에 여유 10%p 를 더한 값이다
+LT_EBS_MIN="${LT_EBS_MIN:-47}"
 
 # 회차 앞의 점검(#1413). 실행 상한, 회원 범위, DB 의 EBS 대역폭 잔고를 보고 하나라도 어긋나면 k6 를 띄우지 않는다.
 # 2026-11-30 에 셋 모두로 측정 시간을 버렸다. 30분에 끊긴 회차, 시드 밖 회원으로 4xx 만 보낸 회차, 잔고 6% 에서 DB 가 응답하지 않은 회차다
 run_precheck() {
   local seconds="$1" base="$2" members="$3" have balance since
   [ -z "${LOCAL:-}" ] || return 0
+  # 시드가 낮춘 DB 를 되돌리지 못한 채라면 그 구성으로 재지 않는다
+  have=$(db_original) || exit 1
+  [ -z "$have" ] || die "시드가 낮춘 DB 를 아직 되돌리지 못했다(원래 값 $have). reset 이 되돌린 뒤에 다시 건다"
   # k6 가 끝난 뒤 요약과 오류를 모으는 시간으로 1분을 남긴다
   [ $(( seconds + 60 )) -le "$LOADGEN_TIMEOUT" ] \
     || die "램프업과 유지가 ${seconds}초라 부하 생성기 명령의 상한 ${LOADGEN_TIMEOUT}초 안에 끝나지 않는다. 유지 시간을 줄인다"

@@ -345,7 +345,6 @@ class ArchitectureTest {
             Map.entry("CampaignEndedEvent", "campaign"),
             Map.entry("CampaignStatusChangedEvent", "campaign"),
             Map.entry("StoreFinalizedEvent", "store"),
-            Map.entry("SwipedEvent", "adserving"),
             Map.entry("CouponIssuedEvent", "coupon"),
             Map.entry("CouponIssueOpenedEvent", "coupon"),
             Map.entry("CouponRedeemedEvent", "coupon"),

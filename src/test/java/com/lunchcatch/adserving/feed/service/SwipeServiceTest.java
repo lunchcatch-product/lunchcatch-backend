@@ -12,7 +12,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.lunchcatch.adserving.contract.SwipeAction;
-import com.lunchcatch.adserving.contract.SwipedEvent;
 import com.lunchcatch.adserving.engine.exception.CandidateErrorCode;
 import com.lunchcatch.adserving.engine.exception.CandidateException;
 import com.lunchcatch.adserving.engine.repository.AdCandidateRepository;
@@ -39,8 +38,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.test.util.ReflectionTestUtils;
 
 @DisplayName("스와이프 서비스")
 class SwipeServiceTest {
@@ -54,11 +51,10 @@ class SwipeServiceTest {
     private final WishlistRepository wishlistRepository = mock(WishlistRepository.class);
     private final AdCandidateRepository adCandidateRepository = mock(AdCandidateRepository.class);
     private final ExclusionRepository exclusionRepository = mock(ExclusionRepository.class);
-    private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
     private final WishlistService wishlistService = mock(WishlistService.class);
     private final FeedStateRepository feedStateRepository = mock(FeedStateRepository.class);
     private final SwipeService service = new SwipeService(swipeLogRepository, wishlistRepository, wishlistService,
-            adCandidateRepository, exclusionRepository, feedStateRepository, eventPublisher, Clock.fixed(NOW, ClockConfig.ZONE));
+            adCandidateRepository, exclusionRepository, feedStateRepository, Clock.fixed(NOW, ClockConfig.ZONE));
 
     private static SwipeRequest request(SwipeAction action) {
         return new SwipeRequest(SERVE_ID.toString(), 101L, action.name(), OffsetDateTime.parse("2026-10-01T10:15:34.020+09:00"));
@@ -71,9 +67,6 @@ class SwipeServiceTest {
                 .thenReturn(Optional.of(candidate(101, 37.5, 127.0).build()));
         when(swipeLogRepository.existsById(any())).thenReturn(false);
         when(swipeLogRepository.insertIgnore(any())).thenReturn(true);
-        Wishlist wish = Wishlist.fromFeed(MEMBER_ID, 101L, 1101L, SERVE_ID);
-        ReflectionTestUtils.setField(wish, "id", 7001L);
-        when(wishlistRepository.findByMemberIdAndCampaignId(MEMBER_ID, 101L)).thenReturn(Optional.of(wish));
     }
 
     private SwipeLog savedSwipe() {
@@ -156,42 +149,6 @@ class SwipeServiceTest {
         verify(swipeLogRepository, never()).insertIgnore(any());
     }
 
-    @Test
-    void 찜하면_그_찜의_id_와_한국_시각의_넘긴_시각으로_찜_이벤트를_발행한다() {
-        service.swipe(MEMBER_ID, request(SwipeAction.WISH));
-
-        verify(eventPublisher).publishEvent(new SwipedEvent("swipe:" + SERVE_ID + ":" + MEMBER_ID,
-                LocalDateTime.of(2026, 10, 1, 10, 15, 34, 20_000_000), MEMBER_ID, 101L, 1101L, SERVE_ID,
-                SwipeAction.WISH, 7001L));
-    }
-
-    @Test
-    void 패스하면_찜_id_없이_발행한다() {
-        service.swipe(MEMBER_ID, request(SwipeAction.PASS));
-
-        verify(eventPublisher).publishEvent(new SwipedEvent("swipe:" + SERVE_ID + ":" + MEMBER_ID,
-                LocalDateTime.of(2026, 10, 1, 10, 15, 34, 20_000_000), MEMBER_ID, 101L, 1101L, SERVE_ID,
-                SwipeAction.PASS, null));
-    }
-
-    @Test
-    void 이미_넘긴_카드면_발행하지_않는다() {
-        when(swipeLogRepository.existsById(SwipeLogId.of(SERVE_ID, MEMBER_ID))).thenReturn(true);
-
-        service.swipe(MEMBER_ID, request(SwipeAction.WISH));
-
-        verifyNoInteractions(eventPublisher);
-    }
-
-    @Test
-    void 동시에_와서_먼저_넣은_쪽이_있으면_발행하지_않는다() {
-        when(swipeLogRepository.insertIgnore(any())).thenReturn(false);
-
-        service.swipe(MEMBER_ID, request(SwipeAction.WISH));
-
-        verifyNoInteractions(eventPublisher);
-    }
-
     // 그날 끝난 캠페인도 찜에 들어간다. 찜하면 끝났는지 보고 종료로 표시하게 한다(#780)
     @Test
     void 찜하면_찜을_넣은_뒤_캠페인이_끝났는지_보게_한다() {
@@ -207,19 +164,6 @@ class SwipeServiceTest {
         service.swipe(MEMBER_ID, request(SwipeAction.PASS));
 
         verify(wishlistService, never()).endIfCampaignEnded(any());
-    }
-
-    // 넣은 뒤 같은 사용자의 찜 삭제가 먼저 커밋되면 다시 읽을 찜이 없다. 찜 id 없이 이어 간다(#783)
-    @Test
-    void 넣은_찜이_곧바로_지워져도_찜_id_없이_스와이프를_남긴다() {
-        when(wishlistRepository.findByMemberIdAndCampaignId(MEMBER_ID, 101L)).thenReturn(Optional.empty());
-
-        SwipeResponse response = service.swipe(MEMBER_ID, request(SwipeAction.WISH));
-
-        assertThat(response.applied()).isTrue();
-        verify(eventPublisher).publishEvent(new SwipedEvent("swipe:" + SERVE_ID + ":" + MEMBER_ID,
-                LocalDateTime.of(2026, 10, 1, 10, 15, 34, 20_000_000), MEMBER_ID, 101L, 1101L, SERVE_ID,
-                SwipeAction.WISH, null));
     }
 
     /*
