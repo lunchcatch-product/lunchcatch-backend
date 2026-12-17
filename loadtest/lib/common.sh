@@ -232,6 +232,22 @@ check_db_balance() {
 #
 DB_ORIGINAL_PARAM="/$PROJECT/seed-db-original"
 
+#
+# SSM 에 적어 둔 원래 값을 읽는다. 값이 없으면(ParameterNotFound) 아무것도 내지 않는다.
+# 다른 오류(조회 제한, 권한, 네트워크)는 없는 것으로 보지 않고 멈춘다. 없는 것으로 보면 낮춘 값을 원래 값으로 덮어써 원래 값을 잃는다.
+# 명령 치환 안에서 부르면 die 의 exit 가 하위 셸만 끝낸다. 부르는 쪽이 `|| exit 1` 로 이어 받는다.
+#
+db_original() {
+  local out rc=0
+  out=$(aws ssm get-parameter --name "$DB_ORIGINAL_PARAM" --query Parameter.Value --output text 2>&1) || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    printf '%s' "$out"
+    return 0
+  fi
+  case "$out" in *ParameterNotFound*) return 0 ;; esac
+  die "SSM 에서 $DB_ORIGINAL_PARAM 을 읽지 못했다. 없는 값으로 보지 않고 멈춘다: $out"
+}
+
 db_state() {
   aws rds describe-db-instances --db-instance-identifier "$PROJECT-db" \
     --query 'DBInstances[0].[DBInstanceStatus,MultiAZ,BackupRetentionPeriod,length(PendingModifiedValues)]' --output text | tr '\t' ' '
@@ -258,7 +274,7 @@ db_lower() {
   local cur saved
   step "db lower"
   cur=$(aws rds describe-db-instances --db-instance-identifier "$PROJECT-db" --query 'DBInstances[0].[MultiAZ,BackupRetentionPeriod]' --output text | tr '\t' ':')
-  saved=$(aws ssm get-parameter --name "$DB_ORIGINAL_PARAM" --query Parameter.Value --output text 2> /dev/null || true)
+  saved=$(db_original) || exit 1
   if [ -n "$saved" ]; then
     echo "이전 시드가 되돌리지 못하고 끝났다. 그때 적어 둔 값($saved)이 원래 값이라 그대로 둔다"
   else
@@ -272,7 +288,7 @@ db_lower() {
 db_restore() {
   local saved multi keep flag
   step "db restore"
-  saved=$(aws ssm get-parameter --name "$DB_ORIGINAL_PARAM" --query Parameter.Value --output text 2> /dev/null || true)
+  saved=$(db_original) || exit 1
   [ -n "$saved" ] || die "되돌릴 값($DB_ORIGINAL_PARAM)이 없다. RDS 의 Multi-AZ 와 백업 보존 기간을 직접 확인해 되돌린다"
   multi="${saved%%:*}"
   keep="${saved##*:}"
@@ -298,6 +314,20 @@ db_metrics() {
       | awk -v d="$d" '{printf "%s=%.3g ", substr($1,12,5), $2/d}'
     echo
   done
+}
+
+#
+# 시드가 DB 를 낮춘 채 끝났으면(되돌리기가 실패해 원래 값이 SSM 에 남아 있으면) 그 DB 로 회차를 재면 안 된다. 운영과 다른 구성이다(#132).
+# reset 이 회차마다 부르므로 여기서 먼저 되돌린다. 로컬은 DB 를 낮추지 않아 건너뛴다.
+#
+db_restore_if_left() {
+  local saved
+  [ -z "${LOCAL:-}" ] || return 0
+  saved=$(db_original) || exit 1
+  [ -z "$saved" ] || {
+    echo "이전 시드가 DB 를 낮춘 채 끝났다(원래 값 $saved). 시험 전에 원래 구성으로 되돌린다"
+    db_restore
+  }
 }
 
 # 앱 컨테이너의 접속 정보로 RDS 에 붙는다. 부하 생성기는 DB 보안 그룹이 받지 않아 API 서버에서 돈다
@@ -602,6 +632,9 @@ LT_EBS_MIN="${LT_EBS_MIN:-47}"
 run_precheck() {
   local seconds="$1" base="$2" members="$3" have balance since
   [ -z "${LOCAL:-}" ] || return 0
+  # 시드가 낮춘 DB 를 되돌리지 못한 채라면 그 구성으로 재지 않는다
+  have=$(db_original) || exit 1
+  [ -z "$have" ] || die "시드가 낮춘 DB 를 아직 되돌리지 못했다(원래 값 $have). reset 이 되돌린 뒤에 다시 건다"
   # k6 가 끝난 뒤 요약과 오류를 모으는 시간으로 1분을 남긴다
   [ $(( seconds + 60 )) -le "$LOADGEN_TIMEOUT" ] \
     || die "램프업과 유지가 ${seconds}초라 부하 생성기 명령의 상한 ${LOADGEN_TIMEOUT}초 안에 끝나지 않는다. 유지 시간을 줄인다"

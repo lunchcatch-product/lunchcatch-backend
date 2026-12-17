@@ -456,6 +456,9 @@ verify_counts"
 reset_round() {
   local kept="" want slide_days
   [[ "$members" =~ ^[0-9]+$ ]] && [ "$members" -ge 1 ] && [ "$members" -le 999999 ] || die "회원 수는 1 이상 999,999 이하의 정수로 준다"
+  # 이전 시드가 DB 를 낮춘 채 끝났으면(되돌리기가 실패해 원래 값이 SSM 에 남았으면) 어느 경로로 가든 먼저 원래 구성으로 되돌린다.
+  # rewind 경로는 DB 구성을 보지 않아 그대로 두면 낮춘 DB 로 회차를 잰다
+  db_restore_if_left
   # 읽기만 하는 확인이다. DB 와 서버를 바꾸기 전에 입력과 시드 상태를 본다
   case "${REWIND_ALLOW:-}" in *[!A-Za-z0-9_\ ]*) die "REWIND_ALLOW 는 표 이름을 공백으로 나눠 준다" ;; esac
   if [ -z "${RESET_KEEP_SERVERS:-}" ] && [ "$SEED_HISTORY_DAYS" -gt 0 ]; then

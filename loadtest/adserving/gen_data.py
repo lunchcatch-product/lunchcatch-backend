@@ -280,11 +280,14 @@ WHERE a.d + 10 * b.d + 100 * c.d + 1000 * e.d + 10000 * f.d + 100000 * g.d + 100
             f"TIMESTAMP(DATE_SUB(@d, INTERVAL @k DAY), '10:00:00') + INTERVAL n * {step_ms} * 1000 MICROSECOND AS t, "
             f"UNHEX(CONCAT(LPAD(HEX(@t0 + n * {step_ms}), 12, '0'), LPAD(HEX(@k), 4, '0'), LPAD(HEX(n), 16, '0'))) AS sid, "
             f"UNHEX(CONCAT(LPAD(HEX(@t0 + (n DIV 10) * 10 * {step_ms}), 12, '0'), LPAD(HEX(@k), 4, '0'), 'f', LPAD(HEX(n DIV 10), 15, '0'))) AS fid, "
-            f"{B + 1} + (((n DIV 10) % {ACTIVE}) + @k * {ACTIVE}) % {args.members} AS mid, "
+            f"{B + 1} + (((n DIV 10) % {ACTIVE}) + @r * {ACTIVE}) % {args.members} AS mid, "
             f"{B + 1} + (n + 137 * (n DIV 10)) % {args.stores} AS cid")
+    # 회원 대역은 날짜가 정한다. 날짜의 일련번호를 대역 수로 나눈 나머지다. 지난 날 하나가 밀려 나가고 새 날이 들어와도 남은 날과 같은 대역을 쓰지 않는다
+    # (@k 로 정하면 슬라이드가 넣는 새 날이 남은 날과 같은 회원과 캠페인 쌍을 만들어 찜의 INSERT IGNORE 가 버려진다)
+    bands = max(1, args.members // ACTIVE)
     chunk = 100_000
     for k in range(args.slide or args.history_days, 0, -1):
-        w(f"SET @k = {k};\nSET @t0 = UNIX_TIMESTAMP(TIMESTAMP(DATE_SUB(@d, INTERVAL @k DAY), '10:00:00')) * 1000;\n")
+        w(f"SET @k = {k};\nSET @r = TO_DAYS(DATE_SUB(@d, INTERVAL @k DAY)) % {bands};\nSET @t0 = UNIX_TIMESTAMP(TIMESTAMP(DATE_SUB(@d, INTERVAL @k DAY), '10:00:00')) * 1000;\n")
         for lo in range(0, n_rows, chunk):
             src = f'(SELECT {cols} FROM lt_seq WHERE n BETWEEN {lo} AND {min(lo + chunk, n_rows) - 1}) s'
             w(f'''INSERT INTO serve_log (serve_id, business_date, feed_id, member_id, campaign_id, store_id, slot_type, slot_position,
@@ -305,7 +308,7 @@ SELECT mid, cid, cid, sid, t + INTERVAL 3 SECOND, t + INTERVAL 3 SECOND FROM {sr
             w(f'''INSERT INTO feed_visit_daily (business_date, member_id, lat_rounded, lng_rounded, created_at, updated_at)
 SELECT bd, mid, ROUND({CENTER[0]} + (MOD(mid * 7919, 10007) / 10007 - 0.5) * 2 * {half} / 111, 3),
        ROUND({CENTER[1]} + (MOD(mid * 104729, 10009) / 10009 - 0.5) * 2 * {half} / 88, 3), t, t
-  FROM (SELECT DATE_SUB(@d, INTERVAL @k DAY) AS bd, {B + 1} + (n + @k * {ACTIVE}) % {args.members} AS mid,
+  FROM (SELECT DATE_SUB(@d, INTERVAL @k DAY) AS bd, {B + 1} + (n + @r * {ACTIVE}) % {args.members} AS mid,
                TIMESTAMP(DATE_SUB(@d, INTERVAL @k DAY), '10:00:00') + INTERVAL n SECOND AS t
           FROM lt_seq WHERE n < {min(ACTIVE, args.members)}) s;
 ''')
