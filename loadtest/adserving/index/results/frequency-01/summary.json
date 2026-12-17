@@ -1,0 +1,19 @@
+{
+  "start": "2026-12-14T16:37:28.371764+00:00",
+  "end": "2026-12-14T16:47:29.435891+00:00",
+  "load_exit_code": 0,
+  "category_query_executions": 2415,
+  "inserted": {
+    "WISH": 7245,
+    "PASS": 16905
+  },
+  "inserted_total": 24150,
+  "reads_per_new_swipe": 0.1,
+  "app_error_logs": 0,
+  "before": {},
+  "after": {
+    "WISH": 7245,
+    "PASS": 16905
+  },
+  "limitation": "전체 실행 구간의 SQL 실행 시도와 순증 행 수다. 동시 외부 쓰기·삭제 없이 실행하며 유지 구간 전용 비율이나 운영 비율이 아니다"
+}

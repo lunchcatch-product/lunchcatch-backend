@@ -1,0 +1,14 @@
+{
+  "feed_rate": 5,
+  "members": 1000,
+  "member_base": 30060001,
+  "wish_percent": 30,
+  "warmup_seconds": 240,
+  "ramp_seconds": 60,
+  "duration": "5m",
+  "business_date": "2026-12-15",
+  "action_assignment": "Each 10-card feed has 3 WISH and 7 PASS at 30 percent",
+  "profiles": "prod,loadtest",
+  "pool_size": 8,
+  "scope": "reduced local frequency run: original feed rate and members both divided by 10; no production p99 claim"
+}
