@@ -95,56 +95,10 @@ DELETE FROM serve_log WHERE member_id BETWEEN @lo AND @hi;
 DELETE FROM feed_visit_daily WHERE member_id BETWEEN @lo AND @hi;
 '''
 
-#
-# 시드가 적재하는 모든 표의 보조 인덱스를 적재 앞에서 지우고, 모든 적재가 끝난 뒤 표마다 한 문장(ADD INDEX 여러 개)으로 만든다(#132).
-# 행마다 흩어진 인덱스 페이지를 고치는 쓰기가 정렬해서 한 번에 쌓는 쓰기로 바뀐다. 인덱스 정의는 코드에 베끼지 않고 information_schema.STATISTICS 에서 읽는다.
-# 유일 인덱스는 남긴다. 찜의 INSERT IGNORE 가 그 인덱스로 중복을 거른다. 외래 키의 첫 열 인덱스와 표현식 인덱스도 건드리지 않는다.
-# 시드는 새로 만든 DB 에만 넣으므로 끊긴 시드를 되돌리는 길은 두지 않는다. rewind 는 지난 기록 표를 두고 기본 표만 다시 넣으므로 기본 표만 다룬다.
-# READY 표시는 인덱스를 다 만든 뒤에 한다.
-# 시드 동안 배치는 멈춘다(run.sh). 노출 릴레이가 impression_log 를 idx_imp_dispatch 로 계속 조회하므로 배치가 떠 있으면 그 인덱스를 지울 수 없다.
-#
-BASE_TABLES = ['member', 'member_profile', 'feed_filter', 'feed_filter_category', 'owner', 'store', 'store_business_hour',
-               'store_image', 'store_menu', 'campaign', 'campaign_status_log', 'point_account', 'payment', 'point_ledger',
-               'admin', 'batch_execution_log']
-HISTORY_TABLES = ['serve_log', 'impression_log', 'swipe_log', 'wishlist', 'feed_visit_daily']
-DEFER_TABLES = BASE_TABLES + (HISTORY_TABLES if args.history_days > 0 and not args.rewind else [])
-RUN_SQL = 'PREPARE p FROM @sql;\nEXECUTE p;\nDEALLOCATE PREPARE p;\n'
-
-
-def defer_alter(t, var, column_sql):
-    return (f"SET @{var} = NULL;\n"
-            f"SELECT GROUP_CONCAT({column_sql} SEPARATOR ', ') INTO @{var} FROM lt_defer_idx WHERE table_name = '{t}';\n"
-            f"SET @sql = IF(@{var} IS NULL, 'DO 0', CONCAT('ALTER TABLE {t} ', @{var}, ', ALGORITHM=INPLACE'));\n" + RUN_SQL)
-
-
-in_list = ', '.join(q(t) for t in DEFER_TABLES)
-DEFER_START = f"""-- 보조 인덱스를 적재 뒤에 만들려고 지운다
-DROP TABLE IF EXISTS lt_defer_idx;
-CREATE TABLE lt_defer_idx (table_name VARCHAR(64) NOT NULL, index_name VARCHAR(64) NOT NULL, add_clause TEXT NOT NULL, PRIMARY KEY (table_name, index_name));
-INSERT INTO lt_defer_idx
-SELECT s.TABLE_NAME, s.INDEX_NAME,
-       CONCAT('ADD INDEX `', s.INDEX_NAME, '` (',
-              GROUP_CONCAT(CONCAT('`', s.COLUMN_NAME, '`', IF(s.SUB_PART IS NULL, '', CONCAT('(', s.SUB_PART, ')')), IF(s.COLLATION = 'D', ' DESC', ''))
-                           ORDER BY s.SEQ_IN_INDEX SEPARATOR ', '), ')')
-  FROM information_schema.STATISTICS s
- WHERE s.TABLE_SCHEMA = DATABASE() AND s.TABLE_NAME IN ({in_list}) AND s.NON_UNIQUE = 1 AND s.INDEX_TYPE = 'BTREE' AND s.INDEX_NAME <> 'PRIMARY'
-   AND NOT EXISTS (SELECT 1 FROM information_schema.STATISTICS x WHERE x.TABLE_SCHEMA = s.TABLE_SCHEMA AND x.TABLE_NAME = s.TABLE_NAME
-                      AND x.INDEX_NAME = s.INDEX_NAME AND x.COLUMN_NAME IS NULL)
-   AND NOT EXISTS (SELECT 1 FROM information_schema.STATISTICS f JOIN information_schema.KEY_COLUMN_USAGE k
-                      ON k.TABLE_SCHEMA = f.TABLE_SCHEMA AND k.TABLE_NAME = f.TABLE_NAME AND k.COLUMN_NAME = f.COLUMN_NAME AND k.REFERENCED_TABLE_NAME IS NOT NULL
-                    WHERE f.TABLE_SCHEMA = s.TABLE_SCHEMA AND f.TABLE_NAME = s.TABLE_NAME AND f.INDEX_NAME = s.INDEX_NAME AND f.SEQ_IN_INDEX = 1)
- GROUP BY s.TABLE_NAME, s.INDEX_NAME;
-""" + ''.join(defer_alter(t, 'drop', "CONCAT('DROP INDEX `', index_name, '`')") for t in DEFER_TABLES)
-DEFER_END = ('SET SESSION unique_checks = 1;\nSET SESSION foreign_key_checks = 1;\n-- 보조 인덱스를 다시 만든다\n' + ''.join(defer_alter(t, 'add', 'add_clause') for t in DEFER_TABLES)
-             + 'DROP TABLE lt_defer_idx;\n')
-
 w(f'''-- 광고 서빙 부하 시험 원천 데이터(loadtest/adserving/gen_data.py 가 만든다)
 SET @d = DATE('{args.date}');
 SET @lo = {B + 1};
 SET @hi = {B + 999_999};
--- 대량 적재 동안 외래 키와 유일 검사를 끈다(MySQL 8.4 매뉴얼 10.5.5). 끝에서 켠다. 찜은 INSERT IGNORE 가 유일 인덱스로 중복을 거르므로 그 구간만 켠다
-SET SESSION foreign_key_checks = 0;
-SET SESSION unique_checks = 0;
 
 -- 1. 지우기
 DELETE FROM deduction_result WHERE campaign_id BETWEEN @lo AND @hi;
@@ -167,7 +121,6 @@ DELETE FROM feed_filter WHERE member_id BETWEEN @lo AND @hi;
 DELETE FROM member_profile WHERE member_id BETWEEN @lo AND @hi;
 DELETE FROM member WHERE member_id BETWEEN @lo AND @hi;
 
-{DEFER_START}
 -- 2. 회원 {args.members}명(온보딩을 마쳤고 중심 1km 안에 산다)
 ''')
 
@@ -326,10 +279,8 @@ SELECT sid, mid, bd, cid, cid, IF(n % 2 = 0, 'ALLOCATION', 'RELEVANCE'), n % 10 
 INSERT INTO swipe_log (serve_id, member_id, business_date, campaign_id, category_code, action, occurred_at, created_at, updated_at)
 SELECT sid, mid, bd, cid, ELT(cid % {len(CATEGORIES)} + 1, {cats}), IF(((n DIV 10) + n) % 10 < 3, 'WISH', 'PASS'),
        t + INTERVAL 3 SECOND, t + INTERVAL 3 SECOND, t + INTERVAL 3 SECOND FROM {src};
-SET SESSION unique_checks = 1;
 INSERT IGNORE INTO wishlist (member_id, campaign_id, store_id, serve_id, created_at, updated_at)
 SELECT mid, cid, cid, sid, t + INTERVAL 3 SECOND, t + INTERVAL 3 SECOND FROM {src} WHERE ((n DIV 10) + n) % 10 < 3;
-SET SESSION unique_checks = 0;
 ''')
         if k <= 7:
             half = args.area_km / 2 if args.area_km else 1.0
@@ -340,11 +291,8 @@ SELECT bd, mid, ROUND({CENTER[0]} + (MOD(mid * 7919, 10007) / 10007 - 0.5) * 2 *
                TIMESTAMP(DATE_SUB(@d, INTERVAL @k DAY), '10:00:00') + INTERVAL n SECOND AS t
           FROM lt_seq WHERE n < {min(ACTIVE, args.members)}) s;
 ''')
-    w(DEFER_END)
     w('DROP TABLE lt_digit, lt_seq;\n')
     # 지난 기록을 넣은 날과 꼴이다. rewind 가 이 날짜 이후의 행만 시험이 쓴 것으로 보고 지운다
     w("UPDATE lt_seed SET state = 'READY';\n")
-else:
-    w(DEFER_END)
 
 print('\n'.join(out))
