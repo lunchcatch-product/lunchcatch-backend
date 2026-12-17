@@ -300,6 +300,48 @@ curl -fs localhost:8081/actuator/health/readiness"
 }
 
 #
+# 몇십 분 걸리는 AWS 시드를 시작하기 전에 두 가지를 본다(#132).
+# 첫째는 API 서버와 배치 서버의 SSM 에이전트가 모두 Online 인지다. 아니면 그 서버로 보낸 시드 명령이 Undeliverable 로 실패한다(2026-12-17 시드 중에 한 번 있었다).
+# 둘째는 DB 디스크의 버스트 잔고다. 잔고가 낮으면 시드가 느리고 그 뒤 시험의 디스크도 제한되므로 90% 이상일 때 시작한다. 40분을 기다려도 오르지 않으면 경고하고 시작한다.
+# 잔고를 읽지 못하면(만든 지 얼마 안 된 DB 는 지표가 아직 없다) 기다리지 않는다.
+#
+seed_ssm_online() {
+  local on id
+  on=$(aws ssm describe-instance-information --query "InstanceInformationList[?PingStatus=='Online'].InstanceId" --output text | tr '\t\n' '  ')
+  for id in $(instances app) $(instances batch); do
+    case " $on " in *" $id "*) ;; *) return 1 ;; esac
+  done
+}
+
+seed_wait_ssm() {
+  local n=0
+  step "ssm online"
+  until seed_ssm_online; do
+    n=$((n + 1))
+    [ "$n" -le 60 ] || die "10분 안에 모든 서버의 SSM 에이전트가 Online 이 되지 않았다. aws ssm describe-instance-information 으로 서버를 확인한다"
+    sleep 10
+  done
+}
+
+seed_wait_balance() {
+  local n=0 bal now from
+  step "balance"
+  while :; do
+    now=$(python3 -c 'import datetime; print(datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"))')
+    from=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%S"))')
+    bal=$(aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name "EBSByteBalance%" --dimensions Name=DBInstanceIdentifier,Value="$PROJECT-db" \
+      --start-time "$from" --end-time "$now" --period 300 --statistics Average --query 'sort_by(Datapoints,&Timestamp)[-1].Average' --output text)
+    case "$bal" in None | "") echo "디스크 버스트 잔고를 읽지 못해 기다리지 않는다"; return 0 ;; esac
+    bal=$(printf '%s' "$bal" | awk '{printf "%.0f", $1}')
+    if [ "$bal" -ge 90 ]; then echo "디스크 버스트 잔고 ${bal}%"; return 0; fi
+    n=$((n + 1))
+    if [ "$n" -gt 40 ]; then echo "경고: 디스크 버스트 잔고가 ${bal}% 로 40분 안에 90% 에 오르지 않았다. 시드가 느릴 수 있다" >&2; return 0; fi
+    [ $((n % 5)) -ne 1 ] || echo "디스크 버스트 잔고 ${bal}%, 90% 이상이 되기를 기다린다"
+    sleep 60
+  done
+}
+
+#
 # 지난 기록을 넣는 AWS 시드는 RDS 를 잠시 낮춰 넣고 끝나면 운영과 같은 구성으로 되돌린다(#132).
 # 낮추는 것은 Multi-AZ 와 자동 백업 보존 기간이다. Multi-AZ 는 쓰기마다 대기 서버를 기다려 시드가 3배쯤 느리고, 보존 기간이 0 이면 바이너리 로그가 꺼져 적재가 빠르다.
 # 시험은 운영과 같은 구성에서 재야 하므로 되돌리는 것이 끝난 뒤에야 다음으로 간다. 보존 기간을 다시 켜면 DB 가 한 번 재시작하고 첫 백업을 돈다.
@@ -378,6 +420,8 @@ snapshot_counts"; fi
   if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then after="snapshot_counts"; long=1; fi
   stop_batches
   if [ -n "$long" ]; then
+    seed_wait_ssm
+    seed_wait_balance
     #
     # 몇십 분 걸리는 시드와 DB 를 낮추고 되돌리는 동안 API 서버의 교체를 멈춘다. 백업 보존 기간을 바꿀 때 DB 가 재시작해 헬스체크가 실패할 수 있고,
     # 교체가 켜져 있으면 ASG 가 서버를 바꿔 그 서버에서 돌던 시드 명령이 죽는다(2026-12-17 시드 중에 한 번 있었고 원인은 밝히지 못했다). 대상 그룹이 healthy 가 된 뒤에 다시 켠다
