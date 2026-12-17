@@ -334,6 +334,10 @@ campaign:
     unfinished-timeout: "${POSTER_GENERATION_UNFINISHED_TIMEOUT:15m}"
     # 정리 작업의 실행 간격이다. @Scheduled 가 읽으므로 ISO-8601 로 적는다.
     cleanup-interval: "${POSTER_GENERATION_CLEANUP_INTERVAL:PT1M}"
+    # 채택되지 않은 생성 이미지를 S3 에 두는 기간이다. 0 이하면 시작을 거부한다. 04:00 정리 작업이 그 뒤에 지운다.
+    image-retention: "${POSTER_GENERATION_IMAGE_RETENTION:7d}"
+    # 04:00 정리 작업이 한 번에 읽어 지우는 요청 수다.
+    image-cleanup-batch-size: "${POSTER_GENERATION_IMAGE_CLEANUP_BATCH_SIZE:100}"
 
 # 이미지 URL 앞에 붙는 주소다. 운영은 CloudFront 도메인이 들어온다.
 #

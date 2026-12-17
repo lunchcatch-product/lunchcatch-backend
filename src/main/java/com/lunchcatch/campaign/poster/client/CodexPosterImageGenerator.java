@@ -1,5 +1,6 @@
 package com.lunchcatch.campaign.poster.client;
 
+import com.lunchcatch.campaign.poster.PosterGenerationMetrics;
 import com.lunchcatch.campaign.poster.config.PosterGenerationProperties;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -45,13 +46,14 @@ public class CodexPosterImageGenerator implements PosterImageGenerator {
 
     private final PosterGenerationProperties properties;
     private final Path codexHome;
+    private final PosterGenerationMetrics metrics;
 
     @Autowired
-    public CodexPosterImageGenerator(PosterGenerationProperties properties) {
-        this(properties, defaultCodexHome());
+    public CodexPosterImageGenerator(PosterGenerationProperties properties, PosterGenerationMetrics metrics) {
+        this(properties, defaultCodexHome(), metrics);
     }
 
-    CodexPosterImageGenerator(PosterGenerationProperties properties, Path codexHome) {
+    CodexPosterImageGenerator(PosterGenerationProperties properties, Path codexHome, PosterGenerationMetrics metrics) {
         // 배포 프로필에서 값이 빠졌을 때 가짜로 넘어가지 않고 시작을 거부한다(#106)
         if (properties.codexCommand() == null || properties.codexCommand().isBlank()) {
             throw new IllegalStateException("campaign.poster-generation.codex-command 가 비어 있다. "
@@ -59,6 +61,7 @@ public class CodexPosterImageGenerator implements PosterImageGenerator {
         }
         this.properties = properties;
         this.codexHome = codexHome;
+        this.metrics = metrics;
     }
 
     // Codex 와 같은 규칙으로 홈을 정한다. CODEX_HOME 이 있으면 그 폴더, 없으면 사용자 홈의 .codex 다
@@ -88,6 +91,7 @@ public class CodexPosterImageGenerator implements PosterImageGenerator {
             }
             if (!process.waitFor(properties.codexTimeout().toMillis(), TimeUnit.MILLISECONDS)) {
                 log.warn("event=POSTER_CODEX_TIMEOUT timeout={}", properties.codexTimeout());
+                metrics.codexTimedOut();
                 process.destroyForcibly();
                 deleteLeftImages(workDir);
                 return Optional.empty();

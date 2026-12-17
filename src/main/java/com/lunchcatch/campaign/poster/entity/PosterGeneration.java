@@ -26,6 +26,7 @@ public class PosterGeneration extends BaseTimeEntity {
     public static final int REQUEST_ID_MAX_LENGTH = 64;
     public static final int MAX_FOOD_PHOTOS = 3;
     public static final int MAX_VENUE_PHOTOS = 2;
+    public static final int RESULT_IMAGE_KEY_MAX_LENGTH = 255;
 
     @Column(name = "campaign_id", nullable = false)
     private Long campaignId;
@@ -50,6 +51,13 @@ public class PosterGeneration extends BaseTimeEntity {
 
     @Column(name = "error_code", length = 20)
     private String errorCode;
+
+    /*
+     * 성공한 요청이 만든 이미지의 S3 키다. 실패한 요청과 이 열이 생기기 전의 요청은 NULL 이다.
+     * 보관 기간이 지나 정리 작업이 그 객체를 지우면 이 열도 비운다.
+     */
+    @Column(name = "result_image_key", length = RESULT_IMAGE_KEY_MAX_LENGTH)
+    private String resultImageKey;
 
     @Column(name = "started_at")
     private LocalDateTime startedAt;
@@ -79,6 +87,14 @@ public class PosterGeneration extends BaseTimeEntity {
         return requestId;
     }
 
+    private static String requireResultImageKey(String resultImageKey) {
+        if (resultImageKey == null || resultImageKey.isBlank() || resultImageKey.length() > RESULT_IMAGE_KEY_MAX_LENGTH) {
+            throw new IllegalArgumentException(
+                    "resultImageKey must be 1 to " + RESULT_IMAGE_KEY_MAX_LENGTH + " characters");
+        }
+        return resultImageKey;
+    }
+
     private static List<String> requirePhotos(List<String> objectKeys, int max, String name) {
         if (objectKeys == null || objectKeys.isEmpty() || objectKeys.size() > max) {
             throw new IllegalArgumentException(name + " must have 1 to " + max + " photos");
@@ -104,8 +120,9 @@ public class PosterGeneration extends BaseTimeEntity {
         this.finishedAt = now;
     }
 
-    public void succeed(LocalDateTime now) {
+    public void succeed(String resultImageKey, LocalDateTime now) {
         requireRunning();
+        this.resultImageKey = requireResultImageKey(resultImageKey);
         this.status = PosterGenerationStatus.SUCCEEDED;
         this.finishedAt = now;
     }

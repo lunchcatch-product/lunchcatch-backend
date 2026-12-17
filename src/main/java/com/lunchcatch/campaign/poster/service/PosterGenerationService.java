@@ -5,6 +5,7 @@ import com.lunchcatch.campaign.entity.Campaign;
 import com.lunchcatch.campaign.exception.CampaignErrorCode;
 import com.lunchcatch.campaign.exception.CampaignException;
 import com.lunchcatch.campaign.exception.PosterErrorCode;
+import com.lunchcatch.campaign.poster.PosterGenerationMetrics;
 import com.lunchcatch.campaign.poster.config.PosterGenerationProperties;
 import com.lunchcatch.campaign.poster.dto.PosterGenerationRequest;
 import com.lunchcatch.campaign.poster.dto.PosterGenerationResponse;
@@ -49,13 +50,14 @@ public class PosterGenerationService {
     private final Clock clock;
     private final Duration unfinishedTimeout;
     private final boolean enabled;
+    private final PosterGenerationMetrics metrics;
 
     public PosterGenerationService(
             PosterGenerationRepository generationRepository, CampaignRepository campaignRepository,
             OwnerStatusQuery ownerStatusQuery, PosterGenerationRateLimiter rateLimiter,
             PosterPromptValidator promptValidator, PosterUploadService posterUploadService,
             PosterGenerationProcessor processor, TransactionTemplate transactionTemplate, Clock clock,
-            PosterGenerationProperties properties) {
+            PosterGenerationProperties properties, PosterGenerationMetrics metrics) {
         this.generationRepository = generationRepository;
         this.campaignRepository = campaignRepository;
         this.ownerStatusQuery = ownerStatusQuery;
@@ -67,6 +69,7 @@ public class PosterGenerationService {
         this.clock = clock;
         this.unfinishedTimeout = properties.unfinishedTimeout();
         this.enabled = properties.enabled();
+        this.metrics = metrics;
     }
 
     public PosterGenerationResponse request(Long ownerId, Long campaignId, PosterGenerationRequest request) {
@@ -119,8 +122,12 @@ public class PosterGenerationService {
     @Transactional
     public int failUnfinished() {
         LocalDateTime now = LocalDateTime.now(clock);
-        return generationRepository.failUnfinishedBefore(
+        int failed = generationRepository.failUnfinishedBefore(
                 now.minus(unfinishedTimeout), PosterGenerationFailure.GENERATION_FAILED.code(), now);
+        if (failed > 0) {
+            metrics.failed(PosterGenerationFailure.GENERATION_FAILED, failed);
+        }
+        return failed;
     }
 
     /*
@@ -146,6 +153,7 @@ public class PosterGenerationService {
         if (!enabled) {
             // 끈 동안 온 요청이다. POSTER-032 는 요청이 끝난 뒤의 실패 코드라 HTTP 오류로 보내지 않고 FAILED 로 접수한다.
             generation.reject(PosterGenerationFailure.GENERATION_FAILED, LocalDateTime.now(clock));
+            metrics.failed(PosterGenerationFailure.GENERATION_FAILED);
             log.warn("event=POSTER_GENERATION_DISABLED generationId={} campaignId={}", generation.getId(), campaignId);
             return new Saved(generation, false);
         }

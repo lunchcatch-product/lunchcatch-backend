@@ -2,7 +2,10 @@ package com.lunchcatch.campaign.poster.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.lunchcatch.campaign.poster.PosterGenerationMetrics;
 import com.lunchcatch.campaign.poster.config.PosterGenerationProperties;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,12 +27,13 @@ class PosterImageGeneratorSelectionTest {
 
     @Configuration
     @EnableConfigurationProperties(PosterGenerationProperties.class)
-    @Import({CodexPosterImageGenerator.class, FakePosterImageGenerator.class})
+    @Import({CodexPosterImageGenerator.class, FakePosterImageGenerator.class, PosterGenerationMetrics.class})
     static class Beans {
     }
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(Beans.class)
+            .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
             .withPropertyValues(
                     "campaign.poster-generation.rate-limit-per-minute=3",
                     "campaign.poster-generation.rate-limit-per-day=20",
@@ -37,7 +41,9 @@ class PosterImageGeneratorSelectionTest {
                     "campaign.poster-generation.codex-timeout=180s",
                     "campaign.poster-generation.text-retries=1",
                     "campaign.poster-generation.unfinished-timeout=15m",
-                    "campaign.poster-generation.cleanup-interval=PT1M");
+                    "campaign.poster-generation.cleanup-interval=PT1M",
+                    "campaign.poster-generation.image-retention=7d",
+                    "campaign.poster-generation.image-cleanup-batch-size=100");
 
     private ApplicationContextRunner withProfile(String profile) {
         return runner.withInitializer(context -> context.getEnvironment().setActiveProfiles(profile));

@@ -23,6 +23,7 @@ import com.lunchcatch.campaign.exception.CampaignErrorCode;
 import com.lunchcatch.campaign.exception.CampaignException;
 import com.lunchcatch.campaign.exception.PosterErrorCode;
 import com.lunchcatch.campaign.exception.PosterGenerationRateLimitedException;
+import com.lunchcatch.campaign.poster.PosterGenerationMetrics;
 import com.lunchcatch.campaign.poster.config.PosterGenerationProperties;
 import com.lunchcatch.campaign.poster.dto.PosterGenerationRequest;
 import com.lunchcatch.campaign.poster.dto.PosterGenerationResponse;
@@ -35,6 +36,7 @@ import com.lunchcatch.global.config.ClockConfig;
 import com.lunchcatch.global.entity.BaseTimeEntity;
 import com.lunchcatch.owner.contract.OwnerAccountStatus;
 import com.lunchcatch.owner.contract.OwnerStatusQuery;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.lang.reflect.Field;
 import java.time.Clock;
 import java.time.Duration;
@@ -76,6 +78,7 @@ class PosterGenerationServiceTest {
     @Mock private PosterGenerationProcessor processor;
     @Mock private TransactionTemplate transactionTemplate;
 
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private PosterGenerationService service;
 
     @BeforeEach
@@ -92,9 +95,10 @@ class PosterGenerationServiceTest {
 
     private PosterGenerationService serviceWith(boolean enabled) {
         PosterGenerationProperties properties = new PosterGenerationProperties(enabled, 3, 20, 1, "codex",
-                Duration.ofSeconds(180), 1, 80f, Duration.ofMinutes(15), Duration.ofMinutes(1));
+                Duration.ofSeconds(180), 1, 80f, Duration.ofMinutes(15), Duration.ofMinutes(1), Duration.ofDays(7), 100);
         return new PosterGenerationService(generationRepository, campaignRepository, ownerStatusQuery, rateLimiter,
-                promptValidator, posterUploadService, processor, transactionTemplate, CLOCK, properties);
+                promptValidator, posterUploadService, processor, transactionTemplate, CLOCK, properties,
+                new PosterGenerationMetrics(registry, properties));
     }
 
     @Test
@@ -120,6 +124,7 @@ class PosterGenerationServiceTest {
         verify(posterUploadService).validatePhotoKey(CAMPAIGN_ID, FOOD_KEY);
         verify(posterUploadService).validatePhotoKey(CAMPAIGN_ID, VENUE_KEY);
         verify(posterUploadService, never()).verifyUploadedPhoto(anyLong(), anyString());
+        assertThat(registry.counter(PosterGenerationMetrics.GENERATION, "result", "POSTER-032").count()).isEqualTo(1);
     }
 
     @Test
@@ -429,6 +434,16 @@ class PosterGenerationServiceTest {
         when(generationRepository.failUnfinishedBefore(NOW.minusMinutes(15), "POSTER-032", NOW)).thenReturn(2);
 
         assertThat(service.failUnfinished()).isEqualTo(2);
+        assertThat(registry.counter(PosterGenerationMetrics.GENERATION, "result", "POSTER-032").count()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("끝낼 요청이 없으면 실패 건수를 늘리지 않는다")
+    void 끝낼_요청이_없으면_세지_않는다() {
+        when(generationRepository.failUnfinishedBefore(NOW.minusMinutes(15), "POSTER-032", NOW)).thenReturn(0);
+
+        assertThat(service.failUnfinished()).isZero();
+        assertThat(registry.counter(PosterGenerationMetrics.GENERATION, "result", "POSTER-032").count()).isZero();
     }
 
     private PosterGenerationRequest request(String prompt) {

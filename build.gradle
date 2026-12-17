@@ -319,6 +319,13 @@ tasks.register('integrationTest', Test) {
     testClassesDirs = sourceSets.integrationTest.output.classesDirs
     classpath = sourceSets.integrationTest.runtimeClasspath
     shouldRunAfter tasks.named('test')
+    /*
+     * 커버리지 게이트와 Sonar 는 단위 테스트의 test.exec 만 읽는다 (BLD-1-04).
+     * 통합 테스트의 실행 기록은 어디서도 쓰지 않는데 에이전트가 붙으면 컨텍스트 기동이 느려진다.
+     */
+    jacoco {
+        enabled = false
+    }
 }
 
 /*
