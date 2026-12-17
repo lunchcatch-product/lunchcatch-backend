@@ -90,7 +90,7 @@ switch -> [API 서버 2대로 -> reset -> prepare -> 측정] -> 멈춤 -> [API �
 |---|---|
 | 실행 상한 | 데우기, 램프업, 유지에 1분을 더한 시간이 부하 생성기 명령의 상한(`LOADGEN_TIMEOUT`, 1800초)을 넘는다. 넘으면 30분째에 명령이 끊겨 회차가 무효가 된다 |
 | 회원 범위 | 시작 번호부터 `RUN_MEMBERS` 명이 시드에 다 있지 않다. 없으면 피드 요청이 모두 4xx 다 |
-| DB 의 EBS 대역폭 잔고 | RDS 의 `EBSByteBalance%` 가 `LT_EBS_MIN`(30%)보다 낮다 |
+| DB 의 EBS 대역폭 잔고 | RDS 의 `EBSByteBalance%` 가 `LT_EBS_MIN`(47%)보다 낮다 |
 
 **DB 의 EBS 대역폭 잔고가 한 환경에서 돌 수 있는 회차 수를 정한다.** 부하 시험 DB(db.t4g.micro)는 최대 대역폭을 24시간에 한 번 30분 남짓만 낸다(AWS RDS 인스턴스 사양표의 각주). 잔고가 바닥나면 기준 대역폭으로 묶여 `COMMIT` 까지 수십 초가 걸린다. 2026-11-30 에 잔고 6% 에서 회차를 걸자 418초짜리 쿼리가 나오고 DB 가 응답하지 않아 Multi-AZ 장애 조치가 일어났다.
 
@@ -156,6 +156,9 @@ AWS_PROFILE=<프로필> loadtest/adserving/run.sh capacity cap1 --sha <sha> --se
 |---|---|
 | `remote`, `instance`, `instances` | 역할로 서버를 찾아 SSM 으로 스크립트를 보내고 끝날 때까지 기다린다 |
 | `reset_state` | 회차의 출발점을 만든다. 앱의 데이터베이스를 다시 만들고 앱과 배치를 다시 띄워 Flyway 가 표와 기준 데이터를 처음부터 만들게 한 뒤 Valkey 를 비운다. 도메인의 `reset` 은 이것을 부른 뒤 자기 시드를 넣는다(#1296) |
+| `wait_ssm_online`, `check_db_balance` | 몇십 분 걸리는 AWS 시드를 시작하기 전에 본다. 서버의 SSM 에이전트가 모두 `Online` 인지 10분 안에 보고, 아니면 멈춘다. DB 디스크의 버스트 잔고가 시드가 쓸 만큼(표 하나에 넣는 행 100만 개당 2.3%p)과 다음 회차의 점검 기준 `LT_EBS_MIN` 을 더한 값 이상인지 본다. 모자라면 쉬는 동안 시간당 6%p 쯤 회복하는 만큼 기다리고, 60분 안에 오르지 않을 만큼 모자라면 경고하고 진행한다. 잔고 지표가 아직 없는 새 DB 는 알리고 넘어간다(#132) |
+| `db_lower`, `db_restore`, `db_wait`, `db_state` | 몇십 분 걸리는 시드 동안 RDS 의 Multi-AZ 와 자동 백업 보존 기간을 낮추고(`db_lower`) 끝나면 원래 값으로 되돌려 `available` 이 될 때까지 기다린다(`db_restore`). Multi-AZ 는 쓰기마다 대기 서버를 기다려 시드가 3배쯤 느리고, 보존 기간 0 은 바이너리 로그를 꺼 적재를 빠르게 한다. 시험은 운영과 같은 구성에서 재야 하므로 되돌린 뒤에 다음 단계로 간다. 되돌릴 값은 낮추기 전에 SSM `/<프로젝트>/seed-db-original` 에 적고 복원이 끝나면 지운다. 시드가 중간에 죽어도 다음 시드가 그 값으로 되돌린다. 호출하는 쪽은 낮추는 동안 `SCALING_PAUSE` 로 API 서버 교체를 멈추고 시드가 끝나면 `resume_replace_when_healthy` 로 켠다. 시드 명령의 종료를 확인하지 못해 코드 75 로 멈추면 DB 를 낮춘 채 두므로, 명령이 모두 끝났는지 본 뒤 다시 `reset` 한다(#132) |
+| `db_metrics` | 시드 시작 이후 DB 의 디스크 잔고, 쓰기와 읽기 처리량, IOPS, 쓰기 지연, CPU, 남은 저장 공간을 5분 평균으로 출력한다. 시드 시간과 함께 결과 문서에 적는다(#132) |
 | `loadgen` | 부하 생성기에서 스크립트를 돌린다. 스크립트는 `BASE_URL`, `JWT`, `OUT` 을 쓴다 |
 | `metrics` | 회차 구간의 앱, DB, 캐시, 부하 생성기 지표를 모은다 |
 | `prom_metrics` | 표준 입력으로 받은 `이름 PromQL` 줄들을 그 구간으로 Prometheus 에 묻는다(`metrics` 와 `after_run` 이 쓴다) |

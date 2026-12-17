@@ -299,107 +299,6 @@ curl -fs localhost:8081/actuator/health/readiness"
   done
 }
 
-#
-# 몇십 분 걸리는 AWS 시드를 시작하기 전에 두 가지를 본다(#132).
-# 첫째는 API 서버와 배치 서버의 SSM 에이전트가 모두 Online 인지다. 아니면 그 서버로 보낸 시드 명령이 Undeliverable 로 실패한다(2026-12-17 시드 중에 한 번 있었다).
-# 둘째는 DB 디스크의 버스트 잔고다. 잔고가 낮으면 시드가 느리고 그 뒤 시험의 디스크도 제한되므로 90% 이상일 때 시작한다. 40분을 기다려도 오르지 않으면 경고하고 시작한다.
-# 잔고를 읽지 못하면(만든 지 얼마 안 된 DB 는 지표가 아직 없다) 기다리지 않는다.
-#
-seed_ssm_online() {
-  local on id
-  on=$(aws ssm describe-instance-information --query "InstanceInformationList[?PingStatus=='Online'].InstanceId" --output text | tr '\t\n' '  ')
-  for id in $(instances app) $(instances batch); do
-    case " $on " in *" $id "*) ;; *) return 1 ;; esac
-  done
-}
-
-seed_wait_ssm() {
-  local n=0
-  step "ssm online"
-  until seed_ssm_online; do
-    n=$((n + 1))
-    [ "$n" -le 60 ] || die "10분 안에 모든 서버의 SSM 에이전트가 Online 이 되지 않았다. aws ssm describe-instance-information 으로 서버를 확인한다"
-    sleep 10
-  done
-}
-
-seed_wait_balance() {
-  local n=0 bal now from
-  step "balance"
-  while :; do
-    now=$(python3 -c 'import datetime; print(datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"))')
-    from=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%S"))')
-    bal=$(aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name "EBSByteBalance%" --dimensions Name=DBInstanceIdentifier,Value="$PROJECT-db" \
-      --start-time "$from" --end-time "$now" --period 300 --statistics Average --query 'sort_by(Datapoints,&Timestamp)[-1].Average' --output text)
-    case "$bal" in None | "") echo "디스크 버스트 잔고를 읽지 못해 기다리지 않는다"; return 0 ;; esac
-    bal=$(printf '%s' "$bal" | awk '{printf "%.0f", $1}')
-    if [ "$bal" -ge 90 ]; then echo "디스크 버스트 잔고 ${bal}%"; return 0; fi
-    n=$((n + 1))
-    if [ "$n" -gt 40 ]; then echo "경고: 디스크 버스트 잔고가 ${bal}% 로 40분 안에 90% 에 오르지 않았다. 시드가 느릴 수 있다" >&2; return 0; fi
-    [ $((n % 5)) -ne 1 ] || echo "디스크 버스트 잔고 ${bal}%, 90% 이상이 되기를 기다린다"
-    sleep 60
-  done
-}
-
-#
-# 지난 기록을 넣는 AWS 시드는 RDS 를 잠시 낮춰 넣고 끝나면 운영과 같은 구성으로 되돌린다(#132).
-# 낮추는 것은 Multi-AZ 와 자동 백업 보존 기간이다. Multi-AZ 는 쓰기마다 대기 서버를 기다려 시드가 3배쯤 느리고, 보존 기간이 0 이면 바이너리 로그가 꺼져 적재가 빠르다.
-# 시험은 운영과 같은 구성에서 재야 하므로 되돌리는 것이 끝난 뒤에야 다음으로 간다. 보존 기간을 다시 켜면 DB 가 한 번 재시작하고 첫 백업을 돈다.
-# 되돌릴 값은 낮추기 전에 SSM 에 적어 둔다. 시드가 중간에 죽어도 다음 시드가 그 값으로 되돌린다.
-#
-SEED_DB_PARAM="/$PROJECT/seed-db-original"
-
-seed_db_state() {
-  aws rds describe-db-instances --db-instance-identifier "$PROJECT-db" \
-    --query 'DBInstances[0].[DBInstanceStatus,MultiAZ,BackupRetentionPeriod,length(PendingModifiedValues)]' --output text | tr '\t' ' '
-}
-
-# 인자는 기다릴 Multi-AZ(True 또는 False)와 보존 기간이다. 변경을 요청한 직후에는 modifying 으로 넘어가기 전의 available 이 보여 한 번 쉬고, 두 번 연달아 맞아야 끝낸다
-seed_db_wait() {
-  local want="available $1 $2 0" n=0 ok=0
-  sleep 60
-  while [ "$n" -lt 180 ]; do
-    if [ "$(seed_db_state)" = "$want" ]; then
-      ok=$((ok + 1))
-      [ "$ok" -lt 2 ] || return 0
-    else
-      ok=0
-    fi
-    n=$((n + 1))
-    sleep 20
-  done
-  return 1
-}
-
-seed_db_lower() {
-  local cur saved
-  step "db lower"
-  cur=$(aws rds describe-db-instances --db-instance-identifier "$PROJECT-db" --query 'DBInstances[0].[MultiAZ,BackupRetentionPeriod]' --output text | tr '\t' ':')
-  saved=$(aws ssm get-parameter --name "$SEED_DB_PARAM" --query Parameter.Value --output text 2> /dev/null || true)
-  if [ -n "$saved" ]; then
-    echo "이전 시드가 되돌리지 못하고 끝났다. 그때 적어 둔 값($saved)이 원래 값이라 그대로 둔다"
-  else
-    aws ssm put-parameter --name "$SEED_DB_PARAM" --type String --overwrite --value "$cur" > /dev/null
-  fi
-  echo "DB 를 Multi-AZ 끔, 백업 보존 0 으로 낮춘다(지금 $cur)"
-  aws rds modify-db-instance --db-instance-identifier "$PROJECT-db" --no-multi-az --backup-retention-period 0 --apply-immediately > /dev/null
-  seed_db_wait False 0 || die "RDS 가 60분 안에 Multi-AZ 끔, 백업 0 이 되지 않았다. aws rds describe-db-instances 로 상태를 본다"
-}
-
-seed_db_restore() {
-  local saved multi keep flag
-  step "db restore"
-  saved=$(aws ssm get-parameter --name "$SEED_DB_PARAM" --query Parameter.Value --output text 2> /dev/null || true)
-  [ -n "$saved" ] || die "되돌릴 값($SEED_DB_PARAM)이 없다. RDS 의 Multi-AZ 와 백업 보존 기간을 직접 확인해 되돌린다"
-  multi="${saved%%:*}"
-  keep="${saved##*:}"
-  if [ "$multi" = True ]; then flag=--multi-az; else flag=--no-multi-az; fi
-  echo "DB 를 원래 값(Multi-AZ $multi, 백업 보존 $keep)으로 되돌린다"
-  aws rds modify-db-instance --db-instance-identifier "$PROJECT-db" "$flag" --backup-retention-period "$keep" --apply-immediately > /dev/null
-  seed_db_wait "$multi" "$keep" || die "RDS 가 60분 안에 원래 값으로 돌아오지 않았다. 되돌릴 값은 $SEED_DB_PARAM 에 남아 있다. aws rds describe-db-instances 로 상태를 본다"
-  aws ssm delete-parameter --name "$SEED_DB_PARAM" > /dev/null
-}
-
 seed() {
   step seed
   local shape
@@ -416,12 +315,15 @@ snapshot_counts"; fi
     start_batches
     return
   fi
-  local after="" long="" rc=0 apps
+  local after="" long="" rc=0 apps t0
   if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then after="snapshot_counts"; long=1; fi
   stop_batches
   if [ -n "$long" ]; then
-    seed_wait_ssm
-    seed_wait_balance
+    wait_ssm_online
+    # 시드가 쓰는 잔고는 넣는 행 수에 비례한다. 표 하나에 100만 행당 2.3%p 로 잡았다(2026-12-17 에 표마다 600만 행을 넣었을 때 11 ~ 14%p).
+    # 그 뒤 첫 회차가 run_precheck 를 지나려면 LT_EBS_MIN 이 남아야 한다
+    check_db_balance $((LT_EBS_MIN + SEED_HISTORY_DAYS * SEED_HISTORY_ROWS * 23 / 10000000)) "이 시드와 다음 회차"
+    t0=$(utc_iso "$(date +%s)")
     #
     # 몇십 분 걸리는 시드와 DB 를 낮추고 되돌리는 동안 API 서버의 교체를 멈춘다. 백업 보존 기간을 바꿀 때 DB 가 재시작해 헬스체크가 실패할 수 있고,
     # 교체가 켜져 있으면 ASG 가 서버를 바꿔 그 서버에서 돌던 시드 명령이 죽는다(2026-12-17 시드 중에 한 번 있었고 원인은 밝히지 못했다). 대상 그룹이 healthy 가 된 뒤에 다시 켠다
@@ -429,7 +331,7 @@ snapshot_counts"; fi
     apps=$(instances app)
     # shellcheck disable=SC2086
     aws autoscaling suspend-processes --auto-scaling-group-name "$PROJECT-app" --scaling-processes $SCALING_PAUSE
-    seed_db_lower
+    db_lower
   fi
   # remote 는 실패하면 종료하므로 하위 셸에서 불러 실패를 받는다
   ( remote "$(instance app)" "$SEED_TIMEOUT" "set -euo pipefail
@@ -454,11 +356,13 @@ select 'batch', status from batch_execution_log where business_date = '\$D' and 
     exit 75
   fi
   if [ -n "$long" ]; then
-    seed_db_restore
+    db_restore
     if [ "$rc" -ne 0 ]; then
       resume_replace_when_healthy "$apps"
       exit "$rc"
     fi
+    echo "시드 시작 이후 DB 지표(5분 평균, 한국 시각)"
+    db_metrics "$t0"
   fi
   [ "$rc" -eq 0 ] || exit "$rc"
   start_batches
