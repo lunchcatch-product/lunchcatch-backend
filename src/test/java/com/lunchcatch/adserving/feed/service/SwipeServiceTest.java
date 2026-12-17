@@ -20,7 +20,6 @@ import com.lunchcatch.adserving.feed.dto.SwipeRequest;
 import com.lunchcatch.adserving.feed.dto.SwipeResponse;
 import com.lunchcatch.adserving.feed.entity.SwipeLog;
 import com.lunchcatch.adserving.feed.entity.SwipeLogId;
-import com.lunchcatch.adserving.feed.repository.FeedStateRepository;
 import com.lunchcatch.adserving.feed.repository.SwipeLogRepository;
 import com.lunchcatch.adserving.wishlist.entity.Wishlist;
 import com.lunchcatch.adserving.wishlist.repository.WishlistRepository;
@@ -52,9 +51,8 @@ class SwipeServiceTest {
     private final AdCandidateRepository adCandidateRepository = mock(AdCandidateRepository.class);
     private final ExclusionRepository exclusionRepository = mock(ExclusionRepository.class);
     private final WishlistService wishlistService = mock(WishlistService.class);
-    private final FeedStateRepository feedStateRepository = mock(FeedStateRepository.class);
     private final SwipeService service = new SwipeService(swipeLogRepository, wishlistRepository, wishlistService,
-            adCandidateRepository, exclusionRepository, feedStateRepository, Clock.fixed(NOW, ClockConfig.ZONE));
+            adCandidateRepository, exclusionRepository, Clock.fixed(NOW, ClockConfig.ZONE));
 
     private static SwipeRequest request(SwipeAction action) {
         return new SwipeRequest(SERVE_ID.toString(), 101L, action.name(), OffsetDateTime.parse("2026-10-01T10:15:34.020+09:00"));
@@ -89,12 +87,10 @@ class SwipeServiceTest {
         assertThat(wish.getValue().getCampaignId()).isEqualTo(101L);
         assertThat(wish.getValue().getStoreId()).isEqualTo(1101L);
         assertThat(wish.getValue().getServeId()).isEqualTo(SERVE_ID);
-        // 30일 찜이 바뀌어 피드가 다음에 DB 에서 다시 세게 한다(#1042 결정 4)
-        verify(feedStateRepository).evictWishes(TODAY, MEMBER_ID);
     }
 
     @Test
-    void 스와이프에는_당일_광고_후보의_업종과_한국_시각의_넘긴_시각을_남긴다() {
+    void 스와이프에는_그날_후보의_업종과_한국_시각의_넘긴_시각을_남긴다() {
         service.swipe(MEMBER_ID, request(SwipeAction.WISH));
 
         SwipeLog log = savedSwipe();
@@ -114,7 +110,6 @@ class SwipeServiceTest {
         verify(wishlistRepository, never()).insertIgnore(any());
         assertThat(savedSwipe().getAction()).isEqualTo(SwipeAction.PASS);
         verify(exclusionRepository).add(TODAY, MEMBER_ID, 101L, NOW);
-        verify(feedStateRepository, never()).evictWishes(any(), any());
     }
 
     @Test
@@ -139,7 +134,7 @@ class SwipeServiceTest {
     }
 
     @Test
-    void 당일_광고_후보에_없는_캠페인이면_ADSERVING_004_이고_아무것도_남기지_않는다() {
+    void 오늘_후보에_없는_캠페인이면_ADSERVING_004_이고_아무것도_남기지_않는다() {
         when(adCandidateRepository.findByIdBusinessDateAndIdCampaignId(TODAY, 101L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.swipe(MEMBER_ID, request(SwipeAction.WISH)))

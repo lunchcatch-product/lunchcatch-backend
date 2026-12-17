@@ -67,7 +67,7 @@ class WishlistCampaignEndedIntegrationTest extends AbstractAdservingIntegrationT
         redisTemplate.delete("adserving:exclusion:2026-10-01:" + MEMBER_ID);
     }
 
-    // 끝난 캠페인도 당일 광고 후보 행은 남는다(PAUSED). 찜은 그 행이 있는지만 본다(#379)
+    // 끝난 캠페인도 그날 후보 행은 남는다(PAUSED). 찜은 그 행이 있는지만 본다(#379)
     private void pausedCandidate(long campaignId) {
         jdbcTemplate.update("""
                 INSERT INTO ad_candidate (business_date, campaign_id, store_id, store_name, category_code,
