@@ -234,11 +234,18 @@ jobs:
           if-no-files-found: ignore
 
   # 통합 테스트. Testcontainers 가 MySQL 8.4 와 Valkey 9 를 띄우므로 러너의 도커가 필요하다.
+  #
+  # 클래스를 해시로 둘로 나눠 러너 둘이 나눠 돈다. 샤드는 서로의 DB 를 보지 않는다.
+  # G-BUILD 는 matrix 전체의 결과를 한 값으로 받아서 하나라도 실패하면 실패한다.
   integration:
-    name: 통합 테스트
+    name: 통합 테스트 ${{ matrix.shard }}
     needs: pre
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
     steps:
       - name: 체크아웃
         if: needs.pre.outputs.build_unaffected != 'true'
@@ -260,7 +267,7 @@ jobs:
 
       - name: 통합 테스트
         if: needs.pre.outputs.build_unaffected != 'true'
-        run: ./gradlew integrationTest --no-daemon
+        run: ./gradlew integrationTest -PintegrationShardCount=2 -PintegrationShardIndex=${{ matrix.shard }} --no-daemon
 
       # 판정하지 않는 스텝이다. 깨진 빌드의 원인을 로컬 재현 없이 보려고 올려 둔다 (BLD-2-05).
       #
@@ -276,7 +283,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: test-reports-integration
+          name: test-reports-integration-${{ matrix.shard }}
           path: |
             build/reports/tests/
           retention-days: 7
