@@ -198,7 +198,7 @@ sequenceDiagram
 
 **유효 노출은 이벤트로 받지 않는다(#1500).** 노출마다 `event_log`에 한 행을 쓰면 노출 유입 중 DB 쓰기 시간의 33% 를 차지했다(#1473, 노출 초당 1,000건). 노출이 필요한 집계는 광고 서빙의 `AdservingStatsQueryService`로 읽는다. 캠페인 리포트와 퍼널 지표는 그 조회의 건수를 쓰고, 활성 회원은 그 조회의 회원 ID 를 쓴다. 이미 쌓인 `impression` 행은 보존 기간 삭제에 맡긴다. 그동안 활성 회원 쿼리가 그 행을 걸러, 지난 날짜를 다시 집계해도 노출 회원의 원천은 광고 서빙 하나다. `chk_event_log_event_type`의 `impression` 값도 그 행 때문에 남긴다.
 
-**스와이프도 이벤트로 받지 않는다(#33).** `event_log`의 `wish`, `pass` 행은 광고 서빙 `swipe_log`의 사본이었다. 광고 서빙이 `swipe_log`를 재집계 한계와 같은 13개월 보관하고 찜과 패스 수, 회원별 찜 수, 스와이프한 회원 ID 를 `AdservingStatsQueryService`로 내주므로 사본이 필요 없다. 이미 쌓인 `wish`, `pass` 행은 보존 기간 삭제에 맡긴다. 그동안 활성 회원 쿼리가 그 행을 거르고, `chk_event_log_event_type`의 두 값도 그 행 때문에 남긴다. `SwipedEvent`의 발행은 광고 서빙이 정하므로 받는 곳이 없어도 그대로 둔다.
+**스와이프도 이벤트로 받지 않는다(#33).** `event_log`의 `wish`, `pass` 행은 광고 서빙 `swipe_log`의 사본이었다. 광고 서빙이 `swipe_log`를 재집계 한계와 같은 13개월 보관하고 찜과 패스 수, 회원별 찜 수, 스와이프한 회원 ID 를 `AdservingStatsQueryService`로 내주므로 사본이 필요 없다. 이미 쌓인 `wish`, `pass` 행은 보존 기간 삭제에 맡긴다. 그동안 활성 회원 쿼리가 그 행을 거르고, `chk_event_log_event_type`의 두 값도 그 행 때문에 남긴다. 광고 서빙도 스와이프 이벤트를 발행하지 않는다.
 
 ```mermaid
 sequenceDiagram
