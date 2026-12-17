@@ -278,7 +278,8 @@ if [ "$rc" -eq 75 ]; then
 fi
 [ "${SEED_LOWER_DB:-0}" != 1 ] || db_restore
 echo "적재 시작 이후 DB 지표(5분 평균, 한국 시각)"
-db_metrics "$t0"
+# 지표는 결과 문서에 적을 값이라 읽지 못해도 교체를 켜고 판정까지 간다. 읽지 못한 지표는 그 줄이 비고 aws 의 오류가 찍힌다
+db_metrics "$t0" || true
 resume_replace_when_healthy "$apps"
 [ "$rc" -eq 0 ] || die "지난 과금 기록을 다 넣지 못했다($rc). 넣은 날짜가 남아 다시 부르면 already_loaded 로 멈춘다. 규모 시드를 다시 넣거나 스냅샷으로 DB 를 다시 만든 뒤 부른다"
 check_epilogue "$epilogue"
