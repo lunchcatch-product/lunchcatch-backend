@@ -1,7 +1,6 @@
 package com.lunchcatch.adserving.feed.service;
 
 import com.lunchcatch.adserving.contract.SwipeAction;
-import com.lunchcatch.adserving.contract.SwipedEvent;
 import com.lunchcatch.adserving.engine.entity.AdCandidate;
 import com.lunchcatch.adserving.engine.exception.CandidateErrorCode;
 import com.lunchcatch.adserving.engine.exception.CandidateException;
@@ -21,7 +20,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 /*
@@ -33,15 +31,11 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class SwipeService {
 
-    // 같은 스와이프가 다시 처리돼도 분석이 하나로 거르게 스와이프의 중복 키 (serveId, 사용자) 로 만든다.
-    private static final String EVENT_ID_PREFIX = "swipe:";
-
     private final SwipeLogRepository swipeLogRepository;
     private final WishlistRepository wishlistRepository;
     private final WishlistService wishlistService;
     private final AdCandidateRepository adCandidateRepository;
     private final ExclusionRepository exclusionRepository;
-    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     public SwipeResponse swipe(Long memberId, SwipeRequest request) {
@@ -57,18 +51,11 @@ public class SwipeService {
         AdCandidate candidate = adCandidateRepository.findByIdBusinessDateAndIdCampaignId(today, request.campaignId())
                 .orElseThrow(() -> new CandidateException(CandidateErrorCode.CAMPAIGN_NOT_SERVING));
 
-        Long wishId = null;
         boolean wishCreated = false;
         if (request.swipeAction() == SwipeAction.WISH) {
             wishCreated = wishlistRepository.insertIgnore(
                     Wishlist.fromFeed(memberId, candidate.getCampaignId(), candidate.getStoreId(), serveId));
             wishlistService.endIfCampaignEnded(candidate.getCampaignId());
-            /*
-             * 이미 찜한 캠페인이면 넣기가 무시되므로 다시 읽어 그 찜의 id 를 싣는다.
-             * 그사이 같은 사용자의 찜 삭제가 커밋됐으면 읽을 찜이 없어 id 없이 이어 간다(#783).
-             */
-            wishId = wishlistRepository.findByMemberIdAndCampaignId(memberId, candidate.getCampaignId())
-                    .map(Wishlist::getId).orElse(null);
         }
         SwipeLog log = SwipeLog.of(serveId, memberId, today, candidate.getCampaignId(), candidate.getCategoryCode(),
                 request.swipeAction(), request.occurredAt().atZoneSameInstant(ClockConfig.ZONE).toLocalDateTime());
@@ -84,13 +71,6 @@ public class SwipeService {
         }
         // 기록이 커밋된 뒤에 넣는다. Valkey 는 되돌릴 수 없어 기록보다 먼저 넣으면 실패한 스와이프도 피드에서 빠진다
         exclusionRepository.add(today, memberId, candidate.getCampaignId(), now);
-        /*
-         * 분석에 넘길 일을 커밋 전에 기록해 두지 않는다(장애 처리 가이드 "롤백 안 되는 효과"의 기본을 벗어난다).
-         * 퍼널은 유실을 허용하고 스와이프 수는 swipe_log 로 다시 센다(아키텍처 설계 2.4).
-         * 트랜잭션 밖에서 기록이 이미 커밋된 뒤라 수신자는 fallbackExecution 을 켜야 받는다.
-         */
-        eventPublisher.publishEvent(new SwipedEvent(EVENT_ID_PREFIX + serveId + ":" + memberId, log.getOccurredAt(),
-                memberId, candidate.getCampaignId(), candidate.getStoreId(), serveId, request.swipeAction(), wishId));
         return new SwipeResponse(true);
     }
 }
