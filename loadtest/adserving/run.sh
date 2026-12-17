@@ -458,7 +458,7 @@ reset_round() {
     kept=$(db_run "$COUNTS_SH
 seeded_state" | awk 'NF' | tail -1) || { echo "시드 상태를 읽지 못해 전체 reset 으로 간다" >&2; kept=""; }
   fi
-  # 시드 날이 오늘이 아니면 다시 만든다. 영업일이 바뀌면 전날의 배치 기록이 남고 보관 기간이 지난 접속 위치가 빠지며, 30일의 창이 하루 밀린다
+  # 시드 날이 오늘이 아니면 다시 만든다. 영업일이 바뀌면 전날의 배치 기록이 남고 보관 기간이 지난 접속 위치가 빠지며, 지난 기록의 창이 하루 밀린다
   want="$(seed_shape)|$(TZ=Asia/Seoul date +%F)"
   slide_days=""
   if [ -n "$kept" ] && [ "$kept" != "$want" ] && [ "${kept%|*}" = "${want%|*}" ]; then
