@@ -174,6 +174,26 @@ AWS_PROFILE=<프로필> ./scripts/member-env.sh down
 - 행 수 대조는 하지 않는다(#1357, 작성자가 2026-11-25 대화에서 정했다). 처음에는 측정 3회 뒤 정산에 넘긴 유효 노출 수와 과금 판정 수, `BILLED` 판정 수와 원장의 차감 수를 견줬다(#1306). #1294 로 묶음 차감이 원장에 노출마다의 차감을 쓰지 않아 develop 커밋의 버전은 늘 어긋나고, 피드 서빙 시험은 노출이 없어 늘 0 이었다. 돈의 정합성은 정산의 대사 배치가 본다. 행 수 자체는 `rows` 로 따로 볼 수 있다
 - 모든 버전이 5장의 대역 하나를 쓴다
 
+### 다시 만든 버전
+
+옛 버전(노출 수집 v1 ~ v4, 피드 서빙 v1 ~ v3)은 그 버전 태그의 광고 서빙 코드와 마이그레이션을 develop 위에 다시 얹어 브랜치로 둔다. 광고 서빙 밖의 도메인은 모든 버전이 develop 의 것을 쓰므로 버전마다 달라지는 것은 광고 서빙뿐이다. 이 브랜치는 develop 에 병합하지 않고 이미지를 만들어 재는 데만 쓴다.
+
+같은 코드에 이름이 둘인 버전이 있어 브랜치는 여섯 개다. 노출 수집 v3b 는 피드 서빙 v1 과, v3c 는 피드 서빙 v2 와, v4 는 피드 서빙 v3 와 같은 코드다.
+
+| 브랜치 | 커밋 | 버전 이름 | 광고 서빙 코드를 가져온 태그 | 광고 서빙 마이그레이션 | 스냅샷 수준 |
+|---|---|---|---|---|---|
+| `rebuild/136-imp-v1` | `1aea2ae6` | 노출 수집 v1 | `adserving-impression-v1` | V7 | V7 |
+| `rebuild/136-imp-v2` | `b1002478` | 노출 수집 v2 | `adserving-impression-v2` | V8 | V8 |
+| `rebuild/136-imp-v3` | `b2d264c0` | 노출 수집 v3 | `adserving-impression-v3` | V8 | V8 |
+| `rebuild/136-serving-v1` | `9b96b5e3` | 노출 수집 v3b, 피드 서빙 v1 | `adserving-feed-serving-v1` | V8 | V8 |
+| `rebuild/136-serving-v2` | `77a75540` | 노출 수집 v3c, 피드 서빙 v2 | `adserving-feed-serving-v2` | V8 | V8 |
+| `rebuild/136-serving-v3` | `0dc22349` | 노출 수집 v4, 피드 서빙 v3 | `adserving-feed-serving-v3` | V9 | V9 |
+
+- 분석이 받던 `ImpressionServedEvent` 와 `SwipedEvent` 는 develop 에서 받는 곳이 없어졌으므로 발행을 뺐다. 그 버전 태그에 없는 develop 의 시험(마이그레이션 V10 이상의 인덱스, 충전 재예약)은 지웠다
+- 이미지는 `이미지 공개` 워크플로에 그 브랜치의 커밋을 주어 만든다
+- k6 시나리오는 앱과 같은 커밋에서 받으므로 브랜치마다 달라진다. 버전끼리 같은 시나리오로 재려면 모든 버전에 `LOADTEST_REF` 로 같은 커밋을 준다
+- 스냅샷은 마이그레이션 수준마다 하나를 둔다. 수준이 같은 버전은 한 스냅샷을 나눠 쓰고, 노출 로그에 `dispatched_at` 이 없는 V7 은 `SEED_NO_DISPATCH=1` 로 시드한다
+
 ### 측정 순서
 
 #1088 재측정의 버전과 순서, 버전마다의 커밋과 인자는 측정 계획 [`loadtest/adserving/plans/1088-remeasure.plan`](../../../../loadtest/adserving/plans/1088-remeasure.plan) 이 갖는다(#1307). `run.sh plan <계획 파일>` 을 부를 때마다 다음 걸음 하나를 간다. 돌리는 법은 [`loadtest/README.md`](../../../../loadtest/README.md#측정-계획) 의 측정 계획 절이 갖는다.
