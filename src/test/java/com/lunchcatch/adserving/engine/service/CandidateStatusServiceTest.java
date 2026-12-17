@@ -39,7 +39,7 @@ class CandidateStatusServiceTest {
     }
 
     @Test
-    void 서빙할_수_없게_되면_당일_광고_후보를_PAUSED_로_바꾼다() {
+    void 서빙할_수_없게_되면_그날_후보를_PAUSED_로_바꾼다() {
         when(adCandidateRepository.changeState(BUSINESS_DATE, CAMPAIGN_ID, CandidateCampaignState.PAUSED.name(), CHANGED_AT, NOW))
                 .thenReturn(1);
 

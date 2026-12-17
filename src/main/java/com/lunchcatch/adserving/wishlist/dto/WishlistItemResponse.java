@@ -12,11 +12,11 @@ import java.time.temporal.ChronoUnit;
 public record WishlistItemResponse(
         Long campaignId,
         Long storeId,
-        @Schema(description = "상호. 당일 광고 후보(그날 00:00 에 적재한 서빙 대상)에 없는 캠페인이면 null", nullable = true)
+        @Schema(description = "상호. 오늘 노출 후보가 아닌 캠페인이면 null", nullable = true)
         String storeName,
-        @Schema(description = "가게 대표 이미지 주소. 당일 광고 후보에 없거나 가게가 대표 이미지를 올리지 않았으면 null", nullable = true)
+        @Schema(description = "가게 대표 이미지 주소. 오늘 노출 후보가 아니거나 가게가 대표 이미지를 올리지 않았으면 null", nullable = true)
         String storeImageUrl,
-        @Schema(description = "할인 내용. 당일 광고 후보에 없는 캠페인이면 null", nullable = true)
+        @Schema(description = "할인 내용. 오늘 노출 후보가 아닌 캠페인이면 null", nullable = true)
         Discount discount,
         @Schema(description = "캠페인이 끝났으면 true. 끝난 날을 빼고 3일 동안 보인 뒤 빠진다")
         boolean campaignEnded,
@@ -25,7 +25,7 @@ public record WishlistItemResponse(
 ) {
 
     /*
-     * 표시 값은 당일 광고 후보에서 채운다.
+     * 표시 값은 그날 후보 스냅샷에서 채운다.
      * 후보가 없으면 셋을 null 로 둔다.
      */
     public static WishlistItemResponse of(Wishlist wish, AdCandidate candidate) {
@@ -42,7 +42,7 @@ public record WishlistItemResponse(
                 wish.isCampaignEnded(), wishedAt);
     }
 
-    // 넣은 찜이 곧바로 지워져 다시 읽을 행이 없을 때다. 당일 광고 후보로 채우고 찜한 시각은 부르는 쪽이 준다(#783)
+    // 넣은 찜이 곧바로 지워져 다시 읽을 행이 없을 때다. 그날 후보로 채우고 찜한 시각은 부르는 쪽이 준다(#783)
     public static WishlistItemResponse notStored(Long campaignId, AdCandidate candidate, OffsetDateTime wishedAt) {
         return new WishlistItemResponse(campaignId, candidate.getStoreId(), candidate.getStoreName(),
                 candidate.getStoreImageUrl(),

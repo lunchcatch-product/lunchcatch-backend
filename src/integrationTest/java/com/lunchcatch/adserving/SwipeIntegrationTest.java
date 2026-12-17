@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.lunchcatch.adserving.contract.SwipeAction;
 import com.lunchcatch.auth.CustomUserDetails;
 import com.lunchcatch.auth.Role;
 import com.lunchcatch.global.config.ClockConfig;
@@ -140,7 +141,7 @@ class SwipeIntegrationTest extends AbstractAdservingIntegrationTest {
     }
 
     @Test
-    void 당일_광고_후보에_없는_캠페인이면_404_ADSERVING_004_이고_남기지_않는다() throws Exception {
+    void 오늘_후보에_없는_캠페인이면_404_ADSERVING_004_이고_남기지_않는다() throws Exception {
         send(body(999, "WISH"), Role.MEMBER)
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("ADSERVING-004"));

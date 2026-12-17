@@ -21,12 +21,12 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 /*
- * 당일 광고 후보를 서버 메모리에 두고 피드와 노출이 DB 대신 읽는다(#1042). 쓰기는 지금처럼 DB 에 한다.
- * 피드마다 당일 광고 후보를 범위 조회로 읽고 노출마다 쿠폰 소진을 읽던 것이 부하 시험에서 DB 커넥션 풀을 바닥냈다.
+ * 그날 후보를 서버 메모리에 두고 피드와 노출이 DB 대신 읽는다(#1042). 쓰기는 지금처럼 DB 에 한다.
+ * 피드마다 그날 후보를 범위 조회로 읽고 노출마다 쿠폰 소진을 읽던 것이 부하 시험에서 DB 커넥션 풀을 바닥냈다.
  *
  * 후보를 바꾼 서버가 커밋 뒤에 Valkey 로 알리면 모든 서버가 그 후보만 다시 읽는다(CandidateChangeNotifier).
  * 알림은 받는 쪽이 그 순간 붙어 있지 않으면 사라진다. 그래서 읽을 때 다시 읽는 시간(설정 adserving.cache.candidate-max-age, 기본 5초)이 지났으면 통째로 다시 읽어 놓친 알림을 메운다.
- * API 서버는 스케줄러를 켜지 않아 주기 작업 대신 읽을 때 다시 읽는다.
+ * 앱 서버는 스케줄러를 켜지 않아 주기 작업 대신 읽을 때 다시 읽는다.
  *
  * 다시 읽기는 한 스레드만 한다. 다른 스레드는 그동안 이전 후보를 읽는다. 처음 읽거나 날이 바뀌면 읽을 때까지 기다린다.
  * 다시 읽기가 실패하면 이전 후보를 그대로 쓰고 그 시간 뒤 다시 해 본다. 기본 처리(오류로 올린다)를 벗어난다.
@@ -61,7 +61,7 @@ public class CandidateCache {
                 .toList();
     }
 
-    // 당일 광고 후보가 쿠폰 소진으로 표시됐는지 본다. 후보가 없으면 소진이 아니다.
+    // 그날 후보가 쿠폰 소진으로 표시됐는지 본다. 후보가 없으면 소진이 아니다.
     public boolean isSoldOut(LocalDate businessDate, Long campaignId) {
         AdCandidate candidate = snapshotFor(businessDate).byCampaign().get(campaignId);
         return candidate != null && candidate.getSoldOutAt() != null;
@@ -94,7 +94,7 @@ public class CandidateCache {
     }
 
     /*
-     * 당일 광고 후보가 통째로 바뀌었다는 알림(적재, 예산)을 받아 다음 읽기가 다시 읽게 한다.
+     * 그날 후보가 통째로 바뀌었다는 알림(적재, 예산)을 받아 다음 읽기가 다시 읽게 한다.
      * 다시 읽기와 같은 잠금 안에서 한다. 알림 전의 값을 읽던 다시 읽기가 끝나며 이 표시를 덮어쓰지 않게 한다.
      */
     public void expire(LocalDate businessDate) {

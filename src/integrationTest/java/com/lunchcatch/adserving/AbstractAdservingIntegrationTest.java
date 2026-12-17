@@ -1,6 +1,10 @@
 package com.lunchcatch.adserving;
 
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.doAnswer;
+
 import com.lunchcatch.IntegrationTestSupport;
+import com.lunchcatch.adserving.impression.repository.ImpressionLogInsert;
 import com.lunchcatch.adserving.engine.service.CandidateCache;
 import com.lunchcatch.adserving.feed.service.MemberInfoCache;
 import com.lunchcatch.billing.contract.BudgetQueryService;
@@ -44,12 +48,11 @@ abstract class AbstractAdservingIntegrationTest extends IntegrationTestSupport {
     @MockitoBean protected CampaignQueryService campaignQueryService;
     @MockitoBean protected StoreQueryService storeQueryService;
     @MockitoBean protected StoreAudienceUpdater storeAudienceUpdater;
-
     @Autowired private CandidateCache candidateCache;
     @Autowired private MemberInfoCache memberInfoCache;
 
     /*
-     * 테스트는 당일 광고 후보를 DB 에 바로 넣어 변경 알림이 없고 회원 조회를 테스트마다 다르게 꾸민다.
+     * 테스트는 그날 후보를 DB 에 바로 넣어 변경 알림이 없고 회원 조회를 테스트마다 다르게 꾸민다.
      * 앞 테스트가 메모리에 둔 후보와 회원을 비워 처음부터 읽게 한다.
      */
     @BeforeEach
@@ -63,5 +66,19 @@ abstract class AbstractAdservingIntegrationTest extends IntegrationTestSupport {
                 redisTemplate.delete(cached);
             }
         }
+    }
+
+    @MockitoSpyBean(name = "impressionLogInsertImpl") protected ImpressionLogInsert impressionLogInsert;
+
+    /*
+     * 묶음을 넣은 직후, 커밋하기 전에 action 을 돌린다. 묶음 저장이 롤백되는 경우를 재현하려는 것이다.
+     * action 이 예외를 던지면 묶음 저장 트랜잭션이 롤백된다. 스파이는 테스트가 끝나면 되돌아간다.
+     */
+    protected void afterImpressionBatchInsert(Runnable action) {
+        doAnswer(invocation -> {
+            Object inserted = invocation.callRealMethod();
+            action.run();
+            return inserted;
+        }).when(impressionLogInsert).insertAllIgnore(anyList());
     }
 }

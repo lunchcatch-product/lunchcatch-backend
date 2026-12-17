@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.QueryTimeoutException;
 
-@DisplayName("당일 광고 후보 메모리")
+@DisplayName("그날 후보 메모리")
 class CandidateCacheTest {
 
     private static final double LAT = 37.5563;
@@ -82,7 +82,7 @@ class CandidateCacheTest {
         }
 
         @Test
-        void 영업일이_바뀌면_당일_광고_후보를_새로_읽는다() {
+        void 영업일이_바뀌면_그날_후보를_새로_읽는다() {
             when(repository.findByIdBusinessDate(BUSINESS_DATE)).thenReturn(List.of(near));
             when(repository.findByIdBusinessDate(BUSINESS_DATE.plusDays(1))).thenReturn(List.of());
             cache.findServableWithin(BUSINESS_DATE, AROUND);

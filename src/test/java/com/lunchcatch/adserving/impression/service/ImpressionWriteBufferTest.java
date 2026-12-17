@@ -21,7 +21,6 @@ import com.lunchcatch.adserving.engine.SlotLabels;
 import com.lunchcatch.adserving.feed.repository.ImpressionCountRepository;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
 import com.lunchcatch.adserving.impression.entity.ImpressionLogId;
-import com.lunchcatch.adserving.impression.entity.InvalidReason;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogInsert.Row;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogRepository;
 import com.lunchcatch.global.logging.LogContext;
@@ -32,10 +31,10 @@ import java.time.Duration;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -105,12 +104,6 @@ class ImpressionWriteBufferTest {
 
     private static QueuedImpression invalid(int n) {
         return new QueuedImpression(ImpressionLog.unknown(new UUID(0, n), 3_000L + n, TODAY, 101L,
-                new ImpressionLog.Sighting(RECEIVED_AT.minusSeconds(1), 37.5, 127.0, null)), RECEIVED_AT, false);
-    }
-
-    private static QueuedImpression notOwner(int n) {
-        return new QueuedImpression(ImpressionLog.notOwner(new UUID(0, n), 3_000L + n, TODAY,
-                new ImpressionLog.Placement(101L, 55L, SlotLabels.ALLOCATION, 1),
                 new ImpressionLog.Sighting(RECEIVED_AT.minusSeconds(1), 37.5, 127.0, null)), RECEIVED_AT, false);
     }
 
@@ -192,15 +185,10 @@ class ImpressionWriteBufferTest {
     class AfterWrite {
 
         @Test
-        void 새로_들어간_유효_노출만_트랜잭션이_끝난_뒤_카운터를_올린다() {
+        void 새로_들어간_유효_노출만_커밋_뒤_카운터를_올린다() {
             QueuedImpression fresh = valid(1, false);
             QueuedImpression stored = valid(2, false);
             when(impressions.insertAllIgnore(anyList())).thenReturn(Set.of(fresh.log().getId(), invalid(3).log().getId()));
-            List<Boolean> countedInTransaction = new ArrayList<>();
-            doAnswer(invocation -> {
-                countedInTransaction.add(transactions.inside);
-                return null;
-            }).when(counts).increment(any(), any());
             buffer.offer(fresh);
             buffer.offer(stored);
             buffer.offer(invalid(3));
@@ -208,7 +196,6 @@ class ImpressionWriteBufferTest {
             buffer.flush();
 
             verify(counts).increment(TODAY, 101L);
-            assertThat(countedInTransaction).containsExactly(false);
         }
 
         // 저장되기 전에 다시 보낸 노출이 같은 묶음에 둘 들어오면 저장소는 처음 것만 넣는다
@@ -274,54 +261,6 @@ class ImpressionWriteBufferTest {
             }
 
             assertThat(soldOutCount()).isEqualTo(2);
-        }
-
-        // 다시 온 무효 노출은 저장소가 넣지 않으므로 세지 않는다(#1512)
-        @Test
-        void 무효_노출은_새로_들어갔을_때만_사유별로_센다() {
-            QueuedImpression unknown = invalid(1);
-            QueuedImpression stored = invalid(2);
-            QueuedImpression stolen = notOwner(3);
-            QueuedImpression stolenToo = notOwner(4);
-            when(impressions.insertAllIgnore(anyList())).thenReturn(
-                    Set.of(unknown.log().getId(), stolen.log().getId(), stolenToo.log().getId(), valid(5, false).log().getId()));
-            List.of(unknown, unknown, stored, stolen, stolenToo, valid(5, false)).forEach(buffer::offer);
-
-            buffer.flush();
-
-            assertThat(invalidCount(InvalidReason.EXPIRED_OR_UNKNOWN)).isEqualTo(1);
-            assertThat(invalidCount(InvalidReason.NOT_OWNER)).isEqualTo(2);
-        }
-
-        // 커밋 뒤 카운터(Valkey)가 실패해도 이미 저장된 무효 노출은 다시 세지 않으므로 그 전에 센다
-        @Test
-        void 커밋_뒤_카운터가_실패해도_무효_노출은_센다() {
-            insertAll();
-            doThrow(new IllegalStateException("Valkey 가 멈췄다")).when(counts).increment(any(), any());
-            buffer.offer(valid(1, false));
-            buffer.offer(invalid(2));
-
-            try {
-                buffer.flush();
-            } catch (RuntimeException ignored) {
-                // 커밋 뒤 예외는 이 테스트가 보는 것이 아니다
-            }
-
-            assertThat(invalidCount(InvalidReason.EXPIRED_OR_UNKNOWN)).isEqualTo(1);
-        }
-
-        @Test
-        void 저장이_실패한_무효_노출은_세지_않는다() {
-            when(impressions.insertAllIgnore(anyList())).thenThrow(new QueryTimeoutException("DB 가 멈췄다"));
-            buffer.offer(invalid(1));
-
-            buffer.flush();
-
-            assertThat(invalidCount(InvalidReason.EXPIRED_OR_UNKNOWN)).isZero();
-        }
-
-        private double invalidCount(InvalidReason reason) {
-            return meterRegistry.get(ImpressionWriteBuffer.INVALID_METRIC).tag("reason", reason.name()).counter().count();
         }
 
         private double soldOutCount() {

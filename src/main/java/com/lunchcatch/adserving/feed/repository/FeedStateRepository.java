@@ -7,7 +7,6 @@ import com.lunchcatch.adserving.engine.FeedSort;
 import com.lunchcatch.adserving.feed.repository.ServeFrequencyRepository.ServedHistory;
 import com.lunchcatch.auth.RedisFailureClassifier;
 import io.micrometer.core.instrument.MeterRegistry;
-import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Arrays;
@@ -42,23 +41,8 @@ public class FeedStateRepository {
     static final String WISH_KEY_PREFIX = "adserving:feedWishes:";
     static final Duration CACHE_TTL = Duration.ofDays(1);
 
-    /*
-     * 필터와 30일 찜 캐시의 히트와 미스다. 미스는 DB 조회로 이어진다.
-     * Valkey 가 실패해 읽지 못한 것은 BYPASS_METRIC 이 세므로 여기 넣지 않는다.
-     */
-    static final String CACHE_METRIC = "adserving_feed_cache_total";
-
     private final StringRedisTemplate redisTemplate;
     private final MeterRegistry meterRegistry;
-
-    // 조회가 없어도 0 으로 보이게 기동 때 만든다
-    @PostConstruct
-    void registerCounters() {
-        for (String cache : List.of("feed_filter", "feed_wishes")) {
-            meterRegistry.counter(CACHE_METRIC, "cache", cache, "result", "hit");
-            meterRegistry.counter(CACHE_METRIC, "cache", cache, "result", "miss");
-        }
-    }
 
     static String filterKey(Long memberId) {
         return FILTER_KEY_PREFIX + memberId;
@@ -94,8 +78,8 @@ public class FeedStateRepository {
             String filter = (String) results.get(i++);
             String wishes = (String) results.get(i);
             return new FeedState(history(daily, session), ids(excluded), validCounts(campaignIds, counts),
-                    counted("feed_filter", parseOrMiss(filter, CachedFilter::parse, memberId, "feed_filter")),
-                    counted("feed_wishes", parseOrMiss(wishes, FeedStateRepository::parseWishes, memberId, "feed_wishes")));
+                    parseOrMiss(filter, CachedFilter::parse, memberId, "feed_filter"),
+                    parseOrMiss(wishes, FeedStateRepository::parseWishes, memberId, "feed_wishes"));
         } catch (DataAccessException e) {
             log.warn("event=ADSERVING_FEED_STATE_READ_FAILED memberId={} reason={} fallback=EMPTY_STATE",
                     memberId, RedisFailureClassifier.causeLabel(e), e);
@@ -121,11 +105,6 @@ public class FeedStateRepository {
             meterRegistry.counter(BYPASS_METRIC, "use", use).increment();
             return null;
         }
-    }
-
-    private <T> T counted(String cache, T value) {
-        meterRegistry.counter(CACHE_METRIC, "cache", cache, "result", value == null ? "miss" : "hit").increment();
-        return value;
     }
 
     // DB 에서 읽은 필터를 캐시에 둔다. 쓰지 못해도 다음 피드가 다시 DB 에서 읽을 뿐이다.

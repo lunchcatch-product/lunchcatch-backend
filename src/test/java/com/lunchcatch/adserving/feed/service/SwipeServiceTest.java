@@ -94,7 +94,7 @@ class SwipeServiceTest {
     }
 
     @Test
-    void 스와이프에는_당일_광고_후보의_업종과_한국_시각의_넘긴_시각을_남긴다() {
+    void 스와이프에는_그날_후보의_업종과_한국_시각의_넘긴_시각을_남긴다() {
         service.swipe(MEMBER_ID, request(SwipeAction.WISH));
 
         SwipeLog log = savedSwipe();
@@ -139,7 +139,7 @@ class SwipeServiceTest {
     }
 
     @Test
-    void 당일_광고_후보에_없는_캠페인이면_ADSERVING_004_이고_아무것도_남기지_않는다() {
+    void 오늘_후보에_없는_캠페인이면_ADSERVING_004_이고_아무것도_남기지_않는다() {
         when(adCandidateRepository.findByIdBusinessDateAndIdCampaignId(TODAY, 101L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.swipe(MEMBER_ID, request(SwipeAction.WISH)))

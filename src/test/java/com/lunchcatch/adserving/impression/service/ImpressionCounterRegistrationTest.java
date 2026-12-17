@@ -3,7 +3,6 @@ package com.lunchcatch.adserving.impression.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.lunchcatch.adserving.config.AdservingTuningDefaults;
-import com.lunchcatch.adserving.impression.entity.InvalidReason;
 import com.lunchcatch.global.config.BacklogMetrics;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
@@ -22,16 +21,12 @@ class ImpressionCounterRegistrationTest {
     }
 
     @Test
-    void 노출_저장의_버림_실패_유실_불일치_무효_카운터를_0으로_만든다() {
+    void 노출_저장의_버림_실패_유실_불일치_카운터를_0으로_만든다() {
         new ImpressionWriteBuffer(null, null, null, registry, new BacklogMetrics(registry, Clock.systemUTC()),
                 AdservingTuningDefaults.writeBuffer());
 
         assertZero(List.of(ImpressionWriteBuffer.DROPPED_METRIC, ImpressionWriteBuffer.WRITE_FAILED_METRIC,
                 ImpressionWriteBuffer.LOST_METRIC, ImpressionWriteBuffer.CAMPAIGN_MISMATCH_METRIC));
-        for (InvalidReason reason : InvalidReason.values()) {
-            assertThat(registry.get(ImpressionWriteBuffer.INVALID_METRIC).tag("reason", reason.name()).counter().count())
-                    .as(reason.name()).isZero();
-        }
     }
 
     @Test

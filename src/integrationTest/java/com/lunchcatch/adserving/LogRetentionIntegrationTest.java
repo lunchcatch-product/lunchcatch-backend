@@ -72,9 +72,8 @@ class LogRetentionIntegrationTest extends AbstractAdservingIntegrationTest {
     void 테이블마다_보관_기간이_지난_영업일만_지우고_지운_수를_돌려준다() {
         visit(TODAY.minusDays(8), 1L);
         visit(TODAY.minusDays(7), 2L);
-        swipe(LOG_EDGE.minusDays(1), 1L);
-        swipe(LOG_EDGE, 2L);
-        swipe(TODAY.minusDays(31), 3L);
+        swipe(TODAY.minusDays(31), 1L);
+        swipe(TODAY.minusDays(30), 2L);
         impression(LOG_EDGE.minusDays(1), 1L);
         impression(LOG_EDGE, 2L);
         serves(LOG_EDGE.minusDays(1), 1, 1000);
@@ -86,9 +85,8 @@ class LogRetentionIntegrationTest extends AbstractAdservingIntegrationTest {
         assertThat(deleted).isEqualTo(1 + 1 + 1001 + 1);
         assertThat(count("feed_visit_daily", TODAY.minusDays(8))).isZero();
         assertThat(count("feed_visit_daily", TODAY.minusDays(7))).isEqualTo(1);
-        assertThat(count("swipe_log", LOG_EDGE.minusDays(1))).isZero();
-        assertThat(count("swipe_log", LOG_EDGE)).isEqualTo(1);
-        assertThat(count("swipe_log", TODAY.minusDays(31))).isEqualTo(1);
+        assertThat(count("swipe_log", TODAY.minusDays(31))).isZero();
+        assertThat(count("swipe_log", TODAY.minusDays(30))).isEqualTo(1);
         assertThat(count("serve_log", LOG_EDGE.minusDays(1))).isZero();
         assertThat(count("serve_log", LOG_EDGE)).isEqualTo(2);
         assertThat(count("impression_log", LOG_EDGE.minusDays(1))).isZero();

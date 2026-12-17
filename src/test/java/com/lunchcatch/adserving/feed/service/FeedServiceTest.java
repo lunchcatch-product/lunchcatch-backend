@@ -300,7 +300,7 @@ class FeedServiceTest {
         }
 
         @Test
-        void 최대_반경을_덮는_범위로_당일_광고_후보를_읽는다() {
+        void 최대_반경을_덮는_범위로_그날_후보를_읽는다() {
             givenOnboardedMemberWithSavedLocation();
             givenAdmitted(SERVING_NOW);
             givenCandidates(List.of());
@@ -582,7 +582,7 @@ class FeedServiceTest {
 
         // 하루와 세션 횟수, 당일 이력, 유효 노출 수, 필터, 찜을 한 번에 읽는다(#1042 결정 5)
         @Test
-        void 당일_광고_후보의_유효_노출_수와_회원의_상태를_한_번에_읽는다() {
+        void 그날_후보의_유효_노출_수와_회원의_상태를_한_번에_읽는다() {
             givenOnboardedMemberWithSavedLocation();
             givenAdmitted(SERVING_NOW);
             givenCandidates(List.of(candidate(1, SAVED_LAT, SAVED_LNG).build(), candidate(2, SAVED_LAT, SAVED_LNG).build()));
