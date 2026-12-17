@@ -37,6 +37,7 @@
 # SEED_FILTER_PERCENT(기본 30)는 피드 필터를 저장한 회원의 비율이다. 0 이면 필터 표를 비워 둬 필터 없이 잰 이전 회차와 같은 조건이 된다(#129).
 # 로컬에서 빠르게 돌릴 때는 SEED_STORES=1000 SEED_AREA_KM=0 SEED_HISTORY_DAYS=0 으로 기록이 없는 작은 시드를 쓴다.
 # seed, reset 과 그것을 부르는 version, plan 이 같은 값을 쓴다. 지난 기록을 넣으면 seed 의 원격 명령 상한이 SEED_TIMEOUT(기본 3600초)이다.
+# AWS 에서 지난 기록을 넣는 seed 는 RDS 의 Multi-AZ 와 백업 보존 기간을 낮춰 넣고 끝나면 원래 값으로 되돌린 뒤에 끝난다. 시험은 운영과 같은 구성에서 잰다.
 set -euo pipefail
 
 LOCAL=""
@@ -298,6 +299,65 @@ curl -fs localhost:8081/actuator/health/readiness"
   done
 }
 
+#
+# 지난 기록을 넣는 AWS 시드는 RDS 를 잠시 낮춰 넣고 끝나면 운영과 같은 구성으로 되돌린다(#132).
+# 낮추는 것은 Multi-AZ 와 자동 백업 보존 기간이다. Multi-AZ 는 쓰기마다 대기 서버를 기다려 시드가 3배쯤 느리고, 보존 기간이 0 이면 바이너리 로그가 꺼져 적재가 빠르다.
+# 시험은 운영과 같은 구성에서 재야 하므로 되돌리는 것이 끝난 뒤에야 다음으로 간다. 보존 기간을 다시 켜면 DB 가 한 번 재시작하고 첫 백업을 돈다.
+# 되돌릴 값은 낮추기 전에 SSM 에 적어 둔다. 시드가 중간에 죽어도 다음 시드가 그 값으로 되돌린다.
+#
+SEED_DB_PARAM="/$PROJECT/seed-db-original"
+
+seed_db_state() {
+  aws rds describe-db-instances --db-instance-identifier "$PROJECT-db" \
+    --query 'DBInstances[0].[DBInstanceStatus,MultiAZ,BackupRetentionPeriod,length(PendingModifiedValues)]' --output text | tr '\t' ' '
+}
+
+# 인자는 기다릴 Multi-AZ(True 또는 False)와 보존 기간이다. 변경을 요청한 직후에는 modifying 으로 넘어가기 전의 available 이 보여 한 번 쉬고, 두 번 연달아 맞아야 끝낸다
+seed_db_wait() {
+  local want="available $1 $2 0" n=0 ok=0
+  sleep 60
+  while [ "$n" -lt 180 ]; do
+    if [ "$(seed_db_state)" = "$want" ]; then
+      ok=$((ok + 1))
+      [ "$ok" -lt 2 ] || return 0
+    else
+      ok=0
+    fi
+    n=$((n + 1))
+    sleep 20
+  done
+  return 1
+}
+
+seed_db_lower() {
+  local cur saved
+  step "db lower"
+  cur=$(aws rds describe-db-instances --db-instance-identifier "$PROJECT-db" --query 'DBInstances[0].[MultiAZ,BackupRetentionPeriod]' --output text | tr '\t' ':')
+  saved=$(aws ssm get-parameter --name "$SEED_DB_PARAM" --query Parameter.Value --output text 2> /dev/null || true)
+  if [ -n "$saved" ]; then
+    echo "이전 시드가 되돌리지 못하고 끝났다. 그때 적어 둔 값($saved)이 원래 값이라 그대로 둔다"
+  else
+    aws ssm put-parameter --name "$SEED_DB_PARAM" --type String --overwrite --value "$cur" > /dev/null
+  fi
+  echo "DB 를 Multi-AZ 끔, 백업 보존 0 으로 낮춘다(지금 $cur)"
+  aws rds modify-db-instance --db-instance-identifier "$PROJECT-db" --no-multi-az --backup-retention-period 0 --apply-immediately > /dev/null
+  seed_db_wait False 0 || die "RDS 가 60분 안에 Multi-AZ 끔, 백업 0 이 되지 않았다. aws rds describe-db-instances 로 상태를 본다"
+}
+
+seed_db_restore() {
+  local saved multi keep flag
+  step "db restore"
+  saved=$(aws ssm get-parameter --name "$SEED_DB_PARAM" --query Parameter.Value --output text 2> /dev/null || true)
+  [ -n "$saved" ] || die "되돌릴 값($SEED_DB_PARAM)이 없다. RDS 의 Multi-AZ 와 백업 보존 기간을 직접 확인해 되돌린다"
+  multi="${saved%%:*}"
+  keep="${saved##*:}"
+  if [ "$multi" = True ]; then flag=--multi-az; else flag=--no-multi-az; fi
+  echo "DB 를 원래 값(Multi-AZ $multi, 백업 보존 $keep)으로 되돌린다"
+  aws rds modify-db-instance --db-instance-identifier "$PROJECT-db" "$flag" --backup-retention-period "$keep" --apply-immediately > /dev/null
+  seed_db_wait "$multi" "$keep" || die "RDS 가 60분 안에 원래 값으로 돌아오지 않았다. 되돌릴 값은 $SEED_DB_PARAM 에 남아 있다. aws rds describe-db-instances 로 상태를 본다"
+  aws ssm delete-parameter --name "$SEED_DB_PARAM" > /dev/null
+}
+
 seed() {
   step seed
   local shape
@@ -314,10 +374,21 @@ snapshot_counts"; fi
     start_batches
     return
   fi
-  local after=""
-  if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then after="snapshot_counts"; fi
+  local after="" long="" rc=0 apps
+  if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then after="snapshot_counts"; long=1; fi
   stop_batches
-  remote "$(instance app)" "$SEED_TIMEOUT" "set -euo pipefail
+  if [ -n "$long" ]; then
+    #
+    # 몇십 분 걸리는 시드와 DB 를 낮추고 되돌리는 동안 API 서버의 교체를 멈춘다. 백업 보존 기간을 바꿀 때 DB 가 재시작해 헬스체크가 실패할 수 있고,
+    # 교체가 켜져 있으면 ASG 가 서버를 바꿔 그 서버에서 돌던 시드 명령이 죽는다(2026-12-17 시드 중에 한 번 있었고 원인은 밝히지 못했다). 대상 그룹이 healthy 가 된 뒤에 다시 켠다
+    #
+    apps=$(instances app)
+    # shellcheck disable=SC2086
+    aws autoscaling suspend-processes --auto-scaling-group-name "$PROJECT-app" --scaling-processes $SCALING_PAUSE
+    seed_db_lower
+  fi
+  # remote 는 실패하면 종료하므로 하위 셸에서 불러 실패를 받는다
+  ( remote "$(instance app)" "$SEED_TIMEOUT" "set -euo pipefail
 $DB_ENV
 $COUNTS_SH
 rm -rf /tmp/lt && mkdir -p /tmp/lt && cd /tmp/lt
@@ -329,8 +400,25 @@ docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" -
 mysql < seed.sql
 $after
 mysql -N -e \"select 'member', count(*) from member where member_id >= 30000001;
-select 'batch', status from batch_execution_log where business_date = '\$D' and job_name = 'DAILY_0000';\""
+select 'batch', status from batch_execution_log where business_date = '\$D' and job_name = 'DAILY_0000';\"" ) || rc=$?
+  #
+  # 75 는 시드 명령의 종료를 확인하지 못했다는 뜻이다. 명령이 아직 DB 에 쓰고 있을 수 있어 DB 도 교체도 건드리지 않고 멈춘다
+  # 그 밖의 실패는 DB 를 되돌리고 멈춘다. 배치는 멈춘 채 남는다(위 stop_batches 의 설명)
+  #
+  if [ "$rc" -eq 75 ]; then
+    [ -z "$long" ] || echo "ERROR: 시드 명령의 종료를 확인하지 못했다. DB 를 낮춘 채, API 서버 교체를 멈춘 채 둔다. 명령이 끝났는지 확인한 뒤 문서의 중단 복구 절차를 따른다" >&2
+    exit 75
+  fi
+  if [ -n "$long" ]; then
+    seed_db_restore
+    if [ "$rc" -ne 0 ]; then
+      resume_replace_when_healthy "$apps"
+      exit "$rc"
+    fi
+  fi
+  [ "$rc" -eq 0 ] || exit "$rc"
   start_batches
+  if [ -n "$long" ]; then resume_replace_when_healthy "$apps"; fi
 }
 
 #
