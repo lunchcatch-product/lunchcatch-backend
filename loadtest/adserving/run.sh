@@ -379,7 +379,8 @@ snapshot_counts"; fi
     apps=$(instances app)
     # shellcheck disable=SC2086
     aws autoscaling suspend-processes --auto-scaling-group-name "$PROJECT-app" --scaling-processes $SCALING_PAUSE
-    [ "$SEED_LOWER_DB" != 1 ] || db_lower
+    # 낮추지 않는 시드도 앞 시드가 낮춘 채 끝낸 DB(원래 값이 SSM 에 남음)는 먼저 되돌린다. 그 DB 로는 시험을 걸지 않는다
+    if [ "$SEED_LOWER_DB" = 1 ]; then db_lower; else db_restore_if_left; fi
   fi
   # remote 는 실패하면 종료하므로 하위 셸에서 불러 실패를 받는다
   ( remote "$(instance app)" "$SEED_TIMEOUT" "set -euo pipefail
