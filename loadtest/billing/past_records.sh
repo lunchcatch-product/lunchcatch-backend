@@ -4,13 +4,18 @@
 # 규모 시드는 서빙, 노출, 스와이프 기록만 넣어 지난 날짜의 판정, 예산 계획, 원장, 쿠폰, event_log 가 빈다.
 # 이 스크립트가 그 표를 같은 날짜만큼 채워, 날짜를 당기지 않고 어제 날짜의 수동 재계산(A-05)과 정산 조회를 잴 수 있게 한다.
 #
-#   AWS_PROFILE=<프로필> loadtest/billing/past_records.sh [날짜 수]
+#   AWS_PROFILE=<프로필> [SEED_LOWER_DB=1] loadtest/billing/past_records.sh [날짜 수]
 #   loadtest/billing/past_records.sh --print [날짜 수] | <mysql>     SQL 만 찍는다. 로컬 MySQL 에 넣어 확인할 때 쓴다
 #
 # --print 는 멈추고 실패하는 판정을 하지 않는다. 출력의 seed_check 가 ok 인지, 끝의 over_budget, ledger_mismatch,
 # wishlist_short 행이 없는지 넣는 쪽이 본다. ok 가 아니면 SQL 이 이어 돌아도 그 결과를 쓰지 않는다.
 #
-# 규모 시드를 넣은 뒤, 시험 전에 한 번 부른다. 날짜 수는 규모 시드의 SEED_HISTORY_DAYS 를 넘지 않는다(기본 30).
+# 규모 시드를 넣은 뒤, 시험 전에 한 번 부른다. 날짜 수는 규모 시드의 SEED_HISTORY_DAYS 를 넘지 않는다(둘 다 기본 10).
+# 30일치는 db.t4g.micro 의 디스크 버스트 잔고가 바닥나 4일치에서 끊겼다(#15). 하루치 재계산은 10일치로 잰다(#148).
+#
+# AWS 로 넣을 때는 광고 서빙 시드(run.sh seed)와 같은 순서로 감싼다. 서버 확인, 잔고 확인, API 서버 교체 멈춤, 적재,
+# 지표 출력, 교체 켬이다. SEED_LOWER_DB=1 이면 적재 앞뒤에 DB 낮춤과 되돌림을 더한다. 함수가 하는 일과 중단 복구는
+# loadtest/README.md 의 실행 스크립트의 공통 부분이 갖는다.
 #
 # rewind 와 함께 쓰지 않는다. reset 이 rewind 로 시드를 되돌리면 gen_data.py 가 시드 대역의 판정, 예산 계획, 원장, 결제를
 # 날짜와 상관없이 지워 이 스크립트가 넣은 기록도 사라진다. 행 수 확인은 시드 직후의 값과 같아져 통과한다.
@@ -30,7 +35,7 @@ set -euo pipefail
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 PRINT=""
 [ "${1:-}" = --print ] && { PRINT=1; shift; }
-DAYS="${1:-30}"
+DAYS="${1:-10}"
 EVENT_ROWS="${EVENT_ROWS:-57000}"
 WISHLIST_VIEWS="${WISHLIST_VIEWS:-22658}"
 # 쿠폰을 거는 캠페인의 비율(%)이다. 시스템 설계 부록 D 의 기준 3%
@@ -238,12 +243,43 @@ $2
 LTSQL"
 }
 
+wait_ssm_online
 out=$(run_sql 300 "$(prologue_sql)")
 printf '%s\n' "$out"
 printf '%s\n' "$out" | grep -q '^ok$' || die "규모 시드의 지난 기록이 없거나(no_seed), 이미 넣었거나(already_loaded), 날짜 수만큼 쌓여 있지 않다(short_seed)"
-for k in $(seq "$DAYS" -1 1); do
-  started=$(date +%s)
-  run_sql 1800 "$(day_sql "$k")"
-  echo "past day -$k $(( $(date +%s) - started ))s"
-done
-check_epilogue "$(run_sql 1800 "$(epilogue_sql)")"
+
+# 잔고는 넣는 행 수에 비례해 쓴다. 규모 시드와 같은 100만 행당 2.3%p 로 잡는다. 하루 약 69만 행이고 그중 판정이 60만 행이다
+check_db_balance $((LT_EBS_MIN + DAYS * 690000 * 23 / 10000000)) "지난 과금 기록과 다음 회차"
+t0=$(utc_iso "$(date +%s)")
+#
+# 적재 동안 API 서버의 교체를 멈춘다. 교체가 켜져 있으면 ASG 가 서버를 바꿔 그 서버에서 돌던 적재 명령이 죽는다.
+# DB 를 낮추고 되돌리는 것은 광고 서빙 시드(run.sh seed)와 같게 SEED_LOWER_DB=1 일 때만 한다(#148)
+#
+apps=$(instances app)
+# shellcheck disable=SC2086
+aws autoscaling suspend-processes --auto-scaling-group-name "$PROJECT-app" --scaling-processes $SCALING_PAUSE
+if [ "${SEED_LOWER_DB:-0}" = 1 ]; then db_lower; else db_restore_if_left; fi
+
+# remote 는 실패하면 종료하므로 하위 셸에서 불러 실패를 받는다
+rc=0
+(
+  for k in $(seq "$DAYS" -1 1); do
+    started=$(date +%s)
+    run_sql 1800 "$(day_sql "$k")"
+    echo "past day -$k $(( $(date +%s) - started ))s"
+  done
+) || rc=$?
+epilogue=""
+[ "$rc" -ne 0 ] || epilogue=$(run_sql 1800 "$(epilogue_sql)") || rc=$?
+# 75 는 적재 명령의 종료를 확인하지 못했다는 뜻이다. 명령이 아직 DB 에 쓰고 있을 수 있어 DB 도 교체도 건드리지 않고 멈춘다
+if [ "$rc" -eq 75 ]; then
+  echo "ERROR: 적재 명령의 종료를 확인하지 못했다. $([ "${SEED_LOWER_DB:-0}" = 1 ] && echo 'DB 를 낮춘 채, ')API 서버 교체를 멈춘 채 둔다. 명령이 끝났는지 확인한 뒤 loadtest/README.md 의 중단 복구 절차를 따른다" >&2
+  exit 75
+fi
+[ "${SEED_LOWER_DB:-0}" != 1 ] || db_restore
+echo "적재 시작 이후 DB 지표(5분 평균, 한국 시각)"
+# 지표는 결과 문서에 적을 값이라 읽지 못해도 교체를 켜고 판정까지 간다. 읽지 못한 지표는 그 줄이 비고 aws 의 오류가 찍힌다
+db_metrics "$t0" || true
+resume_replace_when_healthy "$apps"
+[ "$rc" -eq 0 ] || die "지난 과금 기록을 다 넣지 못했다($rc). 넣은 날짜가 남아 다시 부르면 already_loaded 로 멈춘다. 규모 시드를 다시 넣거나 스냅샷으로 DB 를 다시 만든 뒤 부른다"
+check_epilogue "$epilogue"
