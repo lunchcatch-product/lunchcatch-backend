@@ -41,7 +41,7 @@
 # SEED_SNAPSHOT_TAG 는 스냅샷 이름 뒤에 붙는 표시다. 시드의 꼴이 같아도 서빙 마이그레이션 수준이 다른 스냅샷을 가른다. 예: SEED_SNAPSHOT_TAG=v8
 # 로컬에서 빠르게 돌릴 때는 SEED_STORES=1000 SEED_AREA_KM=0 SEED_HISTORY_DAYS=0 으로 기록이 없는 작은 시드를 쓴다.
 # seed, reset 과 그것을 부르는 version, plan 이 같은 값을 쓴다. 지난 기록을 넣으면 seed 의 원격 명령 상한이 SEED_TIMEOUT(기본 3600초)이다.
-# AWS 에서 지난 기록을 넣는 seed 는 RDS 를 건드리지 않고 Multi-AZ 를 켠 채 넣는다. SEED_LOWER_DB=1 을 주면 Multi-AZ 와 백업 보존 기간을 낮춰 넣고 끝나면 원래 값으로 되돌린 뒤에 끝난다.
+# AWS 에서 지난 기록을 넣는 seed 는 Multi-AZ 와 백업 보존 기간을 낮춰 넣고 끝나면 원래 값으로 되돌린 뒤에 끝난다. SEED_LOWER_DB=0 을 주면 RDS 를 건드리지 않고 Multi-AZ 를 켠 채 넣는다.
 # 어느 쪽이든 시험은 운영과 같은 구성에서 잰다.
 set -euo pipefail
 
@@ -74,7 +74,7 @@ SEED_AREA_KM="${SEED_AREA_KM:-6.3}"
 SEED_FILTER_PERCENT="${SEED_FILTER_PERCENT:-30}"
 # SEED_NO_DISPATCH=1 은 노출 로그의 dispatched_at 과 dispatch_attempts 를 빼고 넣는다. 그 열이 없는 노출 수집 v1(서빙 마이그레이션 V7)에 지난 기록을 넣을 때 쓴다
 SEED_NO_DISPATCH="${SEED_NO_DISPATCH:-0}"
-SEED_LOWER_DB="${SEED_LOWER_DB:-0}"
+SEED_LOWER_DB="${SEED_LOWER_DB:-1}"
 GEN_NO_DISPATCH=""; [ "$SEED_NO_DISPATCH" = 1 ] && GEN_NO_DISPATCH="--no-dispatch"
 # 0, 0.0, 00 은 모두 근거리 모드다. 한 번 정규화해 시드와 요청 범위, k6 호환성 검사가 같은 모드를 쓴다
 [[ "$SEED_AREA_KM" =~ ^([0-9]+([.][0-9]*)?|[.][0-9]+)$ ]] || { echo "SEED_AREA_KM 은 숫자(km)로 준다" >&2; exit 1; }
