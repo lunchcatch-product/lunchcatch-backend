@@ -1,10 +1,12 @@
 package com.lunchcatch.adserving.feed.service;
 
-import com.lunchcatch.adserving.feed.repository.FeedVisitRepository;
 import com.lunchcatch.adserving.feed.repository.FeedVisitRepository.Visit;
-import com.lunchcatch.adserving.feed.repository.ServeLogRepository;
+import com.lunchcatch.adserving.feed.repository.FeedVisitRepository;
 import com.lunchcatch.adserving.feed.repository.ServeLogRepository.Row;
+import com.lunchcatch.adserving.feed.repository.ServeLogRepository;
+import com.lunchcatch.global.config.BacklogMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -29,6 +31,8 @@ public class ServeLogBuffer implements SmartLifecycle {
 
     // 피드 1회가 카드 10장이라 5,000건이 약 50,000행, 목표 처리량(초당 5,000행)으로 10초 분량이다.
     static final int CAPACITY = 5_000;
+    // develop 의 서빙 로그 워커와 같은 이름이다(-obs2 #1443)
+    static final String BACKLOG_NAME = "adserving.serve-log-write";
     static final int FEEDS_PER_BATCH = 50;
 
     static final String DROPPED_METRIC = "adserving_serve_log_dropped_total";
@@ -44,10 +48,17 @@ public class ServeLogBuffer implements SmartLifecycle {
     private Thread worker;
 
     public ServeLogBuffer(ServeLogRepository serveLogRepository, FeedVisitRepository feedVisitRepository,
-                          MeterRegistry meterRegistry) {
+                          MeterRegistry meterRegistry, BacklogMetrics backlogMetrics) {
         this.serveLogRepository = serveLogRepository;
         this.feedVisitRepository = feedVisitRepository;
         this.meterRegistry = meterRegistry;
+        backlogMetrics.worker(BACKLOG_NAME, queue::size, this::oldestRequestedAt, CAPACITY);
+    }
+
+    // 대기열의 맨 앞이 가장 오래 기다린 피드다. 비었으면 null 이다(-obs2 #1443)
+    private LocalDateTime oldestRequestedAt() {
+        ServedFeed head = queue.peek();
+        return head == null ? null : head.requestedAt();
     }
 
     // 넣지 못하면 그 피드의 카드 수만큼 버린 것으로 센다.
