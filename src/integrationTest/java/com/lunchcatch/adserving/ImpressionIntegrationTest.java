@@ -27,6 +27,7 @@ import com.lunchcatch.member.contract.AgeGroup;
 import com.lunchcatch.member.contract.Gender;
 import com.lunchcatch.member.contract.MemberInfo;
 import com.lunchcatch.member.contract.MemberStatus;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -66,6 +67,7 @@ class ImpressionIntegrationTest extends AbstractAdservingIntegrationTest {
     private static final Instant NOW = SERVED_AT.plusSeconds(2);
     private static final String COUNTER_KEY = "adserving:validImpressions:" + TODAY;
 
+    @Autowired MeterRegistry meterRegistry;
     @Autowired ServeRecordRepository serveRecordRepository;
 
     private final UUID serveId = UUID.randomUUID();
@@ -207,6 +209,24 @@ class ImpressionIntegrationTest extends AbstractAdservingIntegrationTest {
         }
         assertThat(rows()).isEqualTo(1);
         verify(pointDeductor, times(1)).deduct(any(), any(), any());
+    }
+
+    // 같은 카드를 다시 보내도 저장된 무효 노출은 하나라 한 번만 센다(#1512)
+    @Test
+    void 무효_노출은_저장된_것만_사유별_지표로_한_번_센다() throws Exception {
+        UUID unknownServeId = UUID.randomUUID();
+        double before = invalid("EXPIRED_OR_UNKNOWN");
+        double notOwnerBefore = invalid("NOT_OWNER");
+        send(body(unknownServeId, 101L), Role.MEMBER).andExpect(status().isAccepted());
+        send(body(unknownServeId, 101L), Role.MEMBER).andExpect(status().isAccepted());
+
+        assertThat(rows()).isEqualTo(1);
+        assertThat(invalid("EXPIRED_OR_UNKNOWN") - before).isEqualTo(1);
+        assertThat(invalid("NOT_OWNER")).isEqualTo(notOwnerBefore);
+    }
+
+    private double invalid(String reason) {
+        return meterRegistry.get("adserving_impression_invalid_total").tag("reason", reason).counter().count();
     }
 
     @Test

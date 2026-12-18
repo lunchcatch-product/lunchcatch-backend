@@ -126,6 +126,23 @@ class ImpressionServiceTest {
             verifyNoInteractions(pointDeductor);
         }
 
+        // 롤백된 노출과 다시 온 노출은 세지 않는다(-obs3 #1546)
+        @Test
+        void 무효_노출은_커밋된_뒤에_사유별로_센다() {
+            when(serveRecordRepository.findById(SERVE_ID)).thenReturn(Optional.empty());
+
+            service.record(MEMBER_ID, request(101L));
+            assertThat(invalidCount(InvalidReason.EXPIRED_OR_UNKNOWN)).isZero();
+            commit();
+
+            assertThat(invalidCount(InvalidReason.EXPIRED_OR_UNKNOWN)).isEqualTo(1);
+            assertThat(invalidCount(InvalidReason.NOT_OWNER)).isZero();
+        }
+
+        private double invalidCount(InvalidReason reason) {
+            return meterRegistry.counter(ImpressionService.INVALID_METRIC, "reason", reason.name()).count();
+        }
+
         @Test
         void 다른_사용자가_받은_카드면_NOT_OWNER_를_저장하고_차감하지_않는다() {
             when(serveRecordRepository.findById(SERVE_ID)).thenReturn(Optional.of(RECORD));
