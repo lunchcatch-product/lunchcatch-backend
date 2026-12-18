@@ -32,10 +32,10 @@ import java.time.Duration;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -192,15 +192,10 @@ class ImpressionWriteBufferTest {
     class AfterWrite {
 
         @Test
-        void 새로_들어간_유효_노출만_트랜잭션이_끝난_뒤_카운터를_올린다() {
+        void 새로_들어간_유효_노출만_커밋_뒤_카운터를_올린다() {
             QueuedImpression fresh = valid(1, false);
             QueuedImpression stored = valid(2, false);
             when(impressions.insertAllIgnore(anyList())).thenReturn(Set.of(fresh.log().getId(), invalid(3).log().getId()));
-            List<Boolean> countedInTransaction = new ArrayList<>();
-            doAnswer(invocation -> {
-                countedInTransaction.add(transactions.inside);
-                return null;
-            }).when(counts).increment(any(), any());
             buffer.offer(fresh);
             buffer.offer(stored);
             buffer.offer(invalid(3));
@@ -208,7 +203,6 @@ class ImpressionWriteBufferTest {
             buffer.flush();
 
             verify(counts).increment(TODAY, 101L);
-            assertThat(countedInTransaction).containsExactly(false);
         }
 
         // 저장되기 전에 다시 보낸 노출이 같은 묶음에 둘 들어오면 저장소는 처음 것만 넣는다

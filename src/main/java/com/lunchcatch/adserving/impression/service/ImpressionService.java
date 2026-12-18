@@ -34,7 +34,7 @@ public class ImpressionService {
 
     /*
      * 같은 사용자가 같은 카드를 다시 보내도 저장된 노출을 확인하지 않고 다시 판정해 돌려준다(#1044).
-     * 클라이언트는 응답을 쓰지 않는다. 저장은 INSERT IGNORE 라 처음 것만 남고 카운터도 처음 저장에서만 오른다.
+     * 클라이언트는 응답을 쓰지 않는다. 저장은 INSERT IGNORE 라 처음 것만 남고 카운터와 이벤트도 처음 저장에서만 나간다.
      * DB 를 쓰지 않는다. 당일 광고 후보와 소진은 서버 메모리에서, serve 기록은 Valkey 에서 읽는다.
      */
     public ImpressionResponse record(Long memberId, ImpressionRequest request) {

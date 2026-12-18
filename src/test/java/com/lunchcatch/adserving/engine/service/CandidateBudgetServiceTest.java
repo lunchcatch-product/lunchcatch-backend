@@ -90,17 +90,6 @@ class CandidateBudgetServiceTest {
                 .last().isEqualTo(new CandidateBudget(last, 24_000, 10));
     }
 
-    // 충전 재예약은 그 캠페인 하나만 고치고 서버들에게도 그 후보만 다시 읽게 한다(#1540)
-    @Test
-    void 재예약으로_늘어난_예약액은_그_후보_하나만_덮고_그_후보만_알린다() {
-        service.apply(BUSINESS_DATE, 7L, 30_000, 10);
-
-        verify(adCandidateRepository).updateBudgets(BUSINESS_DATE, List.of(new CandidateBudget(7L, 30_000, 10)), NOW);
-        verify(notifier).changed(BUSINESS_DATE, 7L);
-        verify(notifier, never()).reloaded(any());
-        verify(budgetQueryService, never()).getProgress(any(), any());
-    }
-
     @Test
     void 당일_광고_후보가_없으면_아무것도_덮지_않는다() {
         when(adCandidateRepository.findCampaignIdsByBusinessDate(BUSINESS_DATE)).thenReturn(List.of());

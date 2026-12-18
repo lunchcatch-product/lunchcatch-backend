@@ -73,8 +73,8 @@ public class ImpressionWriteBuffer implements SmartLifecycle {
     private Thread worker;
 
     public ImpressionWriteBuffer(ImpressionLogRepository impressions, ImpressionCountRepository counts,
-                                 TransactionTemplate transactions, MeterRegistry meterRegistry,
-                                 BacklogMetrics backlogMetrics,
+                                 TransactionTemplate transactions,
+                                 MeterRegistry meterRegistry, BacklogMetrics backlogMetrics,
                                  ImpressionWriteBufferProperties properties) {
         this.properties = properties;
         this.queue = new ArrayBlockingQueue<>(properties.capacity());
@@ -143,7 +143,7 @@ public class ImpressionWriteBuffer implements SmartLifecycle {
     }
 
     /*
-     * 한 트랜잭션으로 묶음을 넣고 새로 들어간 노출을 가린다.
+     * 한 트랜잭션으로 묶음을 넣고 새로 들어간 노출을 돌려준다.
      * 카운터는 되돌릴 수 없어 커밋된 뒤에 올린다(장애 처리 가이드 "롤백 안 되는 효과").
      * 커밋했으면 true 다. 커밋 뒤의 카운터가 실패해도 다시 쓰지 않는다.
      */

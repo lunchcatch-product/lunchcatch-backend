@@ -19,8 +19,7 @@ import org.springframework.stereotype.Service;
 
 /*
  * 당일 광고 후보의 예약액과 단가를 정산에서 읽어 후보에 둔다(#837). 피드는 이 값과 자기 유효 노출 수로 예산 규칙을 판정해 요청마다 정산을 부르지 않는다.
- * 00:00 후보 적재 끝과 1시간마다 부른다. 충전 재예약으로 늘어난 예약액은 정산의 이벤트로 그 후보 하나만 바로 고친다(#1540).
- * 1시간마다의 갱신은 DB 를 직접 고친 것처럼 이벤트 없이 바뀐 값을 메운다. 예약액은 늘리기만 해 재예약보다 먼저 읽은 낡은 값이 재예약한 값을 덮지 않는다.
+ * 00:00 후보 적재 끝과 10분마다 부른다. 충전 재예약으로 장중에 늘어난 예약액은 다음 부름에서 반영된다.
  * 정산이 그날 계획을 돌려주지 않은 캠페인은 0 으로 둔다. 노출 상한에 걸려 피드에서 빠진다.
  *
  * 정산을 읽지 못하면 값을 바꾸지 않고 세며 예외를 올리지 않는다. 장애 처리 가이드의 기본 처리(오류로 올린다)에서 벗어난다.
@@ -73,13 +72,6 @@ public class CandidateBudgetService {
             candidateChangeNotifier.reloaded(businessDate);
         }
         return budgets.size();
-    }
-
-    // 충전 재예약으로 늘어난 예약액과 단가를 그 캠페인의 후보에 두고 모든 서버가 그 후보만 다시 읽게 한다(#1540)
-    public void apply(LocalDate businessDate, long campaignId, long reservedAmount, long unitPrice) {
-        adCandidateRepository.updateBudgets(businessDate, List.of(new CandidateBudget(campaignId, reservedAmount, unitPrice)),
-                LocalDateTime.now(clock));
-        candidateChangeNotifier.changed(businessDate, campaignId);
     }
 
     // 정산이 한 번에 받는 MAX_CAMPAIGN_IDS 개보다 많으면 나눠 부른다

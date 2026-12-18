@@ -189,27 +189,6 @@ class CandidateLoadIntegrationTest extends AbstractAdservingIntegrationTest {
         assertThat(budget(102)).containsEntry("reserved_amount", 24_000L).containsEntry("unit_price", 20L);
     }
 
-    // 정산이 하루 안에 예약액을 늘리기만 하므로 더 작은 값은 재예약보다 먼저 읽은 낡은 값이다(#1540)
-    @Test
-    void 예산_갱신은_예약액을_더_작은_값으로_되돌리지_않고_쓴_행으로_세지_않는다() {
-        when(campaignQueryService.findServableOn(TODAY)).thenReturn(List.of(
-                campaign(101, 55, CampaignStatus.ACTIVE, null, DiscountTargetType.ALL, null, CHANGED_AT),
-                campaign(102, 56, CampaignStatus.ACTIVE, null, DiscountTargetType.MENU, 7001L, CHANGED_AT)));
-        when(campaignQueryService.findAllById(anyList())).thenReturn(List.of());
-        when(budgetQueryService.getProgress(anyCollection(), eq(TODAY))).thenThrow(new IllegalStateException("카운터 장애"));
-        job.run(TODAY);
-        LocalDateTime now = LocalDateTime.of(2026, 10, 1, 11, 0);
-        adCandidateRepository.updateBudgets(TODAY,
-                List.of(new CandidateBudget(101L, 10_000, 10), new CandidateBudget(102L, 10_000, 10)), now);
-
-        int stale = adCandidateRepository.updateBudgets(TODAY,
-                List.of(new CandidateBudget(101L, 3_000, 10), new CandidateBudget(102L, 3_000, 20)), now);
-
-        assertThat(stale).isEqualTo(1);
-        assertThat(budget(101)).containsEntry("reserved_amount", 10_000L).containsEntry("unit_price", 10L);
-        assertThat(budget(102)).containsEntry("reserved_amount", 10_000L).containsEntry("unit_price", 20L);
-    }
-
     private LocalDateTime updatedAt(long campaignId) {
         return jdbcTemplate.queryForObject("SELECT updated_at FROM ad_candidate WHERE business_date = ? AND campaign_id = ?",
                 LocalDateTime.class, TODAY, campaignId);
