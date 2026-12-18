@@ -31,6 +31,10 @@ class FeedValkeyFallbackTest {
         return meterRegistry.counter(ExclusionRepository.BYPASS_METRIC, "use", use).count();
     }
 
+    private double cacheCount(String cache, String result) {
+        return meterRegistry.counter(FeedStateRepository.CACHE_METRIC, "cache", cache, "result", result).count();
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void 요청_제한을_세지_못하면_통과시키고_지금_바로_다시_받을_수_있다고_답하며_센다() {
@@ -74,6 +78,38 @@ class FeedValkeyFallbackTest {
         for (String use : java.util.List.of("serve_frequency", "exclusion", "impression_count", "feed_filter", "feed_wishes")) {
             assertThat(bypassCount(use)).isEqualTo(1);
         }
+        // Valkey 장애는 캐시 미스가 아니라 우회로 센다
+        for (String cache : java.util.List.of("feed_filter", "feed_wishes")) {
+            assertThat(cacheCount(cache, "hit")).isZero();
+            assertThat(cacheCount(cache, "miss")).isZero();
+        }
+    }
+
+    @Test
+    void 캐시_히트와_미스를_기동_때_0_으로_둔다() {
+        new FeedStateRepository(redisTemplate, meterRegistry).registerCounters();
+
+        assertThat(meterRegistry.find(FeedStateRepository.CACHE_METRIC).counters()).hasSize(4)
+                .allSatisfy(counter -> assertThat(counter.count()).isZero());
+    }
+
+    // 찜이 없는 회원의 캐시는 빈 문자열이라 히트다. 키가 없는 것만 미스다
+    @Test
+    @SuppressWarnings("unchecked")
+    void 필터와_찜의_캐시_히트와_미스를_캐시마다_센다() {
+        when(redisTemplate.executePipelined(any(org.springframework.data.redis.core.SessionCallback.class)))
+                .thenReturn(java.util.Arrays.asList(java.util.Map.of(), java.util.Set.of(), java.util.Set.of(),
+                        java.util.Arrays.asList((Object) null), null, ""));
+
+        var state = new FeedStateRepository(redisTemplate, meterRegistry)
+                .read(LocalDate.of(2026, 10, 1), 3001L, java.util.List.of(101L));
+
+        assertThat(state.filter()).isNull();
+        assertThat(state.wishes()).isEmpty();
+        assertThat(cacheCount("feed_filter", "miss")).isEqualTo(1);
+        assertThat(cacheCount("feed_filter", "hit")).isZero();
+        assertThat(cacheCount("feed_wishes", "hit")).isEqualTo(1);
+        assertThat(cacheCount("feed_wishes", "miss")).isZero();
     }
 
     // 원본은 DB 라서 읽을 수 없는 캐시 값은 캐시 없음으로 본다. 부르는 쪽이 DB 에서 읽어 그 키를 덮어쓴다
@@ -91,6 +127,8 @@ class FeedValkeyFallbackTest {
         assertThat(state.wishes()).isNull();
         assertThat(bypassCount("feed_filter")).isEqualTo(1);
         assertThat(bypassCount("feed_wishes")).isEqualTo(1);
+        assertThat(cacheCount("feed_filter", "miss")).isEqualTo(1);
+        assertThat(cacheCount("feed_wishes", "miss")).isEqualTo(1);
     }
 
     @Test

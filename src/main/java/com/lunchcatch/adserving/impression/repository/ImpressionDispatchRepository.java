@@ -23,7 +23,7 @@ import org.springframework.stereotype.Repository;
 public class ImpressionDispatchRepository {
 
     private static final String FIND_PENDING = """
-            SELECT serve_id, member_id, campaign_id, business_date
+            SELECT serve_id, member_id, campaign_id, business_date, created_at
               FROM impression_log
              WHERE dispatched_at IS NULL
                AND created_at >= ?
@@ -54,8 +54,17 @@ public class ImpressionDispatchRepository {
              WHERE (serve_id, member_id) IN (:keys)
             """;
 
+    /*
+     * 밀린 양을 한 번에 센다(-obs2 #1443, develop 의 #1205 와 같은 뜻). 이 버전은 포기를 따로 적지 않아 시도 상한에 닿은 행을 포기한 건으로 본다.
+     * count 는 아직 넘길 노출(상한 전), oldest 는 지금 넘길 수 있는 노출 가운데 가장 이른 저장 시각, abandoned 는 상한에 닿은 노출이다.
+     */
     private static final String COUNT_PENDING = """
-            SELECT COUNT(*) FROM impression_log WHERE dispatched_at IS NULL AND created_at >= ?
+            SELECT COALESCE(SUM(dispatch_attempts < ?), 0),
+                   MIN(CASE WHEN dispatch_attempts < ? AND validity = 'VALID' AND sold_out = FALSE
+                                 AND (next_dispatch_at IS NULL OR next_dispatch_at <= ?) THEN created_at END),
+                   COALESCE(SUM(dispatch_attempts >= ?), 0)
+              FROM impression_log
+             WHERE dispatched_at IS NULL AND created_at >= ?
             """;
 
     private final JdbcTemplate jdbcTemplate;
@@ -65,7 +74,7 @@ public class ImpressionDispatchRepository {
     public List<PendingImpression> findPending(LocalDateTime from, LocalDateTime now, int maxAttempts, int limit) {
         return jdbcTemplate.query(FIND_PENDING, (rs, row) -> new PendingImpression(
                         uuid(rs.getBytes("serve_id")), rs.getLong("member_id"), rs.getLong("campaign_id"),
-                        rs.getObject("business_date", LocalDate.class)),
+                        rs.getObject("business_date", LocalDate.class), rs.getObject("created_at", LocalDateTime.class)),
                 Timestamp.valueOf(from), Timestamp.valueOf(now), maxAttempts, limit);
     }
 
@@ -85,10 +94,14 @@ public class ImpressionDispatchRepository {
         namedJdbcTemplate.update(MARK_FAILED, params(impressions, at));
     }
 
-    // 넘기지 못하고 밀린 노출 수다. 상한에 닿아 건너뛴 행도 센다. 인덱스만 읽는다.
-    public long countPending(LocalDateTime from) {
-        Long count = jdbcTemplate.queryForObject(COUNT_PENDING, Long.class, Timestamp.valueOf(from));
-        return count == null ? 0 : count;
+    // DATETIME 을 시간대 변환 없이 LocalDateTime 으로 읽는다. Timestamp 를 거치면 JVM 의 시간대로 바뀌어 대기 시간이 어긋난다
+    public PendingSummary countPending(LocalDateTime from, LocalDateTime now, int maxAttempts) {
+        return jdbcTemplate.queryForObject(COUNT_PENDING,
+                (rs, n) -> new PendingSummary(rs.getLong(1), rs.getObject(2, LocalDateTime.class), rs.getLong(3)),
+                maxAttempts, maxAttempts, Timestamp.valueOf(now), maxAttempts, Timestamp.valueOf(from));
+    }
+
+    public record PendingSummary(long count, LocalDateTime oldest, long abandoned) {
     }
 
     private static MapSqlParameterSource params(Collection<PendingImpression> impressions, LocalDateTime at) {
@@ -107,6 +120,7 @@ public class ImpressionDispatchRepository {
         return new UUID(buffer.getLong(), buffer.getLong());
     }
 
-    public record PendingImpression(UUID serveId, Long memberId, Long campaignId, LocalDate businessDate) {
+    public record PendingImpression(UUID serveId, Long memberId, Long campaignId, LocalDate businessDate,
+                                    LocalDateTime createdAt) {
     }
 }

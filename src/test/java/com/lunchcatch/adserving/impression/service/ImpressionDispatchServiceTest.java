@@ -19,6 +19,8 @@ import com.lunchcatch.billing.contract.DeductionOutcome;
 import com.lunchcatch.billing.contract.DeductionRequest;
 import com.lunchcatch.billing.contract.DeductionStatus;
 import com.lunchcatch.billing.contract.PointDeductor;
+import com.lunchcatch.adserving.impression.repository.ImpressionDispatchRepository.PendingSummary;
+import com.lunchcatch.global.config.BacklogMetrics;
 import com.lunchcatch.global.config.ClockConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
@@ -29,6 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
@@ -47,7 +50,14 @@ class ImpressionDispatchServiceTest {
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
     private final Clock clock = Clock.fixed(NOW.atZone(ClockConfig.ZONE).toInstant(), ClockConfig.ZONE);
     private final ImpressionDispatchService service = new ImpressionDispatchService(
-            lease, impressions, pointDeductor, new ImmediateTransactions(), meterRegistry, clock);
+            lease, impressions, pointDeductor, new ImmediateTransactions(), meterRegistry, clock,
+            new BacklogMetrics(meterRegistry, clock));
+
+    // 밀린 양은 넘기기의 결과와 상관없이 센다. 따로 보지 않는 시험은 밀린 것이 없는 것으로 둔다(-obs2 #1443, develop 과 같다)
+    @BeforeEach
+    void 밀린_것이_없다() {
+        when(impressions.countPending(any(), any(), anyInt())).thenReturn(new PendingSummary(0, null, 0));
+    }
 
     @Test
     void 다른_서버가_점유_중이면_넘기지_않는다() {
@@ -181,15 +191,30 @@ class ImpressionDispatchServiceTest {
     void 밀린_노출_수를_지표로_낸다() {
         when(lease.acquire(any())).thenReturn(true);
         when(impressions.findPending(any(), any(), anyInt(), anyInt())).thenReturn(List.of());
-        when(impressions.countPending(TODAY.minusDays(1).atStartOfDay())).thenReturn(7L);
+        when(impressions.countPending(TODAY.minusDays(1).atStartOfDay(), NOW, 10))
+                .thenReturn(new PendingSummary(7, NOW.minusSeconds(30), 2));
 
         service.dispatchPending();
 
         assertThat(meterRegistry.get(ImpressionDispatchService.BACKLOG_METRIC).gauge().value()).isEqualTo(7);
     }
 
+    @Test
+    void 공통_이름의_릴레이_지표로_밀린_수와_대기_시간과_포기한_수를_낸다() {
+        when(lease.acquire(any())).thenReturn(true);
+        when(impressions.findPending(any(), any(), anyInt(), anyInt())).thenReturn(List.of());
+        when(impressions.countPending(TODAY.minusDays(1).atStartOfDay(), NOW, 10))
+                .thenReturn(new PendingSummary(7, NOW.minusSeconds(30), 2));
+
+        service.dispatchPending();
+
+        assertThat(meterRegistry.get("outbox.relay.backlog").tag("relay", "adserving.impression").gauge().value()).isEqualTo(7);
+        assertThat(meterRegistry.get("outbox.relay.oldest.age").tag("relay", "adserving.impression").gauge().value()).isEqualTo(30);
+        assertThat(meterRegistry.get("outbox.relay.abandoned").tag("relay", "adserving.impression").gauge().value()).isEqualTo(2);
+    }
+
     private PendingImpression pending(int n) {
-        return new PendingImpression(new UUID(0, n), 1_000L + n, 101L, TODAY);
+        return new PendingImpression(new UUID(0, n), 1_000L + n, 101L, TODAY, NOW.minusSeconds(1));
     }
 
     private static DeductionRequest request(PendingImpression impression) {

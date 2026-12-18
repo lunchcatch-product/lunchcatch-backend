@@ -14,6 +14,7 @@ import com.lunchcatch.store.contract.StoreMenuInfo;
 import com.lunchcatch.store.contract.StoreMenuQueryResult;
 import com.lunchcatch.store.contract.StoreQueryService;
 import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.annotation.PostConstruct;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -54,6 +55,14 @@ public class CandidateLoadService {
     private final CandidateChangeNotifier candidateChangeNotifier;
     private final MeterRegistry meterRegistry;
     private final Clock clock;
+
+    // 적재는 하루 한 번이라 0 을 미리 두지 않으면 그날 처음 빠진 캠페인이 증가로 잡히지 않는다
+    @PostConstruct
+    void registerCounters() {
+        for (String reason : List.of("store_missing", "menu_missing", "menu_invalid")) {
+            meterRegistry.counter(SKIPPED_METRIC, "reason", reason);
+        }
+    }
 
     /*
      * 그날 서빙 대상을 읽어 후보로 넣고, 넣은 캠페인과 그때 읽은 상태 전이 시각을 돌려준다. 재조회가 이 시각과 견준다.
