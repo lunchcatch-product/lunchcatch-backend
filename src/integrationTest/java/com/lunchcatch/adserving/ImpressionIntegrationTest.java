@@ -437,6 +437,27 @@ class ImpressionIntegrationTest extends AbstractAdservingIntegrationTest {
         assertThat(counter()).isNull();
     }
 
+    // 같은 카드를 다시 보내도 저장된 무효 노출은 하나라 한 번만 센다(#1512)
+    @Test
+    void 무효_노출은_저장된_것만_사유별_지표로_한_번_센다() throws Exception {
+        UUID unknownServeId = UUID.randomUUID();
+        double before = invalid("EXPIRED_OR_UNKNOWN");
+        double notOwnerBefore = invalid("NOT_OWNER");
+        send(body(unknownServeId, 101L), Role.MEMBER).andExpect(status().isAccepted());
+        writeBuffer.flush();
+        resendLater();
+        send(body(unknownServeId, 101L), Role.MEMBER).andExpect(status().isAccepted());
+        writeBuffer.flush();
+
+        assertThat(rows()).isEqualTo(1);
+        assertThat(invalid("EXPIRED_OR_UNKNOWN") - before).isEqualTo(1);
+        assertThat(invalid("NOT_OWNER")).isEqualTo(notOwnerBefore);
+    }
+
+    private double invalid(String reason) {
+        return meterRegistry.get("adserving_impression_invalid_total").tag("reason", reason).counter().count();
+    }
+
     @Test
     void 기록이_없는_카드는_202_와_EXPIRED_OR_UNKNOWN_이고_차감도_카운터도_없다() throws Exception {
         send(body(UUID.randomUUID(), 101L), Role.MEMBER)
