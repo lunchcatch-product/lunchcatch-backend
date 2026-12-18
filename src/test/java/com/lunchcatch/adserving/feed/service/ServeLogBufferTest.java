@@ -44,7 +44,8 @@ class ServeLogBufferTest {
     private final ServeLogRepository serveLogRepository = mock(ServeLogRepository.class);
     private final FeedVisitRepository feedVisitRepository = mock(FeedVisitRepository.class);
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
-    private final ServeLogBuffer buffer = new ServeLogBuffer(serveLogRepository, feedVisitRepository, meterRegistry);
+    private final ServeLogBuffer buffer = new ServeLogBuffer(serveLogRepository, feedVisitRepository, meterRegistry,
+            new com.lunchcatch.global.config.BacklogMetrics(meterRegistry, java.time.Clock.systemUTC()));
     private static final LocalDateTime REQUESTED_AT = NOW.atZone(ClockConfig.ZONE).toLocalDateTime();
 
     private static ServedFeed feedWithCards(long memberId, int cards) {
