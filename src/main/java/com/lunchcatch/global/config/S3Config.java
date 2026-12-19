@@ -1,5 +1,6 @@
 package com.lunchcatch.global.config;
 
+import java.net.URI;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -8,6 +9,8 @@ import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.http.apache5.Apache5HttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3ClientBuilder;
+import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 /*
@@ -37,22 +40,36 @@ public class S3Config {
     private static final Duration CONNECTION_TIMEOUT = Duration.ofSeconds(1);
 
     @Bean
-    public S3Presigner s3Presigner(@Value("${s3.region}") String region) {
-        return S3Presigner.builder()
-                .region(Region.of(region))
-                .build();
+    public S3Presigner s3Presigner(@Value("${s3.region}") String region,
+                                   @Value("${s3.endpoint:}") String endpoint) {
+        S3Presigner.Builder builder = S3Presigner.builder()
+                .region(Region.of(region));
+        // 자격은 코드에 두지 않는다. 로컬은 bootRun 이 환경 변수로 주고 모의 서버는 값을 검사하지 않는다
+        if (!endpoint.isBlank()) {
+            // 주소가 IP 인 모의 서버는 버킷을 호스트 이름에 붙일 수 없어 경로 방식으로 부른다
+            builder.endpointOverride(URI.create(endpoint))
+                    .serviceConfiguration(S3Configuration.builder()
+                            .pathStyleAccessEnabled(true)
+                            .build());
+        }
+        return builder.build();
     }
 
     @Bean
-    public S3Client s3Client(@Value("${s3.region}") String region) {
-        return S3Client.builder()
+    public S3Client s3Client(@Value("${s3.region}") String region,
+                             @Value("${s3.endpoint:}") String endpoint) {
+        S3ClientBuilder builder = S3Client.builder()
                 .region(Region.of(region))
                 .httpClientBuilder(Apache5HttpClient.builder()
                         .connectionTimeout(CONNECTION_TIMEOUT))
                 .overrideConfiguration(ClientOverrideConfiguration.builder()
                         .apiCallAttemptTimeout(API_CALL_ATTEMPT_TIMEOUT)
                         .apiCallTimeout(API_CALL_TIMEOUT)
-                        .build())
-                .build();
+                        .build());
+        if (!endpoint.isBlank()) {
+            builder.endpointOverride(URI.create(endpoint))
+                    .forcePathStyle(true);
+        }
+        return builder.build();
     }
 }

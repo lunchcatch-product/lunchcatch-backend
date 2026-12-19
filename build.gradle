@@ -254,6 +254,20 @@ tasks.named('jar') {
  * processResources 가 아니라 bootJar 에서 뺀다.
  * 이 파일은 클래스패스에 있어야 bootRun 이 읽으므로 build/resources/main 에는 남겨야 한다.
  */
+/*
+ * 로컬 S3 모의 서버는 서명 값을 검사하지 않지만 AWS SDK 는 자격이 있어야 서명한다.
+ * 개발 PC 에 AWS 자격이 없어도 포스터와 가게 이미지 업로드를 시험할 수 있게 bootRun 에만 고정 값을 준다.
+ * 환경에 이미 AWS 자격이나 프로필이 있으면 덮지 않고, S3_ENDPOINT 를 로컬이 아닌 주소로 돌려 실제 AWS 를 부를 때도 주지 않는다.
+ */
+tasks.named('bootRun') {
+    def s3Endpoint = System.getenv('S3_ENDPOINT') ?: ''
+    def isLocalS3 = s3Endpoint.isEmpty() || s3Endpoint.startsWith('http://127.0.0.1') || s3Endpoint.startsWith('http://localhost')
+    if (isLocalS3 && !System.getenv('AWS_ACCESS_KEY_ID') && !System.getenv('AWS_PROFILE')) {
+        environment 'AWS_ACCESS_KEY_ID', 'local'
+        environment 'AWS_SECRET_ACCESS_KEY', 'local'
+    }
+}
+
 tasks.named('bootJar') {
     exclude '**/application-local.yml'
 }
