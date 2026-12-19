@@ -54,3 +54,7 @@ services:
       - "127.0.0.1:${S3MOCK_PORT:-9090}:9090"
     environment:
       COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: lunchcatch-local-media
+      # 백엔드를 껐다 켜도(컨테이너를 멈췄다 시작해도) 올린 이미지가 남게 한다. 지우면 DB 의 이미지 참조만 남는다
+      COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT: "true"
+      # 보존한 파일을 다시 읽으려면 저장 위치가 고정이어야 한다. 기본은 켤 때마다 새 임시 폴더라 보존해도 못 찾는다
+      COM_ADOBE_TESTING_S3MOCK_STORE_ROOT: /tmp/s3mock-data
