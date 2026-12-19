@@ -15,4 +15,12 @@ class FakeRekognitionClientTest {
 
         assertThat(response.textDetections()).isEmpty();
     }
+
+    @Test
+    void 서비스_이름을_답하고_닫아도_예외가_없다() {
+        var client = new FakeRekognitionClient().rekognitionClient();
+
+        assertThat(client.serviceName()).isEqualTo("rekognition");
+        client.close();
+    }
 }
