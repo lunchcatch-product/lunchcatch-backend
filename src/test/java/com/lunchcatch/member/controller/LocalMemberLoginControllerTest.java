@@ -37,7 +37,7 @@ class LocalMemberLoginControllerTest {
         when(cookies.accessTokenCookie("access", Role.MEMBER)).thenReturn(ResponseCookie.from("accessToken", "access").build());
         when(cookies.refreshTokenCookie("refresh", Role.MEMBER, true)).thenReturn(ResponseCookie.from("refreshToken", "refresh").build());
 
-        mvc.perform(get("/v1/local/member-login").param("memberId", "10000003"))
+        mvc.perform(get("/v1/local/member-login").param("memberId", "10000003").param("next", "https://evil.example"))
                 .andExpect(status().isFound())
                 .andExpect(header().string("Location", "/swipe"))
                 .andExpect(header().stringValues("Set-Cookie", "accessToken=access", "refreshToken=refresh"));
@@ -48,14 +48,6 @@ class LocalMemberLoginControllerTest {
         when(login.issueFor(1L)).thenReturn(Optional.empty());
 
         mvc.perform(get("/v1/local/member-login").param("memberId", "1")).andExpect(status().isNotFound());
-    }
-
-    @Test
-    void 같은_사이트의_경로만_따라가고_다른_주소는_기본_화면으로_바꾼다() {
-        assertThat(LocalMemberLoginController.sameSitePath("/explore")).isEqualTo("/explore");
-        assertThat(LocalMemberLoginController.sameSitePath("https://evil.example")).isEqualTo("/swipe");
-        assertThat(LocalMemberLoginController.sameSitePath("//evil.example")).isEqualTo("/swipe");
-        assertThat(LocalMemberLoginController.sameSitePath("/\\evil.example")).isEqualTo("/swipe");
     }
 
     @Test
