@@ -42,7 +42,7 @@
    - 컨테이너: 다른 체크아웃의 `lunchcatch-mysql` 과 이름이 부딪히면 `.env` 에 QA 전용 이름(`lc-qa-mysql`, `lc-qa-valkey`)과 포트(3316, 6389)를 준다.
    - 프론트: lc-frontend `develop` 을 별도 worktree 로 받아 `pnpm dev:user`(5173), `dev:owner`(5174), `dev:admin`(5175)으로 띄운다. 쓰던 체크아웃은 건드리지 않는다.
    - 관리자 앱: 프록시가 없어 `VITE_API_BASE_URL=http://localhost:5175` 로 띄우고, Playwright `context.route` 로 그 요청을 8080 에 넘기면서 Origin 과 Referer 를 지운다.
-3. **스냅샷을 뜬다.** `scripts/qa/snapshot.sh save`. 날이 바뀌면 기본 세계 기준일이 지나 `docker compose down -v` 뒤 새로 띄워 다시 뜬다.
+3. **스냅샷을 뜬다.** `scripts/qa/snapshot.sh save`. 스냅샷은 MySQL 과 Valkey 만 담는다. S3 모의 서버(`s3mock`)의 객체는 담지 않으므로, 사진을 올리는 시나리오 묶음을 돌렸으면 되돌린 뒤 `docker compose rm -sfv s3mock` 와 `docker compose up -d s3mock` 로 버킷을 비워 DB 의 이미지 참조와 맞춘다. 날이 바뀌면 기본 세계 기준일이 지나 `docker compose down -v` 뒤 새로 띄워 다시 뜬다.
 4. **묶음마다 돌리고 되돌린다.** 시나리오 문서의 `###` 절 하나가 묶음이다. 절이 끝나면 앱을 멈추고 `scripts/qa/snapshot.sh restore` 뒤 다시 띄운다.
 5. **시나리오 하나를 돌린다.** `data-map.md` 와 `data.md` 에서 데이터를 고르고, `backend` 는 curl 로, 앱은 Playwright 로 실행한다. 화면은 기대한 문구가 보일 때까지 기다린 뒤 판정한다.
 
