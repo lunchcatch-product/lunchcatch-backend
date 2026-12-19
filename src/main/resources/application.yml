@@ -351,6 +351,8 @@ cdn:
 s3:
   region: "${S3_REGION:ap-northeast-2}"
   media-bucket: "${S3_MEDIA_BUCKET:}"
+  # 비어 있으면 AWS 의 S3 를 쓴다. 값이 있으면 그 주소의 S3 호환 서버를 경로 방식으로 부른다. 로컬의 모의 서버용이다
+  endpoint: "${S3_ENDPOINT:}"
   # 증빙 서류는 10분 이하로 둔다. 600초가 그 상한이다
   presigned-url-expiry-seconds: "${S3_PRESIGNED_URL_EXPIRY_SECONDS:600}"
 
@@ -565,6 +567,15 @@ base:
 campaign:
   poster-generation:
     codex-command: "${POSTER_GENERATION_CODEX_COMMAND:}"
+
+# 로컬은 compose 의 S3 모의 서버(s3mock)로 사진을 올린다. 운영 기본값은 그대로 비워 두어 값이 빠졌을 때 이 주소가 나가지 않는다.
+# 이미지 주소의 앞부분도 같은 서버를 가리키게 해 가게 조회가 이미지 주소를 만들 수 있게 한다
+s3:
+  media-bucket: "${S3_MEDIA_BUCKET:lunchcatch-local-media}"
+  endpoint: "${S3_ENDPOINT:http://127.0.0.1:9090}"
+
+cdn:
+  base-url: "${CDN_BASE_URL:http://127.0.0.1:9090/lunchcatch-local-media}"
 
 # 로컬은 저장소에 공개된 lunchcatch1234! 의 해시를 쓴다. 점주 비밀번호 규칙(10~20자)에 맞춘 길이다
 account:

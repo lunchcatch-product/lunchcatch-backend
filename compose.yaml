@@ -6,8 +6,9 @@ services:
     image: mysql:8.4
     container_name: ${MYSQL_CONTAINER_NAME:-lunchcatch-mysql}
     ports:
-      # 왼쪽만 바꾼다. 컨테이너 안은 3306 으로 고정이고 호스트 포트만 사람마다 갈린다
-      - "${MYSQL_PORT:-3306}:3306"
+      # 왼쪽의 포트만 바꾼다. 컨테이너 안은 3306 으로 고정이고 호스트 포트만 사람마다 갈린다.
+      # 127.0.0.1 에 묶어 같은 망의 다른 기기와 바깥에서 닿지 않게 한다. 로컬 DB 는 비밀번호가 기본값이라 열어 두면 안 된다
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-lunchcatch}
@@ -32,7 +33,7 @@ services:
     image: valkey/valkey:9.0-alpine
     container_name: ${VALKEY_CONTAINER_NAME:-lunchcatch-valkey}
     ports:
-      - "${VALKEY_PORT:-6379}:6379"
+      - "127.0.0.1:${VALKEY_PORT:-6379}:6379"
     labels:
       # Spring 이 이미지 이름으로 서비스를 알아보는데 valkey 는 목록에 없다.
       # 이 레이블이 있어야 캐시 클라이언트를 넣었을 때 접속 정보가 자동으로 주입된다
@@ -42,3 +43,14 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  # 포스터와 가게 이미지를 올리는 S3 를 로컬에서 대신하는 모의 서버다. 사전 서명 PUT 과 HeadObject 만 쓴다.
+  # application.yml 의 local 프로필이 s3.endpoint 와 cdn.base-url 로 이 주소를 가리킨다.
+  # 아래 버킷 이름은 그 프로필의 s3.media-bucket 과 같아야 한다
+  s3mock:
+    image: adobe/s3mock:5.2
+    container_name: ${S3MOCK_CONTAINER_NAME:-lunchcatch-s3mock}
+    ports:
+      - "127.0.0.1:${S3MOCK_PORT:-9090}:9090"
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: lunchcatch-local-media
