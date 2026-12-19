@@ -176,18 +176,19 @@ AWS_PROFILE=<프로필> ./scripts/member-env.sh down
 
 ### 다시 만든 버전
 
-옛 버전(노출 수집 v1 ~ v4, 피드 서빙 v1 ~ v3)은 그 버전 태그의 광고 서빙 코드와 마이그레이션을 develop 위에 다시 얹어 브랜치로 둔다. 광고 서빙 밖의 도메인은 모든 버전이 develop 의 것을 쓰므로 버전마다 달라지는 것은 광고 서빙뿐이다. 이 브랜치는 develop 에 병합하지 않고 이미지를 만들어 재는 데만 쓴다.
+옛 버전(노출 수집 v1 ~ v5, 피드 서빙 v1 ~ v3)은 그 버전 태그의 광고 서빙 코드와 마이그레이션을 develop 위에 다시 얹어 브랜치로 둔다. 노출 수집 v1 ~ v4 는 지표를 더한 관측 태그(`-obs3`)의 코드를 가져온다. 기본 태그에는 광고 서빙 쪽 지표(무효 노출 카운터, 후보 적재와 캐시 지표, 릴레이 지표)가 없어 판정할 수 없기 때문이다. 노출 수집 v5 는 관측 태그가 없어 `adserving-impression-v5` 를 그대로 가져온다. 광고 서빙 밖의 도메인은 모든 버전이 develop 의 것을 쓰므로 버전마다 달라지는 것은 광고 서빙뿐이다. 이 브랜치는 develop 에 병합하지 않고 이미지를 만들어 재는 데만 쓴다.
 
-같은 코드에 이름이 둘인 버전이 있어 브랜치는 여섯 개다. 노출 수집 v3b 는 피드 서빙 v1 과, v3c 는 피드 서빙 v2 와, v4 는 피드 서빙 v3 와 같은 코드다.
+같은 코드에 이름이 둘인 버전이 있어 브랜치는 일곱 개다. 노출 수집 v3b 는 피드 서빙 v1 과, v3c 는 피드 서빙 v2 와, v4 는 피드 서빙 v3 와 같은 코드다.
 
 | 브랜치 | 커밋 | 버전 이름 | 광고 서빙 코드를 가져온 태그 | 광고 서빙 마이그레이션 | 스냅샷 수준 |
 |---|---|---|---|---|---|
-| `rebuild/136-imp-v1` | `1aea2ae6` | 노출 수집 v1 | `adserving-impression-v1` | V7 | V7 |
-| `rebuild/136-imp-v2` | `b1002478` | 노출 수집 v2 | `adserving-impression-v2` | V8 | V8 |
-| `rebuild/136-imp-v3` | `b2d264c0` | 노출 수집 v3 | `adserving-impression-v3` | V8 | V8 |
-| `rebuild/136-serving-v1` | `9b96b5e3` | 노출 수집 v3b, 피드 서빙 v1 | `adserving-feed-serving-v1` | V8 | V8 |
-| `rebuild/136-serving-v2` | `77a75540` | 노출 수집 v3c, 피드 서빙 v2 | `adserving-feed-serving-v2` | V8 | V8 |
-| `rebuild/136-serving-v3` | `0dc22349` | 노출 수집 v4, 피드 서빙 v3 | `adserving-feed-serving-v3` | V9 | V9 |
+| `rebuild/136-imp-v1` | `5221e375` | 노출 수집 v1 | `adserving-impression-v1-obs3` | V7 | V7 |
+| `rebuild/136-imp-v2` | `f16fac99` | 노출 수집 v2 | `adserving-impression-v2-obs3` | V8 | V8 |
+| `rebuild/136-imp-v3` | `f6e0f406` | 노출 수집 v3 | `adserving-impression-v3-obs3` | V8 | V8 |
+| `rebuild/136-serving-v1` | `9eca5cc1` | 노출 수집 v3b, 피드 서빙 v1 | `adserving-impression-v3b-obs3` | V8 | V8 |
+| `rebuild/136-serving-v2` | `464e2ab6` | 노출 수집 v3c, 피드 서빙 v2 | `adserving-impression-v3c-obs3` | V8 | V8 |
+| `rebuild/136-serving-v3` | `5de0113f` | 노출 수집 v4, 피드 서빙 v3 | `adserving-impression-v4-obs3` | V9 | V9 |
+| `rebuild/136-imp-v5` | `9816598d` | 노출 수집 v5 | `adserving-impression-v5` | V9 | V9 |
 
 - 분석이 받던 `ImpressionServedEvent` 와 `SwipedEvent` 는 develop 에서 받는 곳이 없어졌으므로 발행을 뺐다. 그 버전 태그에 없는 develop 의 시험(마이그레이션 V10 이상의 인덱스, 충전 재예약)은 지웠다
 - 이미지는 `이미지 공개` 워크플로에 그 브랜치의 커밋을 주어 만든다
