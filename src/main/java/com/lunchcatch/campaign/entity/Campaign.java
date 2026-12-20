@@ -109,7 +109,7 @@ public class Campaign extends BaseTimeEntity {
 
     /*
      * ACTIVE에서 바꾼 하루 예산은 그날 서빙에 바로 반영하지 않고 다음 영업일 적용
-     * 예약 값으로만 들고 있는다(V51 45행). 00:00 배치가 이 값을 dailyBudget에
+     * 예약 값으로만 들고 있는다(명세서 FR-042). 00:00 배치가 이 값을 dailyBudget에
      * 반영하는 쪽은 그 배치 이슈 몫이라(#330), 이 엔티티는 쓰기만 한다.
      */
     @Column(name = "pending_daily_budget")
@@ -227,7 +227,7 @@ public class Campaign extends BaseTimeEntity {
 
     /*
      * ACTIVE에서 하루 예산을 바꾸면 다음 영업일 적용 예약 값으로만 저장한다. dailyBudget
-     * 자체는 그대로 둬 그날 서빙에 영향을 주지 않는다(V51 45행, #330).
+     * 자체는 그대로 둬 그날 서빙에 영향을 주지 않는다(명세서 FR-042, #330).
      */
     public void reserveDailyBudget(Long dailyBudget) {
         if (this.status != CampaignStatus.ACTIVE) {
@@ -280,7 +280,7 @@ public class Campaign extends BaseTimeEntity {
 
     /*
      * pendingDailyBudget은 그대로 둔다(#330 자체 리뷰로 찾음). NO_POINTS로 중단된 뒤 같은 날
-     * 충전으로 다시 재개되는 경우(V51 51·49행)가 있어, 중단을 "끝"이 아니라 "잠깐 멈춤"으로
+     * 충전으로 다시 재개되는 경우(명세서 FR-048, FR-046)가 있어, 중단을 "끝"이 아니라 "잠깐 멈춤"으로
      * 본다. 재개 뒤에도 그 예약값이 남아 있어야 점주가 걸어 둔 변경 의도가 사라지지 않는다.
      */
     public void pause(PauseReason reason, LocalDateTime now) {

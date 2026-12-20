@@ -783,7 +783,7 @@
 | A-265 | 테이블 개인 설정 | `ADM.ADMIN_ACTIVE` |
 | A-266 | 테마 전환 | `NONE:입력` |
 
-## 화면 없는 백엔드 (422)
+## 화면 없는 백엔드 (427)
 
 | 시나리오 | 이름 | 묶음 |
 |---|---|---|
@@ -932,6 +932,7 @@
 | B-139 | 충전 시 계획 없음 | `CMP.PAUSED_NO_POINTS` |
 | B-140 | 같은 대기 행 재처리 | `BIL.RECHARGE_RESERVE_EXISTS` |
 | B-141 | 재예약 실패 | `NONE:장애` |
+| B-432 | 충전한 영업일이 지난 재예약 | `NONE:장애` |
 | B-145 | 후보 적재 SERVABLE | `CMP.ACTIVE`, `STO.FINALIZED` |
 | B-146 | 후보 적재 PAUSED | `CMP.PAUSED_OWNER`, `CMP.PAUSED_NO_POINTS` |
 | B-147 | 가게 없음/메뉴명 없음 | `CMP.STORE_MISSING`, `CMP.MENU_MISSING` |
@@ -1019,6 +1020,8 @@
 | B-229 | 준비 대상 없음 | `NONE:없음` |
 | B-230 | 준비 데이터 오류 | `CMP.ACTIVE`, `CMP.MENU_MISSING` |
 | B-231 | 준비 후보 10,000건 초과 | `CMP.SERVABLE_OVER_10000` |
+| B-438 | 준비가 캠페인 시작을 기다림 | `NONE:장애` |
+| B-439 | 준비가 캠페인 시작 없이 돎 | `NONE:장애` |
 | B-232 | 준비 세대 불일치 | `NONE:장애` |
 | B-233 | 이벤트 로그 보존 정상 삭제 | `ANA.EVENT_LOG_OLD` |
 | B-234 | 이벤트 로그 대상 없음 | `NONE:없음` |

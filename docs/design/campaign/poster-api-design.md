@@ -4,7 +4,7 @@
 
 | 근거 | 기준 |
 |---|---|
-| 요구사항(점주의 포스터 생성) | V51 54행(FR-051, #376). 생성 방식은 #44 가 이미지 모델과 서버 글자 배치로 바꿨다 |
+| 요구사항(점주의 포스터 생성) | 명세서 FR-051([lc#376](https://github.com/lunch-catch/lc-backend/issues/376)). 생성 방식은 [lc#44](https://github.com/lunch-catch/lc-backend/issues/44) 가 이미지 모델과 서버 글자 배치로 바꿨다 |
 | 요구사항(사용자용 포스터 조회) | `#198` 가게 도메인 요청 2번, 가게 담당 회신. FR-071(가게 상세 조회) |
 | 저장 구조 | `db/migration/campaign/` 의 `poster`, 그리고 #44 가 더하는 `poster_generation` |
 | 설계 | `../../architecture/런치캐치_도메인_구조와_의존성_설계.md` 1.2절(포스터는 캠페인 애그리거트가 흡수) |
