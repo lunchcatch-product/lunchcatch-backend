@@ -39,10 +39,10 @@
 
 2. **환경을 띄운다.**
    - 앱: `CDN_BASE_URL=http://localhost:5174/qa-cdn ./gradlew bootRun`. 이 값이 비면 이미지가 있는 가게 응답이 500 이다.
-   - 컨테이너: 다른 체크아웃의 `lunchcatch-mysql` 과 이름이 부딪히면 `.env` 에 QA 전용 이름(`lc-qa-mysql`, `lc-qa-valkey`)과 포트(3316, 6389)를 준다.
+   - 컨테이너: 다른 체크아웃의 `lunchcatch-mysql` 과 이름이 부딪히면 `.env` 에 QA 전용 이름(`lc-qa-mysql`, `lc-qa-valkey`, `lc-qa-s3mock`, 볼륨 `lc-qa-s3mock-data`)과 포트(3316, 6389, 9091)를 준다. S3 모의 서버의 포트를 바꾸면 앱에 `S3_ENDPOINT=http://127.0.0.1:9091` 도 같은 포트로 주고, 점주 앱은 `S3_UPLOAD_PROXY_TARGET` 을 같은 주소로 맞춘다. 맞추지 않으면 다른 체크아웃의 모의 서버를 함께 쓴다.
    - 프론트: lc-frontend `develop` 을 별도 worktree 로 받아 `pnpm dev:user`(5173), `dev:owner`(5174), `dev:admin`(5175)으로 띄운다. 쓰던 체크아웃은 건드리지 않는다.
    - 관리자 앱: 프록시가 없어 `VITE_API_BASE_URL=http://localhost:5175` 로 띄우고, Playwright `context.route` 로 그 요청을 8080 에 넘기면서 Origin 과 Referer 를 지운다.
-3. **스냅샷을 뜬다.** `scripts/qa/snapshot.sh save`. 날이 바뀌면 기본 세계 기준일이 지나 `docker compose down -v` 뒤 새로 띄워 다시 뜬다.
+3. **스냅샷을 뜬다.** `scripts/qa/snapshot.sh save`. 스냅샷은 MySQL 과 Valkey 만 담는다. S3 모의 서버(`s3mock`)의 객체는 담지 않으므로, 사진을 올리는 시나리오 묶음을 돌렸으면 되돌린 뒤 `docker compose rm -sf s3mock`, `docker volume rm <S3MOCK_VOLUME_NAME 값>`, `docker compose up -d s3mock` 로 버킷을 비워 DB 의 이미지 참조와 맞춘다. 이미지는 명명 볼륨에 있어 컨테이너만 지워서는 비워지지 않는다. 날이 바뀌면 기본 세계 기준일이 지나 `docker compose down -v` 뒤 새로 띄워 다시 뜬다.
 4. **묶음마다 돌리고 되돌린다.** 시나리오 문서의 `###` 절 하나가 묶음이다. 절이 끝나면 앱을 멈추고 `scripts/qa/snapshot.sh restore` 뒤 다시 띄운다.
 5. **시나리오 하나를 돌린다.** `data-map.md` 와 `data.md` 에서 데이터를 고르고, `backend` 는 curl 로, 앱은 Playwright 로 실행한다. 화면은 기대한 문구가 보일 때까지 기다린 뒤 판정한다.
 
