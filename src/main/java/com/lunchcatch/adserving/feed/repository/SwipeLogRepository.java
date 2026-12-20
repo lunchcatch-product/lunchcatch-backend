@@ -2,16 +2,19 @@ package com.lunchcatch.adserving.feed.repository;
 
 import com.lunchcatch.adserving.contract.SwipeAction;
 import com.lunchcatch.adserving.feed.entity.SwipeLog;
-import com.lunchcatch.adserving.feed.entity.SwipeLogId;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
-public interface SwipeLogRepository extends JpaRepository<SwipeLog, SwipeLogId>, SwipeLogInsert {
+public interface SwipeLogRepository extends JpaRepository<SwipeLog, Long>, SwipeLogInsert {
+
+    // uk_swipe_log_serve_member 로 그 카드를 이미 넘겼는지 본다
+    boolean existsByServeIdAndMemberId(UUID serveId, Long memberId);
 
     // idx_swipe_member_date 로 그 사용자의 기간 안 찜만 업종별로 센다.
     default List<CategoryWishCount> countWishesByCategory(Long memberId, LocalDate from, LocalDate to) {
@@ -21,7 +24,7 @@ public interface SwipeLogRepository extends JpaRepository<SwipeLog, SwipeLogId>,
     @Query("""
             select new com.lunchcatch.adserving.feed.repository.CategoryWishCount(s.categoryCode, count(s))
             from SwipeLog s
-            where s.id.memberId = :memberId
+            where s.memberId = :memberId
               and s.businessDate between :from and :to
               and s.action = :action
             group by s.categoryCode
@@ -57,18 +60,18 @@ public interface SwipeLogRepository extends JpaRepository<SwipeLog, SwipeLogId>,
     }
 
     @Query("""
-            select new com.lunchcatch.adserving.feed.repository.MemberSwipeCount(s.id.memberId, count(s))
+            select new com.lunchcatch.adserving.feed.repository.MemberSwipeCount(s.memberId, count(s))
             from SwipeLog s
             where s.businessDate = :businessDate
               and s.action = :action
-            group by s.id.memberId
-            order by s.id.memberId
+            group by s.memberId
+            order by s.memberId
             """)
     List<MemberSwipeCount> countByMember(@Param("businessDate") LocalDate businessDate,
                                          @Param("action") SwipeAction action);
 
-    // idx_swipe_date의 기본 키(serve_id, member_id)를 포함한 보조 인덱스에서 회원 ID를 조회한다.
-    @Query("select distinct s.id.memberId from SwipeLog s where s.businessDate = :businessDate")
+    // idx_swipe_date(business_date, member_id) 만 읽고 회원 ID 를 조회한다(#156).
+    @Query("select distinct s.memberId from SwipeLog s where s.businessDate = :businessDate")
     List<Long> findSwipedMemberIds(@Param("businessDate") LocalDate businessDate);
 
     /*

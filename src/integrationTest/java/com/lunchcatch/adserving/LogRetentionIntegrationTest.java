@@ -30,7 +30,7 @@ class LogRetentionIntegrationTest extends AbstractAdservingIntegrationTest {
     }
 
     private void visit(LocalDate date, long memberId) {
-        jdbcTemplate.update("INSERT INTO feed_visit_daily VALUES (?, ?, 37.498, 127.028, NOW(6), NOW(6))", date, memberId);
+        jdbcTemplate.update("INSERT INTO feed_visit_daily (business_date, member_id, lat_rounded, lng_rounded, created_at, updated_at) VALUES (?, ?, 37.498, 127.028, NOW(6), NOW(6))", date, memberId);
     }
 
     private void swipe(LocalDate date, long memberId) {

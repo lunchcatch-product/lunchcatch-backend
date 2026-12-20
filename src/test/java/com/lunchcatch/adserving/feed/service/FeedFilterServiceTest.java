@@ -56,7 +56,7 @@ class FeedFilterServiceTest {
 
     @Test
     void 저장한_정렬과_업종을_돌려준다() {
-        when(feedFilterRepository.findById(MEMBER_ID)).thenReturn(Optional.of(filter(FeedSort.DISCOUNT_RATE)));
+        when(feedFilterRepository.findByMemberId(MEMBER_ID)).thenReturn(Optional.of(filter(FeedSort.DISCOUNT_RATE)));
         when(feedFilterCategoryRepository.findCategoryCodes(MEMBER_ID)).thenReturn(List.of("JAPANESE", "KOREAN"));
 
         FeedFilterResponse response = service.getFilter(MEMBER_ID);
@@ -66,7 +66,7 @@ class FeedFilterServiceTest {
 
     @Test
     void 저장한_적이_없으면_전체_업종과_거리순이다() {
-        when(feedFilterRepository.findById(MEMBER_ID)).thenReturn(Optional.empty());
+        when(feedFilterRepository.findByMemberId(MEMBER_ID)).thenReturn(Optional.empty());
         when(feedFilterCategoryRepository.findCategoryCodes(MEMBER_ID)).thenReturn(List.of());
 
         FeedFilterResponse response = service.getFilter(MEMBER_ID);
@@ -76,7 +76,7 @@ class FeedFilterServiceTest {
 
     @Test
     void 정렬만_저장하고_업종을_고르지_않았으면_빈_배열이다() {
-        when(feedFilterRepository.findById(MEMBER_ID)).thenReturn(Optional.of(filter(FeedSort.DISTANCE)));
+        when(feedFilterRepository.findByMemberId(MEMBER_ID)).thenReturn(Optional.of(filter(FeedSort.DISTANCE)));
         when(feedFilterCategoryRepository.findCategoryCodes(MEMBER_ID)).thenReturn(List.of());
 
         assertThat(service.getFilter(MEMBER_ID).categories()).isEmpty();
@@ -127,7 +127,7 @@ class FeedFilterServiceTest {
 
     @Test
     void 저장한_뒤의_필터를_조회와_같은_모양으로_돌려준다() {
-        when(feedFilterRepository.findById(MEMBER_ID)).thenReturn(Optional.of(filter(FeedSort.DISCOUNT_RATE)));
+        when(feedFilterRepository.findByMemberId(MEMBER_ID)).thenReturn(Optional.of(filter(FeedSort.DISCOUNT_RATE)));
         when(feedFilterCategoryRepository.findCategoryCodes(MEMBER_ID)).thenReturn(List.of("JAPANESE", "KOREAN"));
 
         FeedFilterResponse response = service.saveFilter(
