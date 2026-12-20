@@ -24,7 +24,7 @@
     QA 돌려라 owner
     O-001~O-026 QA
 
-범위는 `demo`, 문서 이름(`backend`, `owner`, `admin`, `user`), ID 범위 중 하나다. `demo` 의 시나리오 ID 97개가 1시간 남짓 걸린다.
+범위는 `demo`, 문서 이름(`backend`, `owner`, `admin`, `user`), ID 범위 중 하나다. `backend` 는 `backend-api`, `backend-batch`, `backend-auth`, `backend-limit` 네 문서 전체이고, 그중 하나의 이름만 줘도 된다. `demo` 의 시나리오 ID 97개가 1시간 남짓 걸린다.
 
 앱 시계는 고칠 수 없다. 발급과 사용 시나리오는 11:30 ~ 14:00 에 불러야 돈다.
 
@@ -35,7 +35,7 @@
    | 문서 | 뽑는 목록 |
    |---|---|
    | `owner`, `admin`, `user` | 그 앱 `src/app/router.tsx` 의 경로, 그 앱 `src/api` 가 부르는 API |
-   | `backend` | 컨트롤러의 API, `*ErrorCode` 의 코드, `@Scheduled` 와 `DailyJob` 작업 |
+   | `backend` 와 나눈 네 문서 | 컨트롤러의 API, `*ErrorCode` 의 코드, `@Scheduled` 와 `DailyJob` 작업 |
 
 2. **환경을 띄운다.**
    - 앱: `CDN_BASE_URL=http://localhost:5174/qa-cdn ./gradlew bootRun`. 이 값이 비면 이미지가 있는 가게 응답이 500 이다.

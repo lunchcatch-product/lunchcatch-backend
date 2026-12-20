@@ -11,7 +11,7 @@ LunchCatch 의 구현 코드가 실제로 하는 일을 시나리오로 모두 �
 | lc-backend | develop `9f4ab523` | 2026-10-22 |
 | lc-frontend | `3f3e056` | 2026-10-22 |
 
-그 뒤 병합된 쿠폰 소진 응답 변경(#743)과 부정 관리 시드(#744)는 아직 반영하지 않았다. 쿠폰 발급 시나리오(`user.md` 쿠폰 발급, `backend.md` 쿠폰 시각 작업)는 그 변경으로 달라질 수 있다.
+그 뒤 병합된 쿠폰 소진 응답 변경(#743)과 부정 관리 시드(#744)는 아직 반영하지 않았다. 쿠폰 발급 시나리오(`user.md` 쿠폰 발급, `backend-batch.md` 쿠폰 시각 작업)는 그 변경으로 달라질 수 있다.
 
 ## 문서
 
@@ -20,7 +20,11 @@ LunchCatch 의 구현 코드가 실제로 하는 일을 시나리오로 모두 �
 | [user.md](user.md) | 사용자 앱 (`apps/user`) | 289 (U-001 ~ U-289) |
 | [owner.md](owner.md) | 점주 앱 (`apps/owner`) | 258 (O-001 ~ O-266) |
 | [admin.md](admin.md) | 관리자 앱 (`apps/admin`) | 219 (A-001 ~ A-266) |
-| [backend.md](backend.md) | 화면이 부르지 않는 API, 웹훅, 배치, 인증과 토큰, 속도 제한 | 422 (B-001 ~ B-431) |
+| [backend.md](backend.md) | 화면 없는 백엔드의 엔드포인트 호출 대조, 오류 코드 대조, 아래 네 문서의 목록 | 422 (B-001 ~ B-431) |
+| [backend-api.md](backend-api.md) | 화면이 부르지 않는 API, 웹훅 | 99 |
+| [backend-batch.md](backend-batch.md) | 시각마다 도는 배치, 쿠폰 시각 작업, 주기로 도는 워커, 배치 공통 | 226 |
+| [backend-auth.md](backend-auth.md) | 인증, 토큰, 역할 | 85 |
+| [backend-limit.md](backend-limit.md) | 속도 제한, 발급 한도와 대기열, 외부 호출 서킷, 멱등 키 충돌 | 17 |
 | [defects.md](defects.md) | 시나리오를 뽑으며 찾은 결함 | |
 | [demo.md](demo.md) | 2026-10-28 시연 핵심 시나리오와 고칠 결함 | 29 장면 |
 | [data.md](data.md) | 시나리오의 "필요한 데이터 상태" 를 묶은 데이터 묶음 257개 (기본 세계, 실행으로 만듦, 확인 전용) | |
