@@ -31,13 +31,13 @@ class AnalyticsMigrationIntegrationTest extends AbstractAnalyticsIntegrationTest
     private JdbcTemplate jdbc;
 
     @Test
-    void analytics_V1부터_V9까지_적용되고_새_테이블과_컬럼이_생긴다() {
+    void analytics_V1부터_V11까지_적용되고_새_테이블과_컬럼이_생긴다() {
         List<String> versions = jdbc.queryForList(
                 "SELECT version FROM flyway_history_analytics WHERE success = 1 ORDER BY installed_rank",
                 String.class);
 
         // V4 는 비어 있다. 퍼널이 V5 보다 늦게 병합되어 V6 으로 옮겼다
-        assertThat(versions).endsWith("1", "2", "3", "5", "6", "7", "8", "9");
+        assertThat(versions).endsWith("1", "2", "3", "5", "6", "7", "8", "9", "10", "11");
         assertThat(columnsOf("event_log"))
                 .contains("issue_id", "coupon_event_id", "member_coupon_id");
         assertThat(columnsOf("daily_settlement_analytics")).contains("positive_adjust_amount");
@@ -47,6 +47,19 @@ class AnalyticsMigrationIntegrationTest extends AbstractAnalyticsIntegrationTest
                 "daily_member_usage",
                 "daily_funnel_analytics",
                 "aggregation_pending_date");
+    }
+
+    // 일별 집계가 그날 리포트를 영업일만으로 읽고 지운다. 영업일이 앞인 인덱스가 없으면 쌓인 기간 전체를 읽는다(V11, #85)
+    @Test
+    void 캠페인_리포트는_영업일이_앞인_인덱스를_갖는다() {
+        List<String> columns = jdbc.queryForList("""
+                SELECT column_name FROM information_schema.statistics
+                 WHERE table_schema = DATABASE() AND table_name = 'campaign_daily_report'
+                   AND index_name = 'idx_campaign_daily_report_business_date'
+                 ORDER BY seq_in_index
+                """, String.class);
+
+        assertThat(columns).containsExactly("business_date");
     }
 
     // 서빙이 하루 종일이라 시간대는 0~23시다(V5, #497)
@@ -166,6 +179,18 @@ class AnalyticsMigrationIntegrationTest extends AbstractAnalyticsIntegrationTest
                 "SELECT pass_count FROM campaign_daily_report WHERE campaign_id = 10", Long.class)).isEqualTo(3);
         assertThat(legacyJdbc.queryForObject(
                 "SELECT pass_count FROM campaign_daily_report WHERE campaign_id = 11", Long.class)).isZero();
+    }
+
+    // 읽기가 쓰지 않는 인덱스를 지워 퍼널 이벤트 쓰기 비용을 줄인다(V10, #1501)
+    @Test
+    void V10_뒤의_event_log_인덱스는_PK와_멱등키와_발생_시각뿐이다() {
+        List<String> indexes = jdbc.queryForList("""
+                SELECT DISTINCT index_name
+                  FROM information_schema.statistics
+                 WHERE table_schema = DATABASE() AND table_name = 'event_log'
+                """, String.class);
+
+        assertThat(indexes).containsExactlyInAnyOrder("PRIMARY", "uk_event_log_event_id", "idx_event_log_occurred");
     }
 
     @Test

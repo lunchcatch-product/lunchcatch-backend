@@ -32,12 +32,13 @@ permissions:
   pull-requests: write
 
 jobs:
-  build:
-    name: G-BUILD
+  # 병합 출처, 이슈 키워드, 변경 범위를 먼저 본다. 여기서 떨어지면 아래 무거운 잡은 돌지 않는다.
+  pre:
+    name: G-BUILD 사전 확인
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    timeout-minutes: 5
+    outputs:
+      build_unaffected: ${{ steps.scope.outputs.build_unaffected }}
     steps:
       # main 으로 가는 PR 은 develop, release/*, hotfix/* 에서만 받는다 (BLD-2-05).
       # GitHub 의 브랜치 보호에는 base 를 제한하는 항목이 없고 조직 룰셋은 Team 플랜이
@@ -83,7 +84,6 @@ jobs:
       - name: 체크아웃
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # SonarQube 가 신규 코드를 가리려고 blame 을 읽으므로 전체 이력이 필요하다
           fetch-depth: 0
 
       # 바꾼 파일이 모두 빌드에 영향이 없으면 테스트와 정적 분석, 그리고 그 준비 단계를 건너뛴다.
@@ -123,23 +123,40 @@ jobs:
             echo "build_unaffected=true" >> "$GITHUB_OUTPUT"
           fi
 
+  # 단위 테스트, 커버리지 기준, 정적 분석. 통합 테스트는 아래 잡이 따로 돈다.
+  #
+  # check 는 test, integrationTest, jacocoTestCoverageVerification, coverageDataCheck 를 부른다.
+  # 커버리지 기준은 com.lunchcatch.*.service.* 의 메서드 100% 이고 test.exec 만 읽는다 (BLD-1-04).
+  # 그래서 integrationTest 를 빼도 판정이 바뀌지 않는다.
+  unit:
+    name: 단위 테스트와 정적 분석
+    needs: pre
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - name: 체크아웃
+        if: needs.pre.outputs.build_unaffected != 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # SonarQube 가 신규 코드를 가리려고 blame 을 읽으므로 전체 이력이 필요하다
+          fetch-depth: 0
+
       - name: JDK 21
-        if: steps.scope.outputs.build_unaffected != 'true'
+        if: needs.pre.outputs.build_unaffected != 'true'
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Gradle
-        if: steps.scope.outputs.build_unaffected != 'true'
+        if: needs.pre.outputs.build_unaffected != 'true'
         uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
 
-      # check 는 test, jacocoTestCoverageVerification, coverageDataCheck 를 부른다.
-      # 커버리지 기준은 com.lunchcatch.*.service.* 의 메서드 100% 다.
-      # 통합 테스트를 쓰면 Testcontainers 가 MySQL 8.4 와 Valkey 9 를 띄우므로 러너의 도커가 필요하다.
-      - name: 테스트와 커버리지
-        if: steps.scope.outputs.build_unaffected != 'true'
-        run: ./gradlew check --no-daemon
+      - name: 단위 테스트와 커버리지
+        if: needs.pre.outputs.build_unaffected != 'true'
+        run: ./gradlew check -x integrationTest --no-daemon
 
       # SONAR_TOKEN 이 없으면 건너뛴다. 토큰을 넣기 전에도 커버리지 게이트는 돌아야 한다.
       #
@@ -150,7 +167,7 @@ jobs:
       # 정적 분석은 PR 실행이 맡는다. 단 SONAR_TOKEN 이 없으면 PR 실행도 건너뛰므로,
       # 그 상태에서는 신규 Blocker 를 아무도 보지 않는다. 토큰이 있어야 성립하는 분담이다.
       - name: 정적 분석
-        if: steps.scope.outputs.build_unaffected != 'true' && github.event_name == 'pull_request' && env.SONAR_TOKEN != ''
+        if: needs.pre.outputs.build_unaffected != 'true' && github.event_name == 'pull_request' && env.SONAR_TOKEN != ''
         run: ./gradlew sonar --no-daemon
 
       # sonar 태스크는 분석 결과를 올리기만 하고 성공으로 끝난다. 차단은 여기서 한다.
@@ -161,11 +178,11 @@ jobs:
       # 커스텀 게이트로 그 조건을 빼려면 Team 플랜이 필요하다.
       # 이슈 검색 API 는 무료 플랜에서도 되므로 신규 Blocker 만 직접 센다 (BLD-2-02).
       - name: 신규 Blocker 0건 확인
-        if: steps.scope.outputs.build_unaffected != 'true' && github.event_name == 'pull_request' && env.SONAR_TOKEN != ''
+        if: needs.pre.outputs.build_unaffected != 'true' && github.event_name == 'pull_request' && env.SONAR_TOKEN != ''
         env:
           PR: ${{ github.event.pull_request.number }}
         run: |
-          KEY=lunch-catch_lc-backend
+          KEY=lunchcatch-product_lunchcatch-backend
 
           # 프로젝트 키가 틀리면 아래 이슈 검색이 오류 없이 total=0 을 돌려준다.
           # 그러면 Blocker 가 있어도 이 단계가 통과해 거짓 초록이 된다.
@@ -191,7 +208,7 @@ jobs:
           fi
 
       - name: 정적 분석을 건너뛴 이유
-        if: steps.scope.outputs.build_unaffected != 'true' && github.event_name == 'pull_request' && env.SONAR_TOKEN == ''
+        if: needs.pre.outputs.build_unaffected != 'true' && github.event_name == 'pull_request' && env.SONAR_TOKEN == ''
         run: |
           echo "::warning::SONAR_TOKEN 이 없어 정적 분석을 건너뛰었다. 저장소 Secrets 에 등록해야 한다."
 
@@ -209,9 +226,87 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: test-reports
+          name: test-reports-unit
           path: |
             build/reports/tests/
             build/reports/jacoco/
           retention-days: 7
           if-no-files-found: ignore
+
+  # 통합 테스트. Testcontainers 가 MySQL 8.4 와 Valkey 9 를 띄우므로 러너의 도커가 필요하다.
+  #
+  # 클래스를 해시로 둘로 나눠 러너 둘이 나눠 돈다. 샤드는 서로의 DB 를 보지 않는다.
+  # G-BUILD 는 matrix 전체의 결과를 한 값으로 받아서 하나라도 실패하면 실패한다.
+  integration:
+    name: 통합 테스트 ${{ matrix.shard }}
+    needs: pre
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    steps:
+      - name: 체크아웃
+        if: needs.pre.outputs.build_unaffected != 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # SonarQube 가 신규 코드를 가리려고 blame 을 읽으므로 전체 이력이 필요하다
+          fetch-depth: 0
+
+      - name: JDK 21
+        if: needs.pre.outputs.build_unaffected != 'true'
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Gradle
+        if: needs.pre.outputs.build_unaffected != 'true'
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+
+      - name: 통합 테스트
+        if: needs.pre.outputs.build_unaffected != 'true'
+        run: ./gradlew integrationTest -PintegrationShardCount=2 -PintegrationShardIndex=${{ matrix.shard }} --no-daemon
+
+      # 판정하지 않는 스텝이다. 깨진 빌드의 원인을 로컬 재현 없이 보려고 올려 둔다 (BLD-2-05).
+      #
+      # 실패했을 때만 올린다. 통과한 빌드의 리포트는 볼 일이 없고, 커버리지는 SonarCloud 가
+      # 이미 보여 준다. 성공 경로에서 169개 파일을 매번 올리면 외부 서비스에 기댈 일만 늘어난다.
+      #
+      # continue-on-error 를 둔 이유는 이것이 실패해도 게이트가 막아서는 안 되기 때문이다.
+      # 2026-10-03 에 아티팩트 서비스가 CreateArtifact 를 5회 타임아웃해서, 테스트와 커버리지와
+      # 정적 분석이 모두 통과한 PR 의 병합이 막혔다. 차단 조건은 커버리지와 신규 Blocker 와
+      # 병합 출처 셋이고 파일 업로드는 거기 없다.
+      - name: 테스트 리포트
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-reports-integration-${{ matrix.shard }}
+          path: |
+            build/reports/tests/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # 병합을 막는 필수 검사 이름이 G-BUILD 라서 그 이름을 이 잡이 갖는다.
+  # 위 세 잡이 모두 성공했을 때만 통과한다. 하나라도 실패하거나 건너뛰어지면 실패한다.
+  # if: always() 가 없으면 앞선 잡이 실패했을 때 이 잡이 건너뛰어져 필수 검사가 통과로 보일 수 있다.
+  build:
+    name: G-BUILD
+    needs: [pre, unit, integration]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 앞선 잡의 결과 확인
+        env:
+          PRE: ${{ needs.pre.result }}
+          UNIT: ${{ needs.unit.result }}
+          INTEGRATION: ${{ needs.integration.result }}
+        run: |
+          echo "사전 확인=$PRE 단위=$UNIT 통합=$INTEGRATION"
+          if [ "$PRE" != "success" ] || [ "$UNIT" != "success" ] || [ "$INTEGRATION" != "success" ]; then
+            echo "::error::앞선 잡이 모두 성공하지 않았다."
+            exit 1
+          fi

@@ -56,6 +56,8 @@ class AggregationSourcesTest {
             sources.ledgerSums(DAY.minusDays(1));
             sources.campaignStats(DAY);
             sources.campaignStats(DAY);
+            sources.validImpressionMemberIds(DAY);
+            sources.validImpressionMemberIds(DAY);
             sources.dailyCampaignStats(DAY);
             sources.dailyCampaignStats(DAY);
         }
@@ -65,6 +67,7 @@ class AggregationSourcesTest {
         verify(billing).ledgerSums(DAY);
         verify(billing).ledgerSums(DAY.minusDays(1));
         verify(adserving).campaignStats(DAY);
+        verify(adserving).validImpressionMemberIds(DAY);
         verify(coupons).dailyCampaignStats(DAY);
     }
 

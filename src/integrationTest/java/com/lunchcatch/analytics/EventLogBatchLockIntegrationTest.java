@@ -80,13 +80,13 @@ class EventLogBatchLockIntegrationTest extends AbstractAnalyticsIntegrationTest 
     }
 
     private EventRecord record(UUID id) {
-        return new EventRecord(id, EventType.IMPRESSION, Instant.parse("2026-10-01T03:00:00Z"), MEMBER, 11L, 13L,
+        return new EventRecord(id, EventType.PASS, Instant.parse("2026-10-01T03:00:00Z"), MEMBER, 11L, 13L,
                 id, null, null, null);
     }
 
     private EventLogEntry entry(UUID id) {
         LocalDateTime now = LocalDateTime.of(2026, 10, 1, 12, 0, 1);
-        return new EventLogEntry(id, EventType.IMPRESSION, MEMBER, 11L, 13L, id, null, null, null,
+        return new EventLogEntry(id, EventType.PASS, MEMBER, 11L, 13L, id, null, null, null,
                 OCCURRED_AT, now, now);
     }
 
@@ -94,7 +94,7 @@ class EventLogBatchLockIntegrationTest extends AbstractAnalyticsIntegrationTest 
         try (PreparedStatement statement = connection.prepareStatement("""
                 INSERT INTO event_log (event_id, event_type, member_id, campaign_id, store_id, serve_id,
                                        occurred_at, created_at, updated_at)
-                VALUES (?, 'impression', ?, 11, 13, UUID_TO_BIN(?), ?, ?, ?)
+                VALUES (?, 'pass', ?, 11, 13, UUID_TO_BIN(?), ?, ?, ?)
                 """)) {
             statement.setString(1, entry.eventId().toString());
             statement.setLong(2, MEMBER);

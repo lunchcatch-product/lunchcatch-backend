@@ -84,6 +84,10 @@ analytics는 MySQL을 원본으로 사용하고 인메모리 저장소를 사용
 
 다른 도메인의 행을 복사하지 않는다. 일별 집계 결과는 analytics가 소유하는 공개용 파생 데이터다. 원천은 각 도메인에 남고 보존 기간 안에서는 다시 계산할 수 있다.
 
+`event_log`에는 PK 밖에 인덱스가 둘 있다. `uk_event_log_event_id`는 멱등을 맡는다. `idx_event_log_occurred`는 영업일 하루를 읽는 집계 쿼리와 보존 기간 삭제를 받는다. 행을 넣을 때마다 모든 인덱스를 고치므로 읽기가 쓰지 않는 인덱스는 두지 않는다. 회원과 유형으로 시작하는 인덱스와 캠페인으로 시작하는 인덱스는 이 이유로 지웠다(#1501). 앞의 것을 고르던 유형별 건수 쿼리는 skip scan 을 타 `occurred_at` 범위 읽기보다 느렸다. 뒤의 것을 쓰던 점주 퍼널은 `campaign_daily_report`를 읽는다(#1499).
+
+`campaign_daily_report`에는 PK 밖에 인덱스가 셋 있다. `(campaign_id, business_date)` UNIQUE는 캠페인마다 하루 한 행을 지키고 캠페인 합계와 퍼널 조회를 받는다. `(owner_id, business_date)`는 점주 리포트를 받는다. `(business_date)`는 일별 집계와 수동 재계산이 그날 리포트를 읽고 자식 표의 그날 행을 지울 때 쓴다. 앞의 둘은 영업일이 뒤에 있어 영업일만으로는 범위를 좁히지 못한다(#85). 하루 한 번 쓰는 표라 인덱스를 더해도 쓰기 부담이 작다.
+
 이벤트 저장소는 `event_id` UNIQUE 위반만 중복으로 분류한다. 다른 DB 제약 위반과 저장 실패는 성공으로 바꾸지 않고 호출자까지 전파한다.
 
 ## 4. 계산 로직
@@ -104,7 +108,6 @@ analytics는 MySQL을 원본으로 사용하고 인메모리 저장소를 사용
 | 읽기 | store | `StoreStatsQueryService` | 일별 집계 |
 | 읽기 | owner | 점주 상태 집계 조회 | 일별 집계 |
 | 읽기 | ops | 배치 실행과 플랫폼 설정 contract | 집계와 조회 |
-| 받음 | adserving | `ImpressionServedEvent`, `SwipedEvent` | 원천 트랜잭션 커밋 뒤 |
 | 받음 | coupon | 쿠폰 이벤트 4종 | 원천 트랜잭션 커밋 뒤 |
 | 받음 | notification | `NotificationSentEvent` | 발송 요청 성공 뒤 |
 
@@ -191,7 +194,11 @@ sequenceDiagram
 
 ### 퍼널 이벤트 수신과 비동기 기록
 
-광고 서빙과 쿠폰이 발행한 이벤트 6종은 `FunnelEventListener`가 받는다. 리스너는 이벤트를 `EventRecord`로 바꿔 `FunnelEventRecorder`에 넘기고, 기록기는 그것을 자기 대기열에 넣는다. 기록기가 가진 기록 스레드(이하 이벤트 기록 스레드)가 대기열에서 이벤트를 묶음으로 꺼내 `EventLogWriter.writeBatch`로 `event_log`에 쓴다.
+쿠폰이 발행한 이벤트 4종은 `FunnelEventListener`가 받는다. 리스너는 이벤트를 `EventRecord`로 바꿔 `FunnelEventRecorder`에 넘기고, 기록기는 그것을 자기 대기열에 넣는다. 기록기가 가진 기록 스레드(이하 이벤트 기록 스레드)가 대기열에서 이벤트를 묶음으로 꺼내 `EventLogWriter.writeBatch`로 `event_log`에 쓴다.
+
+**유효 노출은 이벤트로 받지 않는다(#1500).** 노출마다 `event_log`에 한 행을 쓰면 노출 유입 중 DB 쓰기 시간의 33% 를 차지했다(#1473, 노출 초당 1,000건). 노출이 필요한 집계는 광고 서빙의 `AdservingStatsQueryService`로 읽는다. 캠페인 리포트와 퍼널 지표는 그 조회의 건수를 쓰고, 활성 회원은 그 조회의 회원 ID 를 쓴다. 이미 쌓인 `impression` 행은 보존 기간 삭제에 맡긴다. 그동안 활성 회원 쿼리가 그 행을 걸러, 지난 날짜를 다시 집계해도 노출 회원의 원천은 광고 서빙 하나다. `chk_event_log_event_type`의 `impression` 값도 그 행 때문에 남긴다.
+
+**스와이프도 이벤트로 받지 않는다(#33).** `event_log`의 `wish`, `pass` 행은 광고 서빙 `swipe_log`의 사본이었다. 광고 서빙이 `swipe_log`를 재집계 한계와 같은 13개월 보관하고 찜과 패스 수, 회원별 찜 수, 스와이프한 회원 ID 를 `AdservingStatsQueryService`로 내주므로 사본이 필요 없다. 이미 쌓인 `wish`, `pass` 행은 보존 기간 삭제에 맡긴다. 그동안 활성 회원 쿼리가 그 행을 거르고, `chk_event_log_event_type`의 두 값도 그 행 때문에 남긴다. 광고 서빙도 스와이프 이벤트를 발행하지 않는다.
 
 ```mermaid
 sequenceDiagram
@@ -263,17 +270,17 @@ C 를 사용한다. CHECK 위반은 넣기 전에 `EventLogWriter`가 유형별 
 
 **정산 지표 단계.** `SettlementMetricsStep`(`@Order(100)`)이 `BillingStatsQueryService`의 점주와 캠페인별 합계를 더해 `daily_settlement_analytics`의 그날 한 행을 교체한다. 표의 CHECK가 금액을 0 이상으로 묶어 RESERVE, 소진, REFUND는 절댓값으로 저장하고 조정액만 부호를 둔다. 미소진 잔액은 원장 전체를 더하지 않고, 그날보다 앞서 저장한 가장 최근 날의 값에 그다음 날부터 그날까지의 변동(`unspentChange`)을 더한다. 미소진 잔액은 기록 시각으로 세고 원장과 판정은 덧붙이기만 해서 끝난 날의 값이 바뀌지 않기 때문이다. 앞선 행이 하나도 없을 때만 `dailyTotals`의 원장 전체 합을 쓴다. 다시 집계해 그날 값이 바뀌면 그 차이를 뒤 날짜들의 저장값에 더한다. 뒤 날짜들은 그날의 옛 값을 이어받아 저장됐기 때문이다. 정정이 가리키는 원래 영업일은 공개 때 `ADJUSTED`로 미처리 날짜에 남긴다. `SettlementConsistencyStep`(`@Order(900)`)은 같은 공개 트랜잭션에서 방금 쓴 행을 읽어 V-2, V-3, V-7을 확인하고 어긋나도 집계를 실패시키지 않으며 지표 `analytics_consistency_violations{check}`와 로그로 알린다. 캠페인마다 BILLED 수 x 단가가 원장 `DEDUCT` 합과 같은지 보던 V-1 은 하지 않는다. billing 이 원장에 `DEDUCT` 를 쓰지 않아 두 사본이 판정 하나가 됐고, 판정이 틀린 경우는 billing 의 소진 카운터 대사가 잡는다(#1249). 점주 잔액 >= 0(V-4)은 점주별 잔액을 주는 집계 조회가 없어 하지 않는다. 소진액 계산은 `SpendFormula` 한 곳에 둔다. 매출 조회(A-07)는 집계가 끝나지 않은 구간의 금액을 `null`로 내린다.
 
-**회원 지표 단계.** `MemberMetricsStep`(`@Order(200)`)이 `MemberStatsQueryService.dailyStats`의 신규, 누적, 탈퇴, 정지 수와 자기 `event_log`의 활성 회원 수를 합쳐 `daily_member_analytics`의 그날 한 행으로 교체한다. 활성 회원은 영업일 하루(KST 자정 이상, 다음 자정 미만)에 `member_id`가 있는 이벤트를 남긴 회원을 중복 없이 센다. 모든 이벤트 유형을 센다. `issue_open`은 회원이 없어 빠진다. 회원 지표 조회(A-01)는 신규를 합계로, 누적과 탈퇴와 정지를 구간 마지막 날 값으로 내리고 활성 회원은 구간 안 합을 구간의 일수로 나눠 반올림한 정수로 내린다. 구간 마지막 날 행이 없으면 스냅샷 지표는 `null`이고 행이 빠진 날은 활성 0으로 센다. 집계가 끝나지 않은 구간의 수치는 `null`이다.
+**회원 지표 단계.** `MemberMetricsStep`(`@Order(200)`)이 `MemberStatsQueryService.dailyStats`의 신규, 누적, 탈퇴, 정지 수와 활성 회원 수를 합쳐 `daily_member_analytics`의 그날 한 행으로 교체한다. 활성 회원은 세 원천의 회원을 합쳐 중복 없이 센다(#1498, #33). 첫째는 광고 서빙이 돌려주는 그 영업일의 유효 노출 회원(`AdservingStatsQueryService.validImpressionMemberIds`)이고, 영업일은 노출을 받은 날이다. 둘째는 그 영업일에 피드 카드를 찜하거나 넘긴 회원(`swipedMemberIds`)이다. 그날 유효 노출 없이 스와이프만 한 회원도 여기서 든다. 셋째는 영업일 하루(KST 자정 이상, 다음 자정 미만)에 `event_log`에 노출과 스와이프가 아닌 이벤트를 남긴 회원이다. `event_log`의 `impression`, `wish`, `pass` 행은 세지 않는다. 노출과 스와이프의 원천을 광고 서빙 하나로 두면 `event_log`에 사본을 쓰지 않아도 활성 회원이 줄지 않는다. 광고 서빙의 표를 직접 읽지 않으려고 세 목록을 단계 안에서 합친다. `issue_open`은 회원이 없어 빠진다. 회원 지표 조회(A-01)는 신규를 합계로, 누적과 탈퇴와 정지를 구간 마지막 날 값으로 내리고 활성 회원은 구간 안 합을 구간의 일수로 나눠 반올림한 정수로 내린다. 구간 마지막 날 행이 없으면 스냅샷 지표는 `null`이고 행이 빠진 날은 활성 0으로 센다. 집계가 끝나지 않은 구간의 수치는 `null`이다.
 
 **가게 지표 단계.** `StoreMetricsStep`(`@Order(300)`)이 `StoreStatsQueryService.finalizedStoreCounts`의 신규와 누적 입점 수, `CampaignStatsQueryService.activeCampaignCount`의 그날 말 집행 중 캠페인 수를 `daily_store_analytics`의 그날 한 행으로 교체한다. 누적 입점은 그날 말까지 최종 등록한 가게 수이고 점주 상태와 무관하다. 가게 지표 조회(A-02)는 신규를 합계로, 누적 입점과 집행 중 캠페인을 구간 마지막 날 값으로 내린다. 구간 마지막 날 행이 없으면 스냅샷 지표는 `null`이고 집계가 끝나지 않은 구간의 수치도 `null`이다. 캠페인 집계 조회는 오늘이나 미래 날짜를 받으면 예외를 던지는데 일별 집계는 전일 이전만 부르므로 걸리지 않는다.
 
-**퍼널 지표 단계.** `FunnelMetricsStep`(`@Order(400)`)이 `AdservingStatsQueryService.campaignStats`의 유효 노출과 무효 노출(`EXPIRED_OR_UNKNOWN`과 `NOT_OWNER`의 합), `CouponStatsQueryService.dailyCampaignStats`의 발급과 사용 수, 분석 자기 `event_log`의 `wish` 행 수를 `daily_funnel_analytics`(V3)의 그날 한 행으로 교체한다. 찜은 계약의 `wishCount`를 쓰지 않는다. 그 값은 31일만 보관하는 `swipe_log`가 원천이라 31일이 지난 날짜를 다시 집계(A-05, 정산 정정에 따른 자동 재집계)하면 저장된 찜 수를 0으로 덮는다. `event_log`는 13개월 보존이라 재집계 한계와 같다. 이벤트가 유실을 허용해 아주 조금 낮을 수 있으나 찜 수는 돈과 맞아야 하는 값이 아니다. 퍼널 조회(A-03)는 건수를 합계로 내리고 유효 노출 비율은 합산한 유효와 무효로 다시 계산한다. 노출이 하나도 없으면 비율은 `null`이고 집계가 끝나지 않은 구간의 수치도 `null`이다.
+**퍼널 지표 단계.** `FunnelMetricsStep`(`@Order(400)`)이 `AdservingStatsQueryService.campaignStats`의 유효 노출과 무효 노출(`EXPIRED_OR_UNKNOWN`과 `NOT_OWNER`의 합), `CouponStatsQueryService.dailyCampaignStats`의 발급과 사용 수, 같은 `campaignStats`의 `wishCount` 합을 `daily_funnel_analytics`(V3)의 그날 한 행으로 교체한다. 원천인 `swipe_log`가 재집계 한계와 같은 13개월을 보관해 지난 날짜를 다시 집계(A-05, 정산 정정에 따른 자동 재집계)해도 저장된 찜 수가 0으로 덮이지 않는다(#33). 퍼널 조회(A-03)는 건수를 합계로 내리고 유효 노출 비율은 합산한 유효와 무효로 다시 계산한다. 노출이 하나도 없으면 비율은 `null`이고 집계가 끝나지 않은 구간의 수치도 `null`이다.
 
 **부정 관리 단계.** `InvalidMetricsStep`(`@Order(500)`)은 `AdservingStatsQueryService.memberInvalidCounts`의 건수를 (캠페인, 회원, 사유) 행으로 옮긴다. `NotBilledMetricsStep`(`@Order(510)`)은 정산의 예산, 중단, 예산 계획 없음 건수와 광고 서빙의 쿠폰 소진 뒤 노출을 캠페인과 사유별로 합친다. `FraudMetricsStep`(`@Order(520)`)은 캠페인 통계와 `memberConcentrations`로 유효·무효 노출, 회원 수, 상위 회원의 노출 합과 집중 의심을 캠페인마다 한 행으로 만든다. 노출이 하나도 없는 캠페인은 행이 없다. 세 표 모두 다시 집계했을 때 사라진 행이 남지 않게 그날 행을 지우고 넣는다. 임계값은 `AnalyticsFraudProperties`(`analytics.fraud.*`)이고 범위를 벗어나면 기동이 실패한다. 무효 비율은 무효 ÷ 유효이고 그 식은 `InvalidRatio` 한 곳에 있다.
 
 **실행 세대 확인과 이어받기.** 실행기는 날짜를 잡은 직후 읽은 실행 세대를 끝까지 들고 가고, 실행 기록과 미처리 날짜에 쓰는 일을 `BatchAttemptGuard`로 세대를 확인한 트랜잭션에서만 한다. `DailyAggregationJob`은 `StandaloneJob`으로도 등록돼 ops의 이어받기와 관리자 수동 재실행이 넘겨준 날짜와 세대로 그 날짜만 집계한다. 무엇을 한 트랜잭션에 묶는지는 [배치 설계](./analytics-batch-design.md#실행-세대)가, 그렇게 고른 이유와 남은 틈은 [장애 처리 설계](./analytics_장애_처리_설계.md#애플리케이션-ops-실행-점유)가 갖는다.
 
-**회원 사용 통계 단계.** `MemberUsageStep`(`@Order(700)`)이 `CouponStatsQueryService.dailyMemberStats`의 사용 수(`redeem_count`)와 확정 할인액(`saved_amount`), 분석 자기 `event_log`의 그날 `wish` 행 수(`wish_count`)를 `member_id`로 합쳐 `daily_member_usage`의 그날 행으로 교체한다. 사용 수는 `redeem` 이벤트로 세지 않는다. 찜은 쿠폰 계약의 값을 쓰지 않는다. 계약의 `wishCount` 는 31일이 지나면 0 이라 다시 집계하면 저장된 값을 덮는다. 찜 수는 영업일 하루(KST 자정 이상, 다음 자정 미만)로 센다. 사용도 찜도 없는 회원은 행이 없고 다시 집계했을 때 사라진 행이 남지 않게 그날 행을 지우고 넣는다. 이 표는 보존 삭제 대상이 아니고 탈퇴 회원의 행도 지우지 않는다. 조회(A-12)는 본인 행 전체의 합을 내리고 행이 없으면 세 값이 `0`이다. 전날까지 확정된 값의 합이라 오늘 쓴 쿠폰은 다음 날 반영된다.
+**회원 사용 통계 단계.** `MemberUsageStep`(`@Order(700)`)이 `CouponStatsQueryService.dailyMemberStats`의 사용 수(`redeem_count`)와 확정 할인액(`saved_amount`), `AdservingStatsQueryService.memberWishCounts`의 그날 찜 수(`wish_count`)를 `member_id`로 합쳐 `daily_member_usage`의 그날 행으로 교체한다(#33). 사용 수는 `redeem` 이벤트로 세지 않는다. 찜 수는 광고 서빙의 영업일로 센다. 사용도 찜도 없는 회원은 행이 없고 다시 집계했을 때 사라진 행이 남지 않게 그날 행을 지우고 넣는다. 이 표는 보존 삭제 대상이 아니고 탈퇴 회원의 행도 지우지 않는다. 조회(A-12)는 본인 행 전체의 합을 내리고 행이 없으면 세 값이 `0`이다. 전날까지 확정된 값의 합이라 오늘 쓴 쿠폰은 다음 날 반영된다.
 
 **이벤트 로그 보존 삭제.** `EventLogRetentionJob`이 매일 04:00 KST에 `(EVENT_LOG_RETENTION, 영업일)` 행을 점유하고, `EventLogRetentionService`가 `occurred_at`이 (오늘 - 13개월) 00:00보다 이전인 `event_log` 행을 1000행씩 지운다. 삭제 선은 재집계를 허용하는 가장 오래된 영업일(`DailyAggregationRunner.oldestRetained`)과 같은 날짜라서, 재집계할 수 있는 날짜의 원본은 지워지지 않는다. 청크마다 자기 트랜잭션으로 커밋하고 청크 사이에 100ms 쉰다. `daily_member_usage`와 다른 집계 표는 지우지 않는다. 시각은 서빙 휴지 구간이 없어진 뒤로 시각 자체에 대한 의존이 없고, 01:00 집계가 끝난 뒤 이벤트 기록 쓰기와 겹치지 않는 새벽을 골랐다.
 
@@ -290,6 +297,8 @@ C 를 사용한다. CHECK 위반은 넣기 전에 `EventLogWriter`가 유형별 
 | 이벤트 유형별 식별자가 어긋남 | 이벤트를 저장함 | CHECK 위반으로 거부됨 |
 | 소진액이 음수임 | 일별 결과를 저장함 | 0으로 보정하지 않고 저장됨 |
 | 같은 날짜 결과가 이미 있음 | 재집계함 | 조회가 비지 않고 같은 결과로 교체됨 |
+| 광고 서빙 집계에 패스만 있는 캠페인 | 캠페인 리포트를 모음 | 리포트 행을 만들고 패스 수만 채움 |
+| 그날 유효 노출 없이 스와이프만 한 회원 | 회원 지표를 모음 | 활성 회원에 듦 |
 | 같은 서버가 그 날짜의 새 세대를 잡음 | 이전 세대의 실행이 공개함 | 공개가 롤백되고 새 시도의 실행 기록과 미처리 날짜가 그대로임 |
 | 다른 서버의 실행이 멈춤 | 이어받기 스캔이 돔 | 넘겨받은 세대로 그 날짜만 집계하고 성공으로 닫음 |
 

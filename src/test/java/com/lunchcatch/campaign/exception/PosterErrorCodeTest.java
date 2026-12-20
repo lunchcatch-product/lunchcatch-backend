@@ -13,16 +13,6 @@ class PosterErrorCodeTest {
     void 포스터_오류_코드는_명세를_따른다() {
         assertThat(PosterErrorCode.SLOT_CONTRACT_VIOLATION.getCode()).isEqualTo("POSTER-001");
         assertThat(PosterErrorCode.SLOT_CONTRACT_VIOLATION.getHttpStatus()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
-        assertThat(PosterErrorCode.STRUCTURE_CHANGED.getCode()).isEqualTo("POSTER-002");
-        assertThat(PosterErrorCode.STRUCTURE_CHANGED.getHttpStatus()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
-        assertThat(PosterErrorCode.TEMPLATE_LIMIT_EXCEEDED.getCode()).isEqualTo("POSTER-003");
-        assertThat(PosterErrorCode.TEMPLATE_LIMIT_EXCEEDED.getHttpStatus()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
-        assertThat(PosterErrorCode.GENERATION_TIMEOUT.getCode()).isEqualTo("POSTER-004");
-        assertThat(PosterErrorCode.GENERATION_TIMEOUT.getHttpStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-        assertThat(PosterErrorCode.TEMPLATE_NOT_FOUND.getCode()).isEqualTo("POSTER-005");
-        assertThat(PosterErrorCode.TEMPLATE_NOT_FOUND.getHttpStatus()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(PosterErrorCode.TEMPLATE_NOT_DRAFT.getCode()).isEqualTo("POSTER-006");
-        assertThat(PosterErrorCode.TEMPLATE_NOT_DRAFT.getHttpStatus()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(PosterErrorCode.POSTER_NOT_SAVED.getCode()).isEqualTo("POSTER-020");
         assertThat(PosterErrorCode.POSTER_NOT_SAVED.getHttpStatus()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(PosterErrorCode.POSTER_UNAVAILABLE.getCode()).isEqualTo("POSTER-021");

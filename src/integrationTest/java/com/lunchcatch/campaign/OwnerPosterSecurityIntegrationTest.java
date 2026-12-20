@@ -15,8 +15,6 @@ import com.lunchcatch.campaign.contract.TargetGender;
 import com.lunchcatch.campaign.entity.Campaign;
 import com.lunchcatch.campaign.poster.entity.Poster;
 import com.lunchcatch.campaign.poster.repository.PosterRepository;
-import com.lunchcatch.campaign.template.entity.Template;
-import com.lunchcatch.campaign.template.repository.TemplateRepository;
 import jakarta.servlet.http.Cookie;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -59,12 +57,10 @@ class OwnerPosterSecurityIntegrationTest extends AbstractCampaignIntegrationTest
     @Autowired private JwtTokenProvider jwt;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PosterRepository posterRepository;
-    @Autowired private TemplateRepository templateRepository;
 
     private final List<Long> createdStoreIds = new ArrayList<>();
     private final List<Long> createdOwnerIds = new ArrayList<>();
     private final List<Long> createdAdminIds = new ArrayList<>();
-    private final List<Long> createdTemplateIds = new ArrayList<>();
 
     @AfterEach
     void tearDown() {
@@ -75,7 +71,6 @@ class OwnerPosterSecurityIntegrationTest extends AbstractCampaignIntegrationTest
         createdStoreIds.forEach(storeId -> jdbc.update("delete from campaign where store_id = ?", storeId));
         createdOwnerIds.forEach(ownerId -> jdbc.update("delete from owner where owner_id = ?", ownerId));
         createdAdminIds.forEach(adminId -> jdbc.update("delete from admin where admin_id = ?", adminId));
-        createdTemplateIds.forEach(templateId -> jdbc.update("delete from template where template_id = ?", templateId));
     }
 
     @Test
@@ -172,15 +167,14 @@ class OwnerPosterSecurityIntegrationTest extends AbstractCampaignIntegrationTest
     void GET_포스터가_있으면_200이다() throws Exception {
         Long ownerId = createActiveOwner();
         Campaign campaign = campaignRepository.saveAndFlush(draft(ownerId));
-        Long templateId = persistTemplate();
         posterRepository.saveAndFlush(
-                Poster.create(campaign.getId(), templateId, "분식집 - 가을 신메뉴", "{}", "<div>html</div>",
+                Poster.create(campaign.getId(), "분식집 - 가을 신메뉴", "{}", "<div>html</div>",
                         "campaigns/" + campaign.getId() + "/poster/a.jpg"));
 
         mvc.perform(get(getPath(campaign.getId())).cookie(ownerToken(ownerId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.campaignId").value(campaign.getId()))
-                .andExpect(jsonPath("$.data.templateId").value(templateId))
+                .andExpect(jsonPath("$.data.templateId").doesNotExist())
                 .andExpect(jsonPath("$.data.html").value("<div>html</div>"));
     }
 
@@ -216,7 +210,7 @@ class OwnerPosterSecurityIntegrationTest extends AbstractCampaignIntegrationTest
     void PATCH_본인_DRAFT_캠페인의_포스터를_고친다() throws Exception {
         Long ownerId = createActiveOwner();
         Campaign campaign = campaignRepository.saveAndFlush(draft(ownerId));
-        posterRepository.saveAndFlush(Poster.create(campaign.getId(), persistTemplate(), "분식집 - 가을 신메뉴",
+        posterRepository.saveAndFlush(Poster.create(campaign.getId(), "분식집 - 가을 신메뉴",
                 EDIT_SLOTS, EDIT_HTML, "campaigns/" + campaign.getId() + "/poster/a.jpg"));
 
         mvc.perform(patch(getPath(campaign.getId())).cookie(ownerToken(ownerId))
@@ -236,7 +230,7 @@ class OwnerPosterSecurityIntegrationTest extends AbstractCampaignIntegrationTest
     void PATCH_범위를_벗어난_글자_크기는_422다() throws Exception {
         Long ownerId = createActiveOwner();
         Campaign campaign = campaignRepository.saveAndFlush(draft(ownerId));
-        posterRepository.saveAndFlush(Poster.create(campaign.getId(), persistTemplate(), "분식집 - 가을 신메뉴",
+        posterRepository.saveAndFlush(Poster.create(campaign.getId(), "분식집 - 가을 신메뉴",
                 EDIT_SLOTS, EDIT_HTML, "campaigns/" + campaign.getId() + "/poster/a.jpg"));
 
         mvc.perform(patch(getPath(campaign.getId())).cookie(ownerToken(ownerId))
@@ -303,12 +297,6 @@ class OwnerPosterSecurityIntegrationTest extends AbstractCampaignIntegrationTest
 
     private String getPath(long campaignId) {
         return "/v1/owner/campaigns/" + campaignId + "/poster";
-    }
-
-    private Long persistTemplate() {
-        Template template = templateRepository.saveAndFlush(Template.createDraft("가을 신메뉴"));
-        createdTemplateIds.add(template.getId());
-        return template.getId();
     }
 
     private Cookie ownerToken(Long ownerId) {

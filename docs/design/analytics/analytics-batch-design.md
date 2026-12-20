@@ -72,14 +72,14 @@ API 서버에서 집계하지 않는 이유는 요청용 시간 제한(쿼리와
 | 단계 | 산출 테이블 | 원천 | 순서 |
 |---|---|---|---|
 | `SettlementMetricsStep` | `daily_settlement_analytics` | `BillingStatsQueryService` | 100 |
-| `MemberMetricsStep` | `daily_member_analytics` | `MemberStatsQueryService`, `event_log` | 200 |
+| `MemberMetricsStep` | `daily_member_analytics` | `MemberStatsQueryService`, 광고 서빙 집계 조회, `event_log` | 200 |
 | `StoreMetricsStep` | `daily_store_analytics` | `StoreStatsQueryService`, `CampaignStatsQueryService` | 300 |
-| `FunnelMetricsStep` | `daily_funnel_analytics` | 광고 서빙·쿠폰 집계 조회, `event_log` | 400 |
+| `FunnelMetricsStep` | `daily_funnel_analytics` | 광고 서빙·쿠폰 집계 조회 | 400 |
 | `InvalidMetricsStep` | `daily_invalid_analytics` | `AdservingStatsQueryService` | 500 |
 | `NotBilledMetricsStep` | `daily_campaign_not_billed_analytics` | 정산·광고 서빙 집계 조회 | 510 |
 | `FraudMetricsStep` | `daily_campaign_fraud_analytics` | `AdservingStatsQueryService` | 520 |
-| `CampaignReportStep` | `campaign_daily_report`, 사유·시간대·슬롯, `campaign_daily_report_history` | 정산·광고 서빙·쿠폰 집계 조회, `event_log`, `CampaignQueryService.findAllById` | 600 |
-| `MemberUsageStep` | `daily_member_usage` | `CouponStatsQueryService.dailyMemberStats`, `event_log` | 700 |
+| `CampaignReportStep` | `campaign_daily_report`, 사유·시간대·슬롯, `campaign_daily_report_history` | 정산·광고 서빙·쿠폰 집계 조회, `CampaignQueryService.findAllById` | 600 |
+| `MemberUsageStep` | `daily_member_usage` | `CouponStatsQueryService.dailyMemberStats`, `AdservingStatsQueryService.memberWishCounts` | 700 |
 | `SettlementConsistencyStep` | 지표와 구조화 로그 | 정산 집계 조회와 공개한 매출 행 | 900 |
 
 A-04와 A-08을 구현하지 않으므로 `daily_segment_analytics`와 `daily_owner_spend`를 채우는 단계는 두지 않는다. 두 테이블은 폐기하지 않고 남긴다. A-03의 전용 테이블과 퍼널 단계의 기준은 [API 설계의 퍼널 절](./analytics-api-design.md#퍼널)을 따른다. 캠페인 연결 정보의 원본 설계는 `CampaignQueryService.findAllById`이며 없는 집계 조회 메서드를 전제로 만들지 않는다.
@@ -150,6 +150,7 @@ billing은 `BillingStatsQueryService`를 공개했고 `SettlementMetricsStep`과
 
 - `daily_*` 테이블은 영업일 행을 지우고 새 결과를 넣는다.
 - `campaign_daily_report`는 ID를 유지하며 갱신한다. 자식 3개 테이블은 지우고 다시 넣는다.
+- 리포트 행의 캠페인은 예산, 과금 판정, 노출·무효 노출·찜·패스, 쿠폰, 원장에서 모은다. 찜과 패스 수는 광고 서빙 집계의 `wishCount`, `passCount` 를 쓴다(#33).
 - 같은 날짜를 다시 실행해도 결과가 같아야 한다.
 - 공개 트랜잭션 동안 조회가 빈 결과를 보지 않아야 한다.
 - 소진액은 `판정의 BILLED 단가 합 - 캠페인에 연결된 양수 ADJUST 합`이고 음수를 허용한다.
@@ -162,8 +163,6 @@ billing은 `BillingStatsQueryService`를 공개했고 `SettlementMetricsStep`과
 
 | 이벤트 | 발행 도메인 | `event_type` |
 |---|---|---|
-| `ImpressionServedEvent` | adserving | `impression` |
-| `SwipedEvent` | adserving | `wish`, `pass` |
 | `CouponIssueOpenedEvent` | coupon | `issue_open` |
 | `CouponIssuedEvent` | coupon | `issue` |
 | `CouponRedeemedEvent` | coupon | `redeem` |
@@ -171,7 +170,7 @@ billing은 `BillingStatsQueryService`를 공개했고 `SettlementMetricsStep`과
 
 화면 조회 이벤트 `poster_open`, `map_view`, `wishlist_view`는 A-13 HTTP 요청으로 받는다.
 
-현재 수신자는 광고 서빙과 쿠폰의 여섯 이벤트 타입을 받는다. `SwipedEvent`가 wish와 pass를 나눠 쓰므로 서버 이벤트 유형은 일곱 개다. 원본에서 제외한 알림 발송 이벤트는 수신 메서드가 없고, 스키마의 `notification_sent` 값만으로 구현됐다고 보지 않는다. 기록 스레드와 실패·거절 지표의 상세는 PR #459가 보완하는 구조와 동작 설계의 "퍼널 이벤트 수신과 비동기 기록"이 갖는다.
+현재 수신자는 쿠폰의 네 이벤트 타입을 받는다. 유효 노출과 스와이프는 이벤트로 받지 않는다. 광고 서빙도 그 이벤트를 발행하지 않는다. 그 이유는 구조와 동작 설계의 "퍼널 이벤트 수신과 비동기 기록"이 갖는다. 원본에서 제외한 알림 발송 이벤트는 수신 메서드가 없고, 스키마의 `notification_sent` 값만으로 구현됐다고 보지 않는다. 기록 스레드와 실패·거절 지표의 상세는 PR #459가 보완하는 구조와 동작 설계의 "퍼널 이벤트 수신과 비동기 기록"이 갖는다.
 
 - 리스너는 `@TransactionalEventListener(AFTER_COMMIT)`으로 받고, 전용 기록 스레드가 이벤트를 묶어 쓴다.
 - 퍼널 기록은 유실을 허용한다. 돈과 맞아야 하는 건수는 원천 도메인의 집계 조회로 센다.

@@ -98,6 +98,18 @@ public interface ImpressionLogRepository extends JpaRepository<ImpressionLog, Im
     List<MemberConcentration> concentrationByCampaignOn(@Param("businessDate") LocalDate businessDate,
                                                         @Param("topMembers") int topMembers);
 
+    /*
+     * 그날 유효 노출을 받은 회원을 중복 없이 읽는다. 유효 노출은 무효 사유가 비어 있는 노출이다(ImpressionLog 의 생성 메서드).
+     * validity 로 거르면 그날 행을 모두 읽는다. idx_imp_date_reason 은 PK 의 member_id 를 함께 담아 인덱스만 읽고 끝난다.
+     */
+    @Query(value = """
+            SELECT DISTINCT member_id
+              FROM impression_log
+             WHERE business_date = :businessDate
+               AND invalid_reason IS NULL
+            """, nativeQuery = true)
+    List<Long> findValidMemberIdsOn(@Param("businessDate") LocalDate businessDate);
+
     interface CampaignCounts {
         long getCampaignId();
         long getValidCount();

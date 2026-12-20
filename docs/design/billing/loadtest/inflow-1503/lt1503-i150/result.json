@@ -1,0 +1,334 @@
+{
+ "name": "lt1503-i150",
+ "hold": [
+  1796637769753,
+  1796638069753
+ ],
+ "core": {
+  "/v1/feed": {
+   "methods": [
+    "GET"
+   ],
+   "count": 4498.947,
+   "errors": 0.0,
+   "p50": 0.03,
+   "p95": 0.076,
+   "p99": 0.295,
+   "tps": 14.99649,
+   "error_rate": 0.0
+  },
+  "/v1/impressions": {
+   "methods": [
+    "POST"
+   ],
+   "count": 45000.0,
+   "errors": 0.0,
+   "p50": 0.003,
+   "p95": 0.005,
+   "p99": 0.015,
+   "tps": 150.0,
+   "error_rate": 0.0
+  }
+ },
+ "k6": {
+  "feed": {
+   "requests": 4500,
+   "failed": 0,
+   "rate": 0.0,
+   "p50_ok": 0.033780305499999996,
+   "p95_ok": 0.07683716060000005,
+   "p99_ok": 0.2897120350300016,
+   "p99_failed": 0.0
+  },
+  "impression": {
+   "requests": 45000,
+   "failed": 0,
+   "rate": 0.0,
+   "p50_ok": 0.0054525805,
+   "p95_ok": 0.007683486899999998,
+   "p99_ok": 0.02135826500000004,
+   "p99_failed": 0.0
+  }
+ },
+ "overrun": {
+  "traced": false,
+  "tracing": "no-traces",
+  "limit": 500,
+  "spss": 100,
+  "apis": [
+   {
+    "name": "GET /v1/feed",
+    "threshold": 0.3,
+    "default": false,
+    "p99": 0.2897120350300016,
+    "over": false,
+    "trace": null
+   },
+   {
+    "name": "POST /v1/impressions",
+    "threshold": 0.5,
+    "default": false,
+    "p99": 0.02135826500000004,
+    "over": false,
+    "trace": null
+   }
+  ],
+  "methods": [],
+  "jobs": [
+   {
+    "kind": "아웃박스 릴레이",
+    "name": "adserving.impression",
+    "threshold": 5.0,
+    "default": true,
+    "value": 1.4213262396847428,
+    "value_label": "발행 지연 p99",
+    "over": false,
+    "note": "미발행 최대 37, 가장 오래 기다린 미발행 1.2초"
+   },
+   {
+    "kind": "비동기 워커",
+    "name": "adserving.impression-write",
+    "threshold": 5.0,
+    "default": true,
+    "value": 0.164931976,
+    "value_label": "가장 오래 기다린 일",
+    "over": false,
+    "note": "대기열 최대 9"
+   },
+   {
+    "kind": "비동기 워커",
+    "name": "adserving.serve-log-write",
+    "threshold": 5.0,
+    "default": true,
+    "value": 0.020776886,
+    "value_label": "가장 오래 기다린 일",
+    "over": false,
+    "note": "대기열 최대 1"
+   },
+   {
+    "kind": "비동기 워커",
+    "name": "coupon.issue",
+    "threshold": 1.0,
+    "default": false,
+    "value": 0.0,
+    "value_label": "가장 오래 기다린 일",
+    "over": false,
+    "note": "대기열 최대 0"
+   },
+   {
+    "kind": "비동기 워커",
+    "name": "coupon.issue-recovery",
+    "threshold": 1.0,
+    "default": false,
+    "value": 0.0,
+    "value_label": "가장 오래 기다린 일",
+    "over": false,
+    "note": "대기열 최대 0"
+   },
+   {
+    "kind": "비동기 워커",
+    "name": "coupon.sold-out-notification",
+    "threshold": 6.0,
+    "default": false,
+    "value": 0.0,
+    "value_label": "가장 오래 기다린 일",
+    "over": false,
+    "note": "대기열 최대 0"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "CandidateBudgetRefreshJob.refresh()",
+    "threshold": 600.0,
+    "default": true,
+    "value": 3.568867707,
+    "value_label": "실행 한 번",
+    "over": false,
+    "note": ""
+   },
+   {
+    "kind": "cron 배치",
+    "name": "CouponConsistencyJob.verifyCoupons()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "CouponExpirationJob.expireCoupons()",
+    "threshold": 300.0,
+    "default": false,
+    "value": 0.859413135,
+    "value_label": "실행 한 번",
+    "over": false,
+    "note": ""
+   },
+   {
+    "kind": "cron 배치",
+    "name": "CouponIssueCloseJob.closeCoupons()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "CouponIssueOpenJob.openCoupons()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "CouponPreparationJob.prepareCoupons()",
+    "threshold": 6900.0,
+    "default": false,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "CouponQueuePreparationJob.prepareQueues()",
+    "threshold": 300.0,
+    "default": false,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "DailyAggregationJob.run()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "DailyJobScheduler.runDailyBundle()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "상태 확인",
+    "name": "DailyJobScheduler.sendHeartbeat()",
+    "threshold": null,
+    "default": true,
+    "value": 0.051825401,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "판정하지 않는다"
+   },
+   {
+    "kind": "상태 확인",
+    "name": "DailyJobScheduler.takeOverStale()",
+    "threshold": null,
+    "default": true,
+    "value": 0.019589066,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "판정하지 않는다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "EventLogRetentionJob.purgeExpiredEvents()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "KakaoUnlinkRetryScheduler.retryPendingUnlinks()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "LogRetentionJob.purgeExpired()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "PgChargeReconciliationScheduler.reconcile()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "TemplateVersionPurgeScheduler.purgeSoftDeletedVersions()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   }
+  ],
+  "methods_cut": 0
+ },
+ "detail": {
+  "hikari_pending_max": 0.0,
+  "hikari_active_max": 4.0,
+  "hikari_timeout_inc": 0.0,
+  "hikari_acquire_avg_ms": 0.075,
+  "hikari_usage_avg_ms": 11.142,
+  "mysql_commit_per_s": 40.414,
+  "mysql_insert_per_s": 38.744,
+  "mysql_threads_running_max": 5.0,
+  "app_cpu_avg": 0.128,
+  "app_cpu_max": 0.266,
+  "loadgen_cpu_max_pct": 3.251,
+  "served_cards_inc": 44989.474,
+  "serve_log_failed_inc": 0.0,
+  "serve_log_dropped_inc": 0.0,
+  "impression_dispatch_backlog_max": 39.0,
+  "impression_queue_max": 9.0,
+  "impression_dropped_inc": 0.0,
+  "impression_write_failed_inc": 0.0,
+  "impression_write_lost_inc": 0.0,
+  "relay_deduct_avg_s": 0.058,
+  "relay_deduct_rows_per_s": 150.06,
+  "rds_CPUUtilization": 26.113235269564054,
+  "rds_CPUCreditBalance": 0.0,
+  "valkey_lunchcatch-lt-cache-001_EngineCPUUtilization": 5.59639158035416,
+  "valkey_lunchcatch-lt-cache-001_CPUCreditBalance": 4.663928916666666,
+  "valkey_lunchcatch-lt-cache-001_NetworkBandwidthInAllowanceExceeded": 0.0,
+  "valkey_lunchcatch-lt-cache-001_NetworkBandwidthOutAllowanceExceeded": 0.0,
+  "valkey_lunchcatch-lt-cache-002_EngineCPUUtilization": 2.5521267723102588,
+  "valkey_lunchcatch-lt-cache-002_CPUCreditBalance": 5.901013083333333,
+  "valkey_lunchcatch-lt-cache-002_NetworkBandwidthInAllowanceExceeded": 0.0,
+  "valkey_lunchcatch-lt-cache-002_NetworkBandwidthOutAllowanceExceeded": 0.0
+ }
+}

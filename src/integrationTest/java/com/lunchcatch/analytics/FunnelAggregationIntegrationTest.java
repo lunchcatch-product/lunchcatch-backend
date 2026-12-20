@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,10 +24,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 /*
- * 퍼널의 찜 수가 event_log 의 wish 행에서 영업일 경계대로 세어지는지를 실제 MySQL 로 끝까지 확인한다.
- * 찜 수는 돈과 맞아야 하는 값은 아니지만 31일 보관인 swipe_log 대신 event_log 를 원천으로 바꾼 결정이
- * 걸려 있고, 직접 쓴 집계 SQL 과 V3 표를 한 번은 실제로 돌려 봐야 해서 둔다. 입구는 시각(배치)과
- * HTTP(GET /v1/admin/dashboard/funnel) 둘이다.
+ * 퍼널의 찜 수가 광고 서빙의 swipe_log 에서 영업일대로 세어지는지를 실제 MySQL 로 끝까지 확인한다.
+ * event_log 에 남은 wish 행을 원천으로 쓰지 않게 바꾼 결정(#33)이 걸려 있고, 집계 조회와 V3 표를 한 번은
+ * 실제로 돌려 봐야 해서 둔다. 입구는 시각(배치)과 HTTP(GET /v1/admin/dashboard/funnel) 둘이다.
  *
  * 노출과 쿠폰은 다른 테스트가 남긴 행이 같은 DB 에 있을 수 있어 건수를 단정하지 않는다. 찜은 심기 전
  * 값에서 늘어난 만큼을 본다.
@@ -48,6 +48,12 @@ class FunnelAggregationIntegrationTest extends AbstractAnalyticsIntegrationTest 
     @Autowired
     private DailyAggregationJob job;
 
+    // 같은 MySQL 을 쓰는 광고 서빙의 스와이프 테스트가 swipe_log 전체를 세므로 이 클래스가 넣은 행을 남기지 않는다
+    @AfterEach
+    void removeSwipes() {
+        jdbc.update("DELETE FROM swipe_log WHERE campaign_id = ?", CAMPAIGN);
+    }
+
     @BeforeEach
     void cleanUp() {
         jdbc.update("DELETE FROM batch_execution_log");
@@ -56,21 +62,22 @@ class FunnelAggregationIntegrationTest extends AbstractAnalyticsIntegrationTest 
         jdbc.update("DELETE FROM daily_settlement_analytics");
         jdbc.update("DELETE FROM point_ledger");
         jdbc.update("DELETE FROM event_log WHERE campaign_id = ?", CAMPAIGN);
+        jdbc.update("DELETE FROM swipe_log WHERE campaign_id = ?", CAMPAIGN);
         sourceDone(yesterday);
         sourceDone(twoDaysAgo);
     }
 
     @Test
-    void 찜_수는_이벤트_로그의_wish_행을_영업일_경계대로_세어_저장하고_조회된다() throws Exception {
-        long baseWish = count("SELECT COUNT(*) FROM event_log WHERE event_type = 'wish' "
-                + "AND occurred_at >= ? AND occurred_at < ?", start(yesterday), start(today));
+    void 찜_수는_swipe_log_의_찜을_영업일대로_세어_저장하고_조회된다() throws Exception {
+        long baseWish = count("SELECT COUNT(*) FROM swipe_log WHERE action = 'WISH' AND business_date = ?",
+                Date.valueOf(yesterday));
 
-        event("wish", yesterday.atStartOfDay());
-        event("wish", yesterday.atTime(23, 59, 59, 999_999_000));
-        event("wish", today.atStartOfDay());
-        event("wish", yesterday.atStartOfDay().minusNanos(1_000));
-        event("pass", yesterday.atTime(12, 0));
-        event("impression", yesterday.atTime(12, 0));
+        swipe("WISH", yesterday);
+        swipe("WISH", yesterday);
+        swipe("WISH", today);
+        swipe("WISH", twoDaysAgo);
+        swipe("PASS", yesterday);
+        event("wish", yesterday.atTime(12, 0));
 
         job.run();
 
@@ -91,7 +98,7 @@ class FunnelAggregationIntegrationTest extends AbstractAnalyticsIntegrationTest 
 
     @Test
     void 같은_날짜를_다시_집계해도_찜_수는_같은_값이다() {
-        event("wish", yesterday.atTime(10, 30));
+        swipe("WISH", yesterday);
         job.run();
         long first = wishCountOf(yesterday);
 
@@ -109,15 +116,21 @@ class FunnelAggregationIntegrationTest extends AbstractAnalyticsIntegrationTest 
         return count("SELECT wish_count FROM daily_funnel_analytics WHERE business_date = ?", Date.valueOf(date));
     }
 
-    private Timestamp start(LocalDate date) {
-        return Timestamp.valueOf(date.atStartOfDay());
-    }
-
     private long count(String sql, Object... args) {
         Long count = jdbc.queryForObject(sql, Long.class, args);
         return count == null ? 0 : count;
     }
 
+    private void swipe(String action, LocalDate businessDate) {
+        Timestamp at = Timestamp.valueOf(businessDate.atTime(12, 0));
+        jdbc.update("""
+                INSERT INTO swipe_log (serve_id, member_id, business_date, campaign_id, category_code, action,
+                                       occurred_at, created_at, updated_at)
+                VALUES (UUID_TO_BIN(UUID()), ?, ?, ?, 'KOREAN', ?, ?, ?, ?)
+                """, MEMBER, Date.valueOf(businessDate), CAMPAIGN, action, at, at, at);
+    }
+
+    // 스와이프를 event_log 에 쓰던 때 남은 행이라 원천으로 읽지 않는다
     private void event(String type, LocalDateTime occurredAt) {
         Timestamp at = Timestamp.valueOf(occurredAt);
         Long wishId = type.equals("wish") ? 1L : null;

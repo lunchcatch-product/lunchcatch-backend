@@ -166,8 +166,6 @@ dependencies {
     implementation platform('software.amazon.awssdk:bom:2.46.7')
     implementation 'software.amazon.awssdk:s3'
     implementation 'software.amazon.awssdk:apache5-client'
-    // 템플릿 생성 LLM 호출(Bedrock Converse). 연결 타임아웃은 위 apache5-client를 그대로 재사용한다.
-    implementation 'software.amazon.awssdk:bedrockruntime'
     // 포스터 자동 검수가 이미지 속 글자를 찾는다(Rekognition DetectText, #535).
     implementation 'software.amazon.awssdk:rekognition'
 
@@ -234,10 +232,7 @@ dependencies {
     testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     testImplementation 'org.testcontainers:testcontainers-mysql'
 
-    /*
-     * LLM 이 만든 템플릿 HTML 을 파싱하고 정화한다.
-     * 정화 규칙은 TemplateHtmlSanitizer 가 갖는다.
-     */
+    // 포스터 HTML 의 슬롯을 읽고 채운다.
     implementation 'org.jsoup:jsoup:1.23.2'
 }
 
@@ -324,6 +319,28 @@ tasks.register('integrationTest', Test) {
     testClassesDirs = sourceSets.integrationTest.output.classesDirs
     classpath = sourceSets.integrationTest.runtimeClasspath
     shouldRunAfter tasks.named('test')
+    /*
+     * 커버리지 게이트와 Sonar 는 단위 테스트의 test.exec 만 읽는다 (BLD-1-04).
+     * 통합 테스트의 실행 기록은 어디서도 쓰지 않는데 에이전트가 붙으면 컨텍스트 기동이 느려진다.
+     */
+    jacoco {
+        enabled = false
+    }
+
+    /*
+     * CI 가 통합 테스트를 러너 여럿에 나눠 돌릴 때 쓴다. 클래스 이름의 해시로 나눠 한 클래스가 한 곳에만 든다.
+     * 중첩 클래스는 바깥 클래스를 따라가서 같은 곳에서 돈다. 값이 없으면 전부 돈다.
+     * 각 러너가 자기 DB 컨테이너를 띄우므로 서로의 데이터에 닿지 않는다.
+     */
+    def shardCount = (findProperty('integrationShardCount') ?: '1') as int
+    def shardIndex = (findProperty('integrationShardIndex') ?: '0') as int
+    if (shardCount > 1) {
+        include { element ->
+            element.directory ||
+                    Math.floorMod(element.relativePath.pathString.replaceAll('(\\$.*)?\\.class$', '').hashCode(),
+                            shardCount) == shardIndex
+        }
+    }
 }
 
 /*
@@ -438,8 +455,8 @@ tasks.named('sonar') {
 
 sonar {
     properties {
-        property 'sonar.projectKey', 'lunch-catch_lc-backend'
-        property 'sonar.organization', 'lunch-catch'
+        property 'sonar.projectKey', 'lunchcatch-product_lunchcatch-backend'
+        property 'sonar.organization', 'lunchcatch-product'
         property 'sonar.host.url', 'https://sonarcloud.io'
         /*
          * 커버리지 판정은 Gradle 이 한다. Sonar 는 버그와 취약점만 본다 (BLD-2-01).

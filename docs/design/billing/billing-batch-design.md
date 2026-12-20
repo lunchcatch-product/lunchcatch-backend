@@ -256,6 +256,8 @@ PointDeductor.deductAll(List<DeductionRequest(serveId, campaignId, businessDate)
 
 `released_at` 을 더하는 마이그레이션은 `RELEASE` 원장이 있는 계획만 그 원장의 시각으로 채운다. `RELEASE` 가 있으면 해제가 끝난 것이다. 해제 전이거나 해제가 실패한 계획을 채우면 그 뒤 도착한 노출이 마감 미과금이 되므로 비워 둔다. 남은 금액이 0 이라 `RELEASE` 가 없는 계획도 비워 두지만, 예약을 다 써서 더 오는 노출은 예산 미과금이 된다. 해제 성공을 운영의 실행 기록(`batch_execution_log`)으로 보지 않는다. 다른 도메인의 테이블이다.
 
+해제할 날짜는 `released_at` 이 비어 있고 `RELEASE` 가 없으며 남은 금액이 양수인 계획에서 찾는다(`findUnreleasedBusinessDatesBefore`). `released_at` 이 있는 계획은 소진을 세기 전에 뺀다. 빼지 않으면 지난 계획 전부의 소진을 날마다 다시 세어, 시간이 계획이 쌓인 기간에 비례해 는다(#84). 해제는 `RELEASE` 와 `released_at` 을 한 트랜잭션에서 적으므로 해제가 실패한 계획은 `released_at` 이 비어 있고, 며칠이 지나도 이 조회가 찾는다.
+
 예약 단계는 날짜마다 해제를 마치는 즉시 `(BILLING_DAILY_RELEASE, 그 날짜)`를 `SUCCESS`로 남기고, 전날은 남은 해제액이 없어 미해제 날짜 목록에 없어도 같은 시점에 남긴다. 분석의 01:00 집계가 이 행으로 원천이 확정됐는지 본다. 이름은 13:30 작업의 것을 그대로 써서 분석 코드는 바뀌지 않는다. 한 점주라도 해제하지 못한 날짜에는 남기지 않는다. 표시는 오늘 예약의 성공과 무관하므로 오늘 예약이 실패해도 해제가 끝난 날짜의 표시는 늦어지지 않는다. 표시가 `FAILED`로 남았으면 다시 열어 닫고, 다른 서버가 실행 중인 행은 성공으로 닫지 않는다. 남은 해제액이 0인 계획은 해제할 것이 없어 처리를 마친 것으로 보고 미해제 날짜로 다시 찾지 않는다.
 
 점주에게는 미소진 예약이 잔액으로 돌아오는 시각이 그날 13:30에서 다음 날 00:00으로 늦어진다.
@@ -311,12 +313,14 @@ recharge_reservation_outbox { payment_id, business_date, status, attempt_count, 
 캠페인 여럿을 캠페인 ID 오름차순으로 채우고, 각 캠페인은 원장을 쓰기 전에 다시 잠근다.
 
 1. `CampaignQueryService.findByOwnerIdAndStatusIn`로 이 점주의 `PAUSED(NO_POINTS)` 캠페인 중 집행 기간 안인 것을 캠페인 ID 오름차순으로 읽는다. 없으면 끝.
-2. 서빙이 하루 종일이라 시각 제한은 없다. 00:00 예약 전이라 그날 계획이 없는 캠페인은 건너뛰고 그 예약이 충전 뒤 잔액으로 배분한다. 00:00 예약과 겹쳐도 둘 다 점주 계정 행을 먼저 잠가 차례로 돈다.
+2. 서빙이 하루 종일이라 시각 제한은 없다. 00:00 예약 전이라 그날 계획이 없는 캠페인은 건너뛰고 그 예약이 충전 뒤 잔액으로 배분한다. `released_at` 이 있는 계획도 건너뛴다. 시계가 늦은 서버가 이미 해제한 전날 계획을 늘리면 그 몫을 해제할 곳이 없다. 00:00 예약과 겹쳐도 둘 다 점주 계정 행을 먼저 잠가 차례로 돈다.
 3. 점주 계정 행을 잠그고 잔액을 읽는다.
 4. **캠페인마다, 원장을 쓰기 전에 그 캠페인을 `CampaignQueryService.findByIdForUpdate`(#378)로 다시 잠그고 최신 상태를 확인한다.** `PAUSED(NO_POINTS)`가 아니면(1에서 읽은 뒤 다른 트랜잭션이 이미 재개했거나 관리자·점주가 중단했거나 종료됐으면) 건너뛰고 남은 잔액을 다음 캠페인에 넘긴다. `CampaignStatusService.resumeFromFunding`도 같은 방식으로 잠그고 재확인하지만 그건 캠페인 자신의 상태 전이만 지켜줄 뿐, billing이 그보다 먼저 쓰는 아래 6의 원장과 `daily_budget` 증가는 지켜주지 못해 이 확인이 따로 필요했다(리뷰로 발견).
 5. `새 예약액 = min(설정 하루 예산, 기존 예약액 + 남은 잔액)`. 기존 예약액은 그 계획 행의 `daily_budget`에서 읽는다.
 6. 늘어난 만큼만 `RESERVE(-delta, payment_id, campaign_id)`를 기록하고 `budget_daily_plan.daily_budget`과 당일 소진 해시의 예약액(`billing_day_reserve_increase.lua`, 해시가 있고 지금 값보다 큰 값일 때만 올린다)을 새 값으로 갱신한다. **멱등은 결제×캠페인 생성 컬럼 UNIQUE(`uk_point_ledger_recharge_reserve_dedup`, `payment_id|campaign_id`)로, 한 결제로 캠페인 여럿을 재예약할 수 있다.** 결제당 한 줄만 허용하는 `uk_point_ledger_payment_entry`는 `entry_type <> 'RESERVE'`로 좁혀 CHARGE 전용으로 남겼다(`V6__billing_recharge_reserve_dedup.sql`).
 7. **재개 판정은 정산이 한다**(새 예약액 ≥ 단가). `CampaignFundingUpdater`에 `cause=RECHARGE`로 통보하면 캠페인이 상태만 `ACTIVE`로 바꾼다. 관리자가 중단한 캠페인(`PAUSED(ADMIN)`)과 집행 기간이 끝난 캠페인은 재개하지 않는다(51행 예외).
+
+6 과 7 사이에 공개 이벤트 `RechargeReservedEvent`(캠페인, 영업일, 새 예약액, 단가)를 같은 트랜잭션으로 발행한다. 광고 서빙이 그 캠페인의 당일 광고 후보에 새 예약액을 바로 두어, 7 에서 재개된 후보가 옛 예약액의 노출 상한에 걸리지 않는다(#1540). 소진 해시의 예약액은 커밋 뒤에야 바뀌어 받는 쪽이 정산을 다시 읽지 않도록 값을 싣는다.
 
 재개된 캠페인의 진행률은 광고서빙이 늘어난 예약액으로 계산한다(I-06, #828).
 

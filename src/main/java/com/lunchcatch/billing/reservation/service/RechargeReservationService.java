@@ -5,6 +5,7 @@ import com.lunchcatch.billing.entity.PointLedger;
 import com.lunchcatch.billing.repository.PointAccountRepository;
 import com.lunchcatch.billing.repository.PointLedgerRepository;
 import com.lunchcatch.billing.reservation.dto.PointCharged;
+import com.lunchcatch.billing.contract.RechargeReservedEvent;
 import com.lunchcatch.billing.reservation.dto.RechargeReserveIncreased;
 import com.lunchcatch.billing.reservation.entity.BudgetDailyPlan;
 import com.lunchcatch.billing.reservation.repository.BudgetDailyPlanRepository;
@@ -83,6 +84,7 @@ public class RechargeReservationService {
      * 계획이 없으면 건너뛴다. 있으면 캠페인을 잠그고(findByIdForUpdate, #378) 최신 상태를 다시 읽는다 —
      * 후보를 읽은 뒤 계정 행 잠금을 기다리는 동안 다른 트랜잭션이 같은 캠페인을 이미 재개했거나
      * 관리자·점주가 중단했거나 종료시켰을 수 있다. 그 경우 더 이상 대상이 아니므로 건너뛴다.
+     * 해제가 끝난 계획도 건너뛴다. 시계가 늦은 서버는 자정 뒤에도 전날 계획을 고를 수 있는데, 그때 늘린 몫은 해제할 곳이 없다(#84).
      * 늘어난 몫이 없으면 그대로 두고, 어느 경우든 남은 잔액을 돌려준다.
      */
     private long reserveFor(PointCharged charged, LocalDate businessDate, CampaignInfo campaign,
@@ -93,6 +95,9 @@ public class RechargeReservationService {
             return remaining;
         }
         BudgetDailyPlan plan = maybePlan.get();
+        if (plan.getReleasedAt() != null) {
+            return remaining;
+        }
         CampaignInfo latest = campaignQuery.findByIdForUpdate(campaign.campaignId()).orElse(null);
         if (latest == null || latest.status() != CampaignStatus.PAUSED || latest.pauseReason() != PauseReason.NO_POINTS) {
             return remaining;
@@ -112,6 +117,8 @@ public class RechargeReservationService {
         }
         plan.increaseDailyBudget(newReserved);
         eventPublisher.publishEvent(new RechargeReserveIncreased(latest.campaignId(), businessDate, newReserved));
+        // 광고 서빙이 같은 트랜잭션에서 그 캠페인의 후보 예산을 고친다. 재개 판정보다 먼저 보내 재개된 후보가 새 예약액을 갖는다(#1540)
+        eventPublisher.publishEvent(new RechargeReservedEvent(latest.campaignId(), businessDate, newReserved, plan.getUnitPrice()));
         if (newReserved >= plan.getUnitPrice()) {
             notifyResume(charged, businessDate, latest, plan, newReserved);
         }

@@ -18,36 +18,29 @@
 *                                               @devjohnpark
 
 # --- 공용 모듈과 빌드. 바꾸면 전 도메인이 영향을 받는다 ----------------------
-**/auth/                                            @muzimzz @gyudongjeong
-**/global/                                          @devjohnpark
-/docs/api-spec/auth-api-spec.md                 @muzimzz @gyudongjeong
-/docs/api-spec/auth-api-design.md               @muzimzz @gyudongjeong
-/docs/api-spec/api-spec.md                      @devjohnpark
-/docs/architecture/                             @devjohnpark
-/docs/code-convention/                          @devjohnpark
-/docs/observability/                            @devjohnpark
-/docs/software-quality/                         @devjohnpark
-/docs/CODEREVIEW.md                             @devjohnpark
-/build.gradle                                   @devjohnpark
-/settings.gradle                                @devjohnpark
-/.github/                                       @devjohnpark
-/.coderabbit.yaml                               @devjohnpark
-/CLAUDE.md                                      @devjohnpark
+**/auth/                                            @muzimzz
+**/global/                                          @devjohnpark @muzimzz @MinhyeokChoi99
+/docs/api-spec/auth-api-spec.md                 @muzimzz
+/docs/api-spec/auth-api-design.md               @muzimzz
+/docs/api-spec/api-spec.md                      @devjohnpark @muzimzz @MinhyeokChoi99
+/docs/architecture/                             @devjohnpark @muzimzz @MinhyeokChoi99
+/docs/code-convention/                          @devjohnpark @muzimzz @MinhyeokChoi99
+/docs/observability/                            @devjohnpark @muzimzz @MinhyeokChoi99
+/docs/software-quality/                         @devjohnpark @muzimzz @MinhyeokChoi99
+/docs/CODEREVIEW.md                             @devjohnpark @muzimzz @MinhyeokChoi99
+/build.gradle                                   @devjohnpark @muzimzz @MinhyeokChoi99
+/settings.gradle                                @devjohnpark @muzimzz @MinhyeokChoi99
+/.github/                                       @devjohnpark @muzimzz @MinhyeokChoi99
+/.coderabbit.yaml                               @devjohnpark @muzimzz @MinhyeokChoi99
+/CLAUDE.md                                      @devjohnpark @muzimzz @MinhyeokChoi99
 
 # --- 업무 도메인. 코드와 마이그레이션과 API 문서를 같은 사람이 갖는다 --------
 # 담당은 각 도메인 V1 마이그레이션 머리 주석이 원본이다.
 
-# 관리자, 점주, 가게, 알림  정규동
-**/admin/                                           @gyudongjeong
-/docs/api-spec/admin-api-spec.md                @gyudongjeong
-**/owner/                                           @gyudongjeong
-/docs/api-spec/owner-api-spec.md                @gyudongjeong
-**/store/                                           @gyudongjeong
-/docs/api-spec/store-api-spec.md                @gyudongjeong
-**/notification/                                    @gyudongjeong
-/docs/api-spec/notification-api-spec.md         @gyudongjeong
-
-# 사용자, 정산, 분석  김현우
+# 인증, 관리자, 사용자, 정산, 분석  김현우
+# 인증은 위 공용 모듈 구역에 있다.
+**/admin/                                           @muzimzz
+/docs/api-spec/admin-api-spec.md                @muzimzz
 **/member/                                          @muzimzz
 /docs/api-spec/member.md                        @muzimzz
 **/billing/                                         @muzimzz
@@ -55,19 +48,21 @@
 **/analytics/                                       @muzimzz
 /docs/api-spec/analytics-api-spec.md            @muzimzz
 
-# 캠페인, 운영  최재웅
-**/campaign/                                        @yongmaru789
-/docs/api-spec/campaign-api-spec.md             @yongmaru789
-/docs/api-spec/poster-api-spec.md               @yongmaru789
-**/ops/                                             @yongmaru789 @muzimzz @devjohnpark
-
-# 광고 서빙  박준서
+# 광고 서빙, 캠페인, 운영  박준서
 **/adserving/                                       @devjohnpark
 /docs/api-spec/feed-api-spec.md                 @devjohnpark
+**/campaign/                                        @devjohnpark
+/docs/api-spec/campaign-api-spec.md             @devjohnpark
+/docs/api-spec/poster-api-spec.md               @devjohnpark
+**/ops/                                             @devjohnpark
 
-# 쿠폰  최민혁
+# 쿠폰, 점주, 가게  최민혁
 **/coupon/                                          @MinhyeokChoi99
 /docs/api-spec/coupon-api-spec.md               @MinhyeokChoi99
+**/owner/                                           @MinhyeokChoi99
+/docs/api-spec/owner-api-spec.md                @MinhyeokChoi99
+**/store/                                           @MinhyeokChoi99
+/docs/api-spec/store-api-spec.md                @MinhyeokChoi99
 
 # --- 단위 테스트와 통합 테스트는 그 도메인 코드를 가진 사람이 함께 갖는다 ---
 
@@ -84,10 +79,10 @@
 #
 # contract 밖의 내부 패키지는 다른 도메인이 볼 수 없으니 소유자만 본다. 그래서 위의
 # 도메인 규칙보다 아래에 둔다. 마지막에 맞는 줄이 이긴다.
-/src/main/java/com/lunchcatch/campaign/contract/ @yongmaru789 @devjohnpark @muzimzz @MinhyeokChoi99
-/src/main/java/com/lunchcatch/member/contract/ @muzimzz @devjohnpark @MinhyeokChoi99 @gyudongjeong
-/src/main/java/com/lunchcatch/store/contract/   @gyudongjeong @devjohnpark @yongmaru789
-/src/main/java/com/lunchcatch/adserving/contract/ @devjohnpark @MinhyeokChoi99 @gyudongjeong
+/src/main/java/com/lunchcatch/campaign/contract/ @devjohnpark @muzimzz @MinhyeokChoi99
+/src/main/java/com/lunchcatch/member/contract/ @muzimzz @devjohnpark @MinhyeokChoi99
+/src/main/java/com/lunchcatch/store/contract/   @MinhyeokChoi99 @devjohnpark @muzimzz
+/src/main/java/com/lunchcatch/adserving/contract/ @devjohnpark @muzimzz @MinhyeokChoi99
 /src/main/java/com/lunchcatch/billing/contract/ @muzimzz @devjohnpark
-/src/main/java/com/lunchcatch/owner/contract/   @gyudongjeong @muzimzz
+/src/main/java/com/lunchcatch/owner/contract/   @MinhyeokChoi99 @muzimzz @devjohnpark
 /src/main/java/com/lunchcatch/coupon/contract/ @MinhyeokChoi99 @muzimzz

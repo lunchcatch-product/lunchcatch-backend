@@ -19,8 +19,7 @@ import org.springframework.stereotype.Component;
  * 매번 새로 Rekognition을 부르는데(점주의 재시도가 재시도 역할을 한다는 설계,
  * PosterModerationService 참고), 반복 요청을 막지 않으면 그 호출 비용과 쿼터를 그대로 소모한다.
  *
- * TemplateGenerationRateLimiter와 같은 고정 창 카운터(auth_rate_limit.lua 재사용)를 쓴다. 그
- * 리미터의 "같은 requestId 재시도" 표식은 활성화 요청엔 없는 개념이라 가져오지 않는다. 분당
+ * AuthRateLimitFilter와 같은 고정 창 카운터(auth_rate_limit.lua 재사용)를 쓴다. 분당
  * 3회는 근거 없는 예시값이다(build-gate-guideline.md 기준으로는 C 등급). 실제 값은 운영 쪽과
  * 정한다.
  *

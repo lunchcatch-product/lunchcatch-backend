@@ -1,0 +1,77 @@
+# 리뷰가 들어오면 커밋 때의 리뷰 게이트(review-gate.yml)를 다시 돌린다 (#1553).
+#
+# 여기서 판정하지 않는다. 리뷰 이벤트에서 G-REVIEW 를 돌리면 성공한 체크가 따로 생길 뿐이고,
+# 커밋 때 실패한 G-REVIEW 는 그대로 남아 승인을 받아도 병합이 막힌다. 그 실행을 다시 돌려야 풀린다.
+#
+# review-gate.yml 과 파일을 나눈다. 한 파일에 두면 리뷰 이벤트에서 건너뛴 G-REVIEW 가 체크로 남고,
+# 동시 실행 그룹이 같아 다시 돌린 게이트와 이 잡이 서로를 취소한다.
+
+name: 리뷰 게이트 재실행
+
+on:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    name: 리뷰 게이트 재실행
+    # 댓글만 단 리뷰는 판정을 바꾸지 않는다
+    if: github.event.review.state != 'commented'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # 취소하지 않고 기다린다. 앞의 것이 게이트를 다시 돌린 뒤에 온 리뷰도 판정에 들어가야 한다
+    concurrency:
+      group: review-gate-rerun-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - name: 이 커밋의 리뷰 게이트를 다시 돌린다
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REVIEW_STATE: ${{ github.event.review.state }}
+        run: |
+          set -euo pipefail
+
+          # 실행이 attempt 번째까지 끝나기를 기다린다. 다시 돌린 직후에는 앞 시도의 completed 가 보일 수 있어 시도 번호도 본다
+          wait_done() {
+            for _ in $(seq 60); do
+              read -r status attempt < <(gh api "repos/$REPO/actions/runs/$1" --jq '"\(.status) \(.run_attempt)"')
+              if [ "$status" = completed ] && [ "$attempt" -ge "$2" ]; then
+                return
+              fi
+              sleep 5
+            done
+            echo "::error::리뷰 게이트 실행 $1 이 5분 안에 끝나지 않았다. 끝난 뒤 손으로 다시 돌린다"
+            exit 1
+          }
+
+          # 커밋을 올려 승인이 풀린 때는 이 이벤트가 게이트보다 먼저 올 수 있어 생길 때까지 기다린다
+          runs=""
+          for _ in $(seq 12); do
+            runs=$(gh api "repos/$REPO/actions/workflows/review-gate.yml/runs?event=pull_request&head_sha=$HEAD_SHA&per_page=100" \
+              --jq '.workflow_runs | sort_by(.created_at) | .[].id')
+            [ -n "$runs" ] && break
+            sleep 5
+          done
+          if [ -z "$runs" ]; then
+            echo "::error::$HEAD_SHA 에 리뷰 게이트 실행이 없다"
+            exit 1
+          fi
+
+          # 같은 커밋에 실행이 여럿일 수 있다(드래프트 해제, 다시 열기). 동시에 돌리면 서로를 취소해 하나씩 돌린다
+          for id in $runs; do
+            wait_done "$id" 1
+            read -r conclusion attempt < <(gh api "repos/$REPO/actions/runs/$id" --jq '"\(.conclusion) \(.run_attempt)"')
+            # 승인은 성공한 판정을 실패로 바꾸지 않는다
+            if [ "$REVIEW_STATE" = approved ] && [ "$conclusion" = success ]; then
+              echo "$id 는 이미 성공했다"
+              continue
+            fi
+            gh api -X POST "repos/$REPO/actions/runs/$id/rerun" --silent
+            wait_done "$id" $((attempt + 1))
+            echo "$id 를 다시 돌렸다: $conclusion -> $(gh api "repos/$REPO/actions/runs/$id" --jq .conclusion)"
+          done

@@ -1,0 +1,4 @@
+first [({'api': 'feed'}, 0.322), ({'api': 'impression'}, 0.026)]
+
+rest [({'api': 'feed'}, 0.277), ({'api': 'impression'}, 0.024)]
+

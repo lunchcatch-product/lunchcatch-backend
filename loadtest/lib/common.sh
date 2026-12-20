@@ -6,6 +6,7 @@
 #   LOCAL                첫 인자가 --local 이면 1 이다. lc-infra 의 로컬 구성(observability/local)을 대상으로 돈다
 #   DOMAIN_EVENT_PREFIX  그 도메인 로그의 event 접두사다. 예: ADSERVING_
 #   RESULT_DOC           경고 로그 건수를 적을 결과 문서다. 저장소 루트에서의 경로다
+#   DOMAIN_LOSS          결과 문서의 유실 표에 적을 대상이다. 한 줄에 "대상 ;; 목표 비율 ;; 받은 수 PromQL ;; 잃은 수 PromQL" 이고 목표가 - 면 판정하지 않는다
 #   DOMAIN_METRICS       metrics 가 공통 지표 뒤에 더 묻는 지표다. 한 줄에 "이름 PromQL" 이고 구간은 $W 로 쓴다
 #   K6_API_ROUTES        기준 초과 표에 적을 k6 의 api 꼬리표와 그 API 다(로컬은 이 값으로 판정한다). 예: feed=GET /v1/feed,impression=POST /v1/impressions
 #
@@ -13,13 +14,13 @@
 # lc-infra 의 member-env.sh 가 어느 계정에서나 이 접두사로 띄운다 (lunch-catch/lc-infra#53). 리소스, SSM 경로, 컨테이너 이름이 모두 이것이다
 PROJECT="${PROJECT:-lunchcatch-lt}"
 REGION="${AWS_REGION:-ap-northeast-2}"
-REPO="https://github.com/lunch-catch/lc-backend.git"
-IMAGE_REPO="lunch-catch/lc-backend"
+REPO="https://github.com/lunchcatch-product/lunchcatch-backend.git"
+IMAGE_REPO="lunchcatch-product/lunchcatch-backend"
 export AWS_REGION="$REGION"
 ROOT=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
 # 로컬 구성의 compose 이름이다. 컨테이너가 lunchcatch-local-app-1 처럼 뜬다
 LOCAL_PROJECT=lunchcatch-local
-LC_INFRA_DIR="${LC_INFRA_DIR:-$ROOT/../lc-infra}"
+LC_INFRA_DIR="${LC_INFRA_DIR:-$ROOT/../infra}"
 # 2주가 지난 판을 고정한다. 4.2 부터 컨테이너 안에서 붙는다
 ASPROF_VERSION=4.5
 # OpenTelemetry Java 에이전트도 2주가 지난 판을 고정한다
@@ -130,20 +131,202 @@ resume_replace_when_healthy() {
 
 # 스크립트를 base64 로 실어 bash 로 돌린다. AWS-RunShellScript 는 sh 로 돌고 따옴표가 섞이면 깨진다
 remote() {
-  local id="$1" timeout="$2" script="$3" params cmd status
+  local id="$1" timeout="$2" script="$3" params cmd status deadline
   params=$(python3 -c 'import json,sys; print(json.dumps({"commands":["echo "+sys.argv[1]+" | base64 -d > /tmp/lt-job.sh && bash /tmp/lt-job.sh"],"executionTimeout":[sys.argv[2]]}))' \
     "$(printf '%s' "$script" | base64 | tr -d '\n')" "$timeout")
   cmd=$(aws ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript --parameters "$params" \
-    --timeout-seconds 600 --query Command.CommandId --output text)
+    --timeout-seconds 600 --query Command.CommandId --output text) || die "SSM 명령을 제출하지 못했다($id)"
+  [ -n "$cmd" ] && [ "$cmd" != None ] || die "SSM 명령 ID 를 받지 못했다($id)"
+  # SSM 이 명령을 서버에 전달하는 제한(600초)과 실행 상한(timeout)에 여유를 더한 때까지만 상태를 묻는다. SSM 은 그 안에 명령을 끝내거나 TimedOut 으로 닫는다.
+  # 상태 조회가 계속 실패해도 끝없이 기다리지 않는다. 기한이 지나면 명령을 취소해 호출자의 복구와 겹치지 않게 한다
+  deadline=$(( $(date +%s) + 600 + timeout + 300 ))
   while :; do
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      aws ssm cancel-command --command-id "$cmd" --instance-ids "$id" > /dev/null 2>&1 || true
+      # 취소를 요청한 뒤 명령이 끝났는지 확인한다. 끝을 확인하지 못하면 호출자가 서버를 다시 띄우거나 DB 를 다시 만들어 그 명령과 겹치지 않도록 75로 끝낸다
+      for _ in $(seq 1 36); do
+        sleep 5
+        status=$(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query Status --output text 2> /dev/null || echo Pending)
+        case "$status" in Pending|InProgress|Delayed|Cancelling) ;; *) die "SSM 명령이 기한 안에 끝나지 않아 취소했다($id, $cmd, $status)" ;; esac
+      done
+      printf 'ERROR: SSM 명령의 종료를 확인하지 못했다(%s, %s). 서버와 자동 교체를 건드리지 않고 멈춘다. 문서의 중단 복구 절차를 따른다\n' "$id" "$cmd" >&2
+      exit 75
+    fi
     sleep 5
     status=$(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query Status --output text 2> /dev/null || echo Pending)
-    case "$status" in Pending|InProgress|Delayed) ;; *) break ;; esac
+    case "$status" in Pending|InProgress|Delayed|Cancelling) ;; *) break ;; esac
   done
   aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query StandardOutputContent --output text
   [ "$status" = "Success" ] || {
     aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query StandardErrorContent --output text | tail -20 >&2
     die "$status"
+  }
+}
+
+#
+# 몇십 분 걸리는 AWS 시드(지난 기록을 넣는 시드)를 시작하기 전에 두 가지를 본다(#132). 도메인의 run.sh 가 시드 앞에서 부른다.
+# 첫째는 API 서버와 배치 서버의 SSM 에이전트가 모두 Online 인지다. 아니면 그 서버로 보낸 시드 명령이 Undeliverable 로 실패한다(2026-12-17 시드 중에 한 번 있었다).
+# 둘째는 DB 디스크의 버스트 잔고다. 시드가 잔고를 쓰므로 시드 뒤에 회차 앞의 점검(run_precheck)이 요구하는 LT_EBS_MIN 이상이 남을 만큼 있어야 다음 회차가 바로 돈다.
+# 모자라면 회복하는 만큼 기다린다. 쉬는 동안 시간당 6%p 쯤 회복하고(2026-12-02 의 CloudWatch 기록에서 79% 가 105분 뒤 90%), 기다려도 오르지 않을 만큼 모자라면 기다리지 않고 알리고 진행한다.
+# 잔고를 읽지 못하면(만든 지 얼마 안 된 DB 는 지표가 아직 없다) 알리고 넘어간다.
+#
+ssm_online_all() {
+  local on id
+  on=$(aws ssm describe-instance-information --query "InstanceInformationList[?PingStatus=='Online'].InstanceId" --output text | tr '\t\n' '  ')
+  for id in $(instances app) $(instances batch); do
+    case " $on " in *" $id "*) ;; *) return 1 ;; esac
+  done
+}
+
+wait_ssm_online() {
+  local n=0
+  step "ssm online"
+  until ssm_online_all; do
+    n=$((n + 1))
+    [ "$n" -le 60 ] || die "10분 안에 모든 서버의 SSM 에이전트가 Online 이 되지 않았다. aws ssm describe-instance-information 으로 서버를 확인한다"
+    sleep 10
+  done
+}
+
+DB_BALANCE_RECOVER_PER_HOUR=6
+DB_BALANCE_WAIT_MAX=60
+
+# DB 디스크의 버스트 잔고(%)를 정수로 낸다. 지표가 아직 없으면 빈 값이다
+db_balance() {
+  local bal
+  bal=$(aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name "EBSByteBalance%" --dimensions Name=DBInstanceIdentifier,Value="$PROJECT-db" \
+    --start-time "$(utc_iso $(($(date +%s) - 600)))" --end-time "$(utc_iso "$(date +%s)")" --period 300 --statistics Average \
+    --query 'sort_by(Datapoints,&Timestamp)[-1].Average' --output text 2> /dev/null || echo None)
+  case "$bal" in None | "") return 0 ;; esac
+  printf '%s' "$bal" | awk '{printf "%.0f", $1}'
+}
+
+# 인자는 필요한 잔고(%)와 무엇에 필요한지의 말이다. 모자라면 회복에 드는 시간이 DB_BALANCE_WAIT_MAX 분 안일 때만 기다린다
+check_db_balance() {
+  local need="$1" what="$2" bal wait_min i=0
+  step "balance"
+  bal=$(db_balance)
+  [ -n "$bal" ] || { echo "디스크 버스트 잔고를 읽지 못했다(만든 지 얼마 안 된 DB 는 지표가 아직 없다)"; return 0; }
+  if [ "$bal" -ge "$need" ]; then echo "디스크 버스트 잔고 ${bal}% 로 ${what}에 필요한 ${need}% 이상이다"; return 0; fi
+  wait_min=$(((need - bal) * 60 / DB_BALANCE_RECOVER_PER_HOUR + 5))
+  if [ "$wait_min" -gt "$DB_BALANCE_WAIT_MAX" ]; then
+    echo "경고: 디스크 버스트 잔고가 ${bal}% 로 ${what}에 필요한 ${need}% 에 못 미친다. 회복에 ${wait_min}분이 걸려 기다리지 않고 진행한다. 디스크가 제한될 수 있다" >&2
+    return 0
+  fi
+  echo "디스크 버스트 잔고가 ${bal}% 로 ${what}에 필요한 ${need}% 에 못 미친다. 시간당 ${DB_BALANCE_RECOVER_PER_HOUR}%p 쯤 회복하므로 ${wait_min}분 안에서 기다린다"
+  while [ "$i" -lt "$wait_min" ]; do
+    sleep 60
+    i=$((i + 1))
+    bal=$(db_balance)
+    if [ -n "$bal" ] && [ "$bal" -ge "$need" ]; then echo "디스크 버스트 잔고 ${bal}% 로 올랐다(${i}분)"; return 0; fi
+    [ $((i % 5)) -ne 0 ] || echo "  잔고 ${bal:-?}%, ${i}분 지남"
+  done
+  echo "경고: ${wait_min}분을 기다려도 ${what}에 필요한 ${need}% 에 오르지 않았다(지금 ${bal:-?}%). 진행한다" >&2
+}
+
+#
+# 몇십 분 걸리는 AWS 시드는 RDS 를 잠시 낮춰 넣고 끝나면 운영과 같은 구성으로 되돌린다(#132). 도메인의 run.sh 가 시드 앞에서 db_lower 를, 뒤에서 db_restore 를 부른다.
+# 낮추는 것은 Multi-AZ 와 자동 백업 보존 기간이다. Multi-AZ 는 쓰기마다 대기 서버를 기다려 시드가 3배쯤 느리고, 보존 기간이 0 이면 바이너리 로그가 꺼져 적재가 빠르다.
+# 시험은 운영과 같은 구성에서 재야 하므로 되돌리는 것이 끝난 뒤에야 다음으로 간다. 보존 기간을 다시 켜면 DB 가 한 번 재시작하고 첫 백업을 돈다.
+# 되돌릴 값은 낮추기 전에 SSM 에 적어 둔다. 시드가 중간에 죽어도 다음 시드가 그 값으로 되돌린다.
+#
+DB_ORIGINAL_PARAM="/$PROJECT/seed-db-original"
+
+#
+# SSM 에 적어 둔 원래 값을 읽는다. 값이 없으면(ParameterNotFound) 아무것도 내지 않는다.
+# 다른 오류(조회 제한, 권한, 네트워크)는 없는 것으로 보지 않고 멈춘다. 없는 것으로 보면 낮춘 값을 원래 값으로 덮어써 원래 값을 잃는다.
+# 명령 치환 안에서 부르면 die 의 exit 가 하위 셸만 끝낸다. 부르는 쪽이 `|| exit 1` 로 이어 받는다.
+#
+db_original() {
+  local out rc=0
+  out=$(aws ssm get-parameter --name "$DB_ORIGINAL_PARAM" --query Parameter.Value --output text 2>&1) || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    printf '%s' "$out"
+    return 0
+  fi
+  case "$out" in *ParameterNotFound*) return 0 ;; esac
+  die "SSM 에서 $DB_ORIGINAL_PARAM 을 읽지 못했다. 없는 값으로 보지 않고 멈춘다: $out"
+}
+
+db_state() {
+  aws rds describe-db-instances --db-instance-identifier "$PROJECT-db" \
+    --query 'DBInstances[0].[DBInstanceStatus,MultiAZ,BackupRetentionPeriod,length(PendingModifiedValues)]' --output text | tr '\t' ' '
+}
+
+# 인자는 기다릴 Multi-AZ(True 또는 False)와 보존 기간이다. 변경을 요청한 직후에는 modifying 으로 넘어가기 전의 available 이 보여 한 번 쉬고, 두 번 연달아 맞아야 끝낸다
+db_wait() {
+  local want="available $1 $2 0" n=0 ok=0
+  sleep 60
+  while [ "$n" -lt 180 ]; do
+    if [ "$(db_state)" = "$want" ]; then
+      ok=$((ok + 1))
+      [ "$ok" -lt 2 ] || return 0
+    else
+      ok=0
+    fi
+    n=$((n + 1))
+    sleep 20
+  done
+  return 1
+}
+
+db_lower() {
+  local cur saved
+  step "db lower"
+  cur=$(aws rds describe-db-instances --db-instance-identifier "$PROJECT-db" --query 'DBInstances[0].[MultiAZ,BackupRetentionPeriod]' --output text | tr '\t' ':')
+  saved=$(db_original) || exit 1
+  if [ -n "$saved" ]; then
+    echo "이전 시드가 되돌리지 못하고 끝났다. 그때 적어 둔 값($saved)이 원래 값이라 그대로 둔다"
+  else
+    aws ssm put-parameter --name "$DB_ORIGINAL_PARAM" --type String --overwrite --value "$cur" > /dev/null
+  fi
+  echo "DB 를 Multi-AZ 끔, 백업 보존 0 으로 낮춘다(지금 $cur)"
+  aws rds modify-db-instance --db-instance-identifier "$PROJECT-db" --no-multi-az --backup-retention-period 0 --apply-immediately > /dev/null
+  db_wait False 0 || die "RDS 가 60분 안에 Multi-AZ 끔, 백업 0 이 되지 않았다. aws rds describe-db-instances 로 상태를 본다"
+}
+
+db_restore() {
+  local saved multi keep flag
+  step "db restore"
+  saved=$(db_original) || exit 1
+  [ -n "$saved" ] || die "되돌릴 값($DB_ORIGINAL_PARAM)이 없다. RDS 의 Multi-AZ 와 백업 보존 기간을 직접 확인해 되돌린다"
+  multi="${saved%%:*}"
+  keep="${saved##*:}"
+  if [ "$multi" = True ]; then flag=--multi-az; else flag=--no-multi-az; fi
+  echo "DB 를 원래 값(Multi-AZ $multi, 백업 보존 $keep)으로 되돌린다"
+  aws rds modify-db-instance --db-instance-identifier "$PROJECT-db" "$flag" --backup-retention-period "$keep" --apply-immediately > /dev/null
+  db_wait "$multi" "$keep" || die "RDS 가 60분 안에 원래 값으로 돌아오지 않았다. 되돌릴 값은 $DB_ORIGINAL_PARAM 에 남아 있다. aws rds describe-db-instances 로 상태를 본다"
+  aws ssm delete-parameter --name "$DB_ORIGINAL_PARAM" > /dev/null
+}
+
+#
+# 시드 시작 이후 DB 의 디스크와 CPU 를 5분 평균으로 요약한다. 시드 시간과 함께 결과 문서에 적는다. 인자는 시작 시각(utc_iso 가 돌려주는 UTC 시각)이다.
+# 마지막 5분 구간은 시드가 끝나기 전의 값일 수 있다.
+#
+db_metrics() {
+  local spec m d label
+  for spec in "EBSByteBalance%:1:디스크 잔고(%)" "WriteThroughput:1000000:쓰기 MB/s" "ReadThroughput:1000000:읽기 MB/s" "WriteIOPS:1:쓰기 IOPS" \
+              "WriteLatency:0.001:쓰기 지연 ms" "CPUUtilization:1:CPU %" "FreeStorageSpace:1000000000:남은 저장 GB"; do
+    IFS=: read -r m d label <<< "$spec"
+    printf '%s: ' "$label"
+    aws cloudwatch get-metric-statistics --namespace AWS/RDS --metric-name "$m" --dimensions Name=DBInstanceIdentifier,Value="$PROJECT-db" \
+      --start-time "$1" --end-time "$(utc_iso "$(date +%s)")" --period 300 --statistics Average --query 'sort_by(Datapoints,&Timestamp)[].[Timestamp,Average]' --output text \
+      | awk -v d="$d" '{printf "%s=%.3g ", substr($1,12,5), $2/d}'
+    echo
+  done
+}
+
+#
+# 시드가 DB 를 낮춘 채 끝났으면(되돌리기가 실패해 원래 값이 SSM 에 남아 있으면) 그 DB 로 회차를 재면 안 된다. 운영과 다른 구성이다(#132).
+# reset 이 회차마다 부르므로 여기서 먼저 되돌린다. 로컬은 DB 를 낮추지 않아 건너뛴다.
+#
+db_restore_if_left() {
+  local saved
+  [ -z "${LOCAL:-}" ] || return 0
+  saved=$(db_original) || exit 1
+  [ -z "$saved" ] || {
+    echo "이전 시드가 DB 를 낮춘 채 끝났다(원래 값 $saved). 시험 전에 원래 구성으로 되돌린다"
+    db_restore
   }
 }
 
@@ -262,16 +445,45 @@ SH
 # 그 사이 앱과 배치의 쿼리는 실패한다. 다시 뜨는 동안 헬스체크가 실패해 오토스케일링 그룹이 서버를 바꾸지 않게 교체를 멈춰 둔다(switch 와 같은 방법).
 #
 reset_state() {
-  local svc i id pids rc apps batches
+  local svc i id pids rc apps batches keep_db="${1:-}" hook="${2:-}" seed_id stopped unconfirmed
+  # 둘째 인자의 함수(hook)는 keep-db 일 때 서버를 모두 멈춘 뒤에 부른다. 실패하면 서버는 그대로 다시 띄우고 이 값만 남긴다
+  RESET_HOOK_FAILED=""
+  #
+  # switch --fresh-db 가 방금 데이터베이스를 다시 만들고 모든 서버를 다시 띄웠으면 다시 띄우지 않고 Valkey 만 비운다(#1578).
+  # 측정의 첫 회차가 그렇다. 다시 띄우기를 두 번 하면 회차마다 몇 분이 더 든다
+  #
+  if [ -n "${RESET_KEEP_SERVERS:-}" ]; then
+    echo "reset 은 switch 가 데이터베이스를 다시 만들고 다시 띄워 Valkey 만 비운다"
+    if [ -z "$LOCAL" ]; then
+      apps=$(instances app) || die "API 서버를 찾지 못했다. member-env.sh status 로 환경을 확인한다"
+      # 도메인의 reset 이 reset_state 앞에 교체를 멈췄을 수 있어 다시 켠다. 다시 띄웠을 때와 같다
+      resume_replace_when_healthy "$apps"
+    fi
+    flush_valkey
+    return
+  fi
   if [ -n "$LOCAL" ]; then
-    docker stop "$LOCAL_PROJECT-app-1" "$LOCAL_PROJECT-batch-1" > /dev/null
-    printf '%s\n' "$RECREATE_DATABASE" | local_mysql -N
+    # 첫 인자가 keep-db 면 데이터베이스는 두고 서버만 다시 띄운다. 도메인의 시드가 시험이 쓴 행만 되돌릴 때 호출자가 직접 준다.
+    # 환경변수로 받지 않아 다른 도메인의 reset 이 물려받아 데이터베이스를 지키지 않는다
+    if [ "$keep_db" = keep-db ]; then
+      # 배치(릴레이)를 먼저 멈추고 API(쓰기 버퍼)를 그다음에 멈춘다. API 는 멈추면서 큐에 남은 노출을 저장하므로 hook 은 둘이 모두 멈춘 뒤에 부른다
+      # 한 명령에 둘을 주면 병렬로 멈출 수 있다. 배치가 완전히 멈춘 뒤에 API 를 멈추도록 따로 부른다
+      # 정지가 하나라도 실패하면 되돌리지 않고 멈춘 것을 아래에서 다시 띄운다
+      if docker stop -t 60 "$LOCAL_PROJECT-batch-1" > /dev/null && docker stop -t 60 "$LOCAL_PROJECT-app-1" > /dev/null; then
+        if [ -n "$hook" ]; then ( "$hook" "" ) || RESET_HOOK_FAILED=1; fi
+      else
+        echo "서버를 멈추지 못해 되돌리지 않고 다시 띄운다" >&2
+        RESET_HOOK_FAILED=1
+      fi
+    else
+      recreate_database
+    fi
+    step restart
     docker start "$LOCAL_PROJECT-app-1" "$LOCAL_PROJECT-batch-1" > /dev/null
     for svc in app batch; do
       local_ready "$svc"
     done
-    docker exec "$LOCAL_PROJECT-valkey-1" valkey-cli FLUSHALL > /dev/null
-    echo "valkey $(docker exec "$LOCAL_PROJECT-valkey-1" valkey-cli DBSIZE)"
+    flush_valkey
     return
   fi
   # 데이터베이스를 지운 뒤에 서버를 찾지 못하면 다시 띄우지 못해 표 없이 남는다. 지우기 전에 API 서버와 배치 서버를 찾아 둔다
@@ -279,14 +491,33 @@ reset_state() {
   batches=$(instances batch) || die "배치 서버를 찾지 못했다. member-env.sh status 로 환경을 확인한다"
   [ -n "$apps" ] || die "떠 있는 API 서버가 없다"
   [ -n "$batches" ] || die "떠 있는 배치 서버가 없다"
-  remote "$(instance app)" 300 "set -euo pipefail
-$DB_ENV
-mysql -N <<'SQL'
-$RECREATE_DATABASE
-SQL"
+  [ "$keep_db" = keep-db ] || recreate_database
   # shellcheck disable=SC2086
   aws autoscaling suspend-processes --auto-scaling-group-name "$PROJECT-app" --scaling-processes $SCALING_PAUSE
-  pids=""; rc=0
+  if [ "$keep_db" = keep-db ] && [ -n "$hook" ]; then
+    # 배치를 먼저, API 를 그다음에 멈춘다. 시드를 넣을 서버는 hook 이 접속 정보를 읽은 같은 셸에서 멈춘다
+    seed_id=$(printf '%s\n' "$apps" | awk '{print $1; exit}')
+    stopped=1
+    for id in $batches $apps; do
+      [ "$id" = "$seed_id" ] && continue
+      # remote 는 실패하면 종료하므로 하위 셸에서 불러 실패를 받는다. 75 는 명령의 종료를 확인하지 못했다는 뜻이라 서버를 건드리지 않고 멈춘다
+      rc=0
+      ( remote "$id" 600 "set -euo pipefail
+systemctl stop $PROJECT" ) || rc=$?
+      [ "$rc" -ne 75 ] || die "$id 에 보낸 명령의 종료를 확인하지 못했다. 서버를 다시 띄우지 않고 멈춘다"
+      [ "$rc" -eq 0 ] || { stopped=""; break; }
+    done
+    if [ -n "$stopped" ]; then
+      rc=0
+      ( "$hook" "$seed_id" ) || rc=$?
+      [ "$rc" -ne 75 ] || die "시드 서버에 보낸 명령의 종료를 확인하지 못했다. 서버를 다시 띄우지 않고 멈춘다"
+      [ "$rc" -eq 0 ] || RESET_HOOK_FAILED=1
+    else
+      RESET_HOOK_FAILED=1
+    fi
+  fi
+  step restart
+  pids=""; rc=0; unconfirmed=""
   for id in $apps $batches; do
     echo "restart $id"
     # 다시 뜰 때마다 5분을 새로 기다려, 다시 뜨기 READY_MAX_RESTARTS 번까지의 시간을 준다
@@ -299,8 +530,10 @@ curl -fs localhost:8081/actuator/health/readiness" &
     pids="$pids $!"
   done
   for id in $pids; do
-    wait "$id" || rc=1
+    wait "$id" || { [ "$?" -ne 75 ] || unconfirmed=1; rc=1; }
   done
+  # 75 는 명령의 종료를 확인하지 못했다는 뜻이다. 자동 교체를 켜지 않고 멈춘다
+  [ -z "$unconfirmed" ] || die "재시작 명령의 종료를 확인하지 못했다. 자동 교체를 켜지 않은 채 멈춘다. 문서의 중단 복구 절차를 따른다"
   # 다시 띄우지 못한 서버가 있으면 ASG 가 바꾸도록 교체를 바로 켜고 실패로 끝난다. 모두 떴으면 대상 그룹 healthy 를 기다린 뒤 켠다
   if [ "$rc" -ne 0 ]; then
     # shellcheck disable=SC2086
@@ -308,6 +541,38 @@ curl -fs localhost:8081/actuator/health/readiness" &
     die "다시 띄우지 못한 서버가 있다. 위 출력에서 그 서버를 확인한다"
   fi
   resume_replace_when_healthy "$apps"
+  flush_valkey
+}
+
+# 회차 준비의 단계마다 한국 시각을 찍는다(#1578). 다음 step 줄까지가 그 단계에 걸린 시간이다
+step() { echo "step $(TZ=Asia/Seoul date +%T) $*"; }
+
+#
+# 앱의 데이터베이스를 지우고 다시 만든다. 표는 그 뒤 앱과 배치를 다시 띄울 때 Flyway 가 만든다.
+# 로컬은 앱과 배치를 내린 뒤 지운다. 다시 띄우는 쪽(reset_state, local_switch)이 그 컨테이너를 띄운다.
+# 부하 시험 환경은 접속 정보를 앱 컨테이너에서 읽어야 해(DB_ENV) 앱이 떠 있는 채로 지운다.
+#
+recreate_database() {
+  step database
+  if [ -n "${LOCAL:-}" ]; then
+    docker stop "$LOCAL_PROJECT-app-1" "$LOCAL_PROJECT-batch-1" > /dev/null
+    printf '%s\n' "$RECREATE_DATABASE" | local_mysql -N
+    return
+  fi
+  remote "$(instance app)" 300 "set -euo pipefail
+$DB_ENV
+mysql -N <<'SQL'
+$RECREATE_DATABASE
+SQL"
+}
+
+flush_valkey() {
+  step valkey
+  if [ -n "${LOCAL:-}" ]; then
+    docker exec "$LOCAL_PROJECT-valkey-1" valkey-cli FLUSHALL > /dev/null
+    echo "valkey $(docker exec "$LOCAL_PROJECT-valkey-1" valkey-cli DBSIZE)"
+    return
+  fi
   remote "$(instance app)" 300 "set -euo pipefail
 CACHE=\$(docker inspect $PROJECT --format '{{range .Config.Env}}{{println .}}{{end}}' | grep '^VALKEY_HOST=' | cut -d= -f2-)
 docker run --rm valkey/valkey:9.0-alpine valkey-cli -h \"\$CACHE\" FLUSHALL
@@ -359,14 +624,17 @@ $script"
 LOADGEN_TIMEOUT=1800
 # DB 의 EBS 대역폭 버스트 잔고(%)가 이보다 낮으면 회차를 시작하지 않는다(#1413).
 # db.t4g.micro 는 최대 대역폭을 24시간에 한 번 30분 남짓만 낸다(AWS RDS 인스턴스 사양표). 잔고가 바닥나면 COMMIT 까지 수십 초가 걸린다.
-# 2026-11-30 에 회차 하나(reset, 램프업 5분, 유지 5분)가 약 20 ~ 25% 를 쓴다고 추정해 여유를 둔 값이다
-LT_EBS_MIN="${LT_EBS_MIN:-30}"
+# 2026-12-02 의 CloudWatch 기록에서 피드 100TPS, 노출 약 1,000TPS 의 회차가 30 ~ 37%p 를 썼다(가벼운 회차는 4 ~ 6%p). 가장 무거운 37%p 에 여유 10%p 를 더한 값이다
+LT_EBS_MIN="${LT_EBS_MIN:-47}"
 
 # 회차 앞의 점검(#1413). 실행 상한, 회원 범위, DB 의 EBS 대역폭 잔고를 보고 하나라도 어긋나면 k6 를 띄우지 않는다.
 # 2026-11-30 에 셋 모두로 측정 시간을 버렸다. 30분에 끊긴 회차, 시드 밖 회원으로 4xx 만 보낸 회차, 잔고 6% 에서 DB 가 응답하지 않은 회차다
 run_precheck() {
   local seconds="$1" base="$2" members="$3" have balance since
   [ -z "${LOCAL:-}" ] || return 0
+  # 시드가 낮춘 DB 를 되돌리지 못한 채라면 그 구성으로 재지 않는다
+  have=$(db_original) || exit 1
+  [ -z "$have" ] || die "시드가 낮춘 DB 를 아직 되돌리지 못했다(원래 값 $have). reset 이 되돌린 뒤에 다시 건다"
   # k6 가 끝난 뒤 요약과 오류를 모으는 시간으로 1분을 남긴다
   [ $(( seconds + 60 )) -le "$LOADGEN_TIMEOUT" ] \
     || die "램프업과 유지가 ${seconds}초라 부하 생성기 명령의 상한 ${LOADGEN_TIMEOUT}초 안에 끝나지 않는다. 유지 시간을 줄인다"
@@ -790,11 +1058,14 @@ record_scaling() {
 }
 
 # 회차 하나를 같은 조건에서 시작한다(#1361). 데이터를 처음 상태로 되돌리고, 도메인이 PREPARE_STEP 을 1 로 두면 prepare 도 부른다
+# 셋째 인자가 keep 이면 switch --fresh-db 가 방금 데이터베이스를 다시 만들고 다시 띄운 것이라 reset 이 다시 띄우지 않는다(#1578)
 fresh_run() {
-  local self="$1" name="$2"
+  local self="$1" name="$2" keep="${3:-}"
+  step app-count "$name"
   start_app_count
-  "$self" ${LOCAL:+--local} reset || die "$name 앞의 reset 이 실패했다"
-  [ "${PREPARE_STEP:-}" != 1 ] || "$self" ${LOCAL:+--local} prepare || die "$name 앞의 prepare 가 실패했다"
+  step reset "$name"
+  RESET_KEEP_SERVERS="$keep" "$self" ${LOCAL:+--local} reset || die "$name 앞의 reset 이 실패했다"
+  [ "${PREPARE_STEP:-}" != 1 ] || { step prepare "$name"; "$self" ${LOCAL:+--local} prepare; } || die "$name 앞의 prepare 가 실패했다"
 }
 
 run_version() {
@@ -872,15 +1143,17 @@ run_version() {
   case "$from" in
     measure)
       # 측정 회차부터 트레이싱을 붙인다(#1177). 이름이 트레이스의 run 라벨이 된다
+      # 데이터베이스도 이때 다시 만들어 첫 회차의 reset 이 서버를 또 다시 띄우지 않게 한다(#1578)
+      step switch "$name"
       if [ -n "${LOCAL:-}" ]; then
-        "$self" --local switch --tracing "$name" ${switch_args[@]+"${switch_args[@]}"} || die "$name 의 switch 가 실패했다"
+        "$self" --local switch --tracing "$name" --fresh-db ${switch_args[@]+"${switch_args[@]}"} || die "$name 의 switch 가 실패했다"
       else
-        "$self" switch "$sha" --tracing "$name" ${switch_args[@]+"${switch_args[@]}"} || die "$name 의 switch 가 실패했다"
+        "$self" switch "$sha" --tracing "$name" --fresh-db ${switch_args[@]+"${switch_args[@]}"} || die "$name 의 switch 가 실패했다"
       fi
       i=0
       for base in "${RUN_BASES[@]:0:$runs}"; do
         i=$((i + 1)); rc=0
-        fresh_run "$self" "$name-run$i"
+        fresh_run "$self" "$name-run$i" "$([ "$i" -ne 1 ] || echo keep)"
         "$self" ${LOCAL:+--local} run "$name-run$i" "$base" ${rate:-100} ${hold:-5m} ${scen_args[@]+"${scen_args[@]}"} || rc=$?
         if [ "$rc" -ne 0 ]; then
           echo "STOP $name-run$i 가 $rc 로 끝났다(3 무효, 4 캡처 실패, 5 프로파일링 실패). 위 출력의 INVALID, SNAPSHOT-FAILED, PROFILE-FAILED 를 본다"
@@ -1350,7 +1623,7 @@ run_plan() {
     [ "$choice" = --diag ] && [ "$1" = --fixed ] || die "plan 의 --fixed 는 --diag 뒤에 준다"
     fixed+=(--fixed "${2:?--fixed 뒤에 함수를 준다}"); shift 2
   done
-  # 앞 버전은 같은 시나리오(--scenario)인 바로 앞 줄이다. 노출 수집과 서빙처럼 시험이 다르면 견주지 않는다(#1343)
+  # 앞 버전은 같은 시나리오(--scenario)인 바로 앞 줄이다. 노출 수집과 피드 서빙처럼 시험이 다르면 견주지 않는다(#1343)
   local -a prev_names=() prev_commits=() prev_scens=()
   local target=lt
   [ -z "${LOCAL:-}" ] || target=local
@@ -1942,6 +2215,26 @@ def render(doc, version_dir):
                 '', '| 요청 | 상태 | ' + ' | '.join(r['name'] for r in runs) + ' |', '|---|---|' + '---|' * len(runs)]
         for (n, code), per in sorted(status.items()):
             out.append('| %s | %s | %s |' % (n, code, ' | '.join(fmt_n(round(per[r['name']])) if r['name'] in per else '-' for r in runs)))
+    # 유실(#1557). 도메인이 DOMAIN_LOSS 로 준 대상마다 유지 구간에 받은 수 가운데 버리거나 끝내 쓰지 못한 수의 비율이다. 지표가 없으면 빈칸이고 0 으로 채우지 않는다
+    loss = []
+    for r in runs:
+        try:
+            spec = [l.rstrip('\n').split(' ;; ') for l in open(os.path.join(r['dir'], 'loss-spec.txt'), encoding='utf-8')]
+            vals = parse(open(os.path.join(r['dir'], 'loss.txt'), encoding='utf-8'))
+        except OSError:
+            continue
+        spec = [s for s in spec if len(s) == 4 and not s[0].startswith('#')]
+        for i, (target, goal, _, _) in enumerate(spec, 1):
+            recv, lost = (next((v for _, v in vals.get(k + str(i), []) if v == v), None) for k in ('recv', 'lost'))
+            loss.append((target, r['name'], recv, lost, None if goal.strip() == '-' else float(goal)))
+    if loss:
+        out += ['', '#### 유실(유지 구간)', '', '받은 수 가운데 버리거나 끝내 쓰지 못한 수의 비율이다. 목표는 도메인이 정한 값이고 유실률이 목표 이상이면 넘음이다. 지표가 없는 버전은 빈칸이다(#1557).',
+                '', '| 대상 | 회차 | 받은 수 | 잃은 수 | 유실률 | 목표 | 판정 |', '|---|---|---|---|---|---|---|']
+        for target, name, recv, lost, goal in sorted(loss, key=lambda x: (x[0], x[1])):
+            rate = lost / recv if recv and lost is not None else None
+            verdict = '-' if rate is None or goal is None else ('**넘음**' if rate >= goal else '안 넘음')
+            out.append('| %s | %s | %s | %s | %s | %s | %s |' % (target, name, fmt_n(None if recv is None else round(recv)), fmt_n(None if lost is None else round(lost)),
+                       fmt_pct(rate), '-' if goal is None else fmt_pct(goal) + ' 미만', verdict))
     # 데우기 확인(#1457). 유지 구간의 첫 1분과 나머지의 k6 성공 요청 p99 다. 데우기가 모자라면 첫 1분이 크다. 판정에는 쓰지 않는다
     split = {}
     for r in runs:
@@ -2449,6 +2742,12 @@ record_result() {
       printf '%s\n' "$p99q" | prom_metrics $(( hs + 60000 )) "$he" | sed 's/^core_p99 /rest /'; } > "$run_dir/hold-split.txt" 2> /dev/null \
       || { echo "WARN: $name 의 유지 구간 첫 1분과 나머지 p99 를 묻지 못했다" >&2; rm -f "$run_dir/hold-split.txt"; }
   fi
+  # 도메인이 준 대상마다 유지 구간에 받은 수와 잃은 수를 회차 폴더에 남긴다(#1557). 대상과 목표는 loss-spec.txt 에 함께 남긴다. 묻지 못하면 표만 비운다
+  if [ -n "${DOMAIN_LOSS:-}" ]; then
+    printf '%s\n' "$DOMAIN_LOSS" > "$run_dir/loss-spec.txt"
+    awk -F' ;; ' 'NF == 4 && $1 !~ /^#/ { i++; print "recv" i " " $3; print "lost" i " " $4 }' "$run_dir/loss-spec.txt" | prom_metrics "$hs" "$he" > "$run_dir/loss.txt" 2> /dev/null \
+      || { echo "WARN: $name 의 유실을 묻지 못했다" >&2; rm -f "$run_dir/loss.txt"; }
+  fi
   doc="$ROOT/$RESULT_DOC"
   ! copy_only || doc=$(local_doc)
   METRIC_NOTES="$COMMON_METRIC_NOTES${DOMAIN_METRIC_NOTES:-}" python3 -c "$RESULT_PY" render "$doc" "$SNAPSHOT_OUT" || rc=$?
@@ -2701,9 +3000,12 @@ after_run() {
   read -r _ ws we < <(grep -m1 '^window ' "$out" || echo "window 0 0")
   read -r _ hs he < <(grep -m1 '^hold ' "$out" || echo "hold 0 0")
   [ "$ws" -gt 0 ] && [ "$hs" -gt 0 ] || { echo "INVALID $name: run 의 출력에 window 나 hold 줄이 없다"; return 3; }
-  echo "metrics $name window $ws $we"
+  # 결과는 유지 구간만 센다(README "데우기와 램프업"). 상세 표와 무효 판정의 크레딧도 유지 구간의 값이다(#1557)
+  step metrics "$name"
+  echo "metrics $name hold $hs $he"
   metrics_out=$(mktemp)
-  metrics "$ws" "$we" | tee "$metrics_out" || echo "WARN: $name 의 서버 지표를 다 모으지 못했다" >&2
+  metrics "$hs" "$he" | tee "$metrics_out" || echo "WARN: $name 의 서버 지표를 다 모으지 못했다" >&2
+  step snapshot "$name"
   echo "snapshot $name $ws ~ $he"
   [ -z "${LOCAL:-}" ] || target=--local
   #
@@ -2764,8 +3066,10 @@ after_run() {
         echo "WARN: $name 의 프로파일링이 실패해 진단 절에 적지 않고 커밋하지 않았다.${SNAPSHOT_OUT:+ 캡처는 $SNAPSHOT_OUT/$name 에 있다}" >&2
         return 0
       fi
+      step result "$name"
       record_diag "$name"
       commit_diag "$name"
+      step end "$name"
       return 0 ;;
   esac
   "$LC_INFRA_DIR/scripts/loadtest-snapshot.sh" "$target" --label "$name" --from "$ws" --to "$he" \
@@ -2775,6 +3079,7 @@ after_run() {
 k6 가 목표 부하 구간 끝 전에 멈췄다: window 끝 $we < hold 끝 $he"
   invalid="$invalid$(loadgen_busy "$hs" "$he")$(cache_exhausted "$metrics_out")$(client_errors "$hs" "$he")$(restarted "$ws" "$we")"
   # 유효한 회차만 결과 문서에 적는다. 무효 회차와 캡처가 실패한 회차는 다시 잴 회차다
+  step result "$name"
   [ -n "$invalid" ] || [ "$snap_rc" -ne 0 ] || record_result "$name" "$hs" "$he" "$metrics_out" "$out"
   rm -f "$metrics_out"
   # 캡처 실패는 무효 회차여도 알린다. 무효 회차도 원인을 보려면 그림이 있어야 한다
@@ -2784,6 +3089,7 @@ k6 가 목표 부하 구간 끝 전에 멈췄다: window 끝 $we < hold 끝 $he"
     return 3
   fi
   [ "$snap_rc" -eq 0 ] || return 4
+  step end "$name"
   echo "valid $name"
 }
 
@@ -3167,7 +3473,7 @@ profile_service() {
 # 지표와 로그는 지금 길을 그대로 쓴다.
 # 에이전트가 기본으로 켜는 계측을 모두 끄고 앱이 쓰는 경계의 계측만 켠다(#1186). 쓰지 않는 계측도 메서드 진입마다 일을 한다.
 # 켜는 것: HTTP 받기(tomcat, servlet, spring-webmvc), DB(jdbc, hibernate, spring-data), 외부 HTTP(카카오와 토스의 WebClient: spring-webflux, reactor, reactor-netty),
-# AWS(S3, Bedrock, Rekognition: aws-sdk), 스케줄 작업(spring-scheduling), 문맥 전파(executors), 로그의 trace_id(logback-mdc).
+# AWS(S3, Rekognition: aws-sdk), 스케줄 작업(spring-scheduling), 문맥 전파(executors), 로그의 trace_id(logback-mdc).
 # 앱이 새 경계 라이브러리를 쓰면 이 목록에 더한다. 빠지면 그 경계가 트레이스에서 사라진다.
 # Lettuce 는 켜지 않는다(#1185). 명령마다 스팬이라 피드 요청 하나의 스팬 가운데 가장 많다.
 # Valkey 명령의 시간은 앱의 lettuce_command_completion_seconds(#1180)와 Redis 서버 지표로 보고, 트레이스에서는 이름 없는 빈 구간이 된다.
@@ -3236,7 +3542,7 @@ local_override() {
 }
 
 local_switch() {
-  local label="${1:-}" nopool="${2:-}" extra="${3:-}" app_extra="${4:-}" batch_extra="${5:-}" dir="$ROOT/build/otel" over="" i svc ready
+  local label="${1:-}" nopool="${2:-}" extra="${3:-}" app_extra="${4:-}" batch_extra="${5:-}" fresh_db="${6:-}" dir="$ROOT/build/otel" over="" i svc ready
   if [ -n "$label" ]; then
     mkdir -p "$dir"
     # 받다 끊긴 jar 가 남아 다음에 그대로 쓰이지 않게 다 받은 뒤에만 제 이름으로 옮긴다
@@ -3255,6 +3561,9 @@ local_switch() {
   # 앱과 메모리를 나눠 써, 설정을 바꿀 때마다 둘을 다시 띄워 비운다(#1267). 부하 시험 환경은 모니터링 서버가 따로라 하지 않는다.
   #
   docker restart "$LOCAL_PROJECT-alloy-1" "$LOCAL_PROJECT-tempo-1" > /dev/null
+  # --fresh-db 면 앱과 배치를 내리고 데이터베이스를 다시 만든다. 아래 up 이 내린 컨테이너를 띄워 Flyway 가 표를 만든다(#1578)
+  [ -z "$fresh_db" ] || recreate_database
+  step restart
   # 부하 시험 환경처럼 배치를 따로 띄운다(#1244). 앱은 스케줄러를 끄고 배치가 batch 프로필로 작업을 돈다
   LC_BACKEND_DIR="$ROOT" docker compose -f "$LC_INFRA_DIR/observability/local/compose.yaml" \
     -f "$LC_INFRA_DIR/observability/local/compose.lt-like.yaml" ${over:+-f "$over"} \

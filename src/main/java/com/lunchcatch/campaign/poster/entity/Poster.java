@@ -23,9 +23,6 @@ public class Poster extends BaseTimeEntity {
     @Column(name = "campaign_id", nullable = false, unique = true)
     private Long campaignId;
 
-    @Column(name = "template_id", nullable = false)
-    private Long templateId;
-
     @Column(nullable = false, length = TITLE_MAX_LENGTH)
     private String title;
 
@@ -40,10 +37,8 @@ public class Poster extends BaseTimeEntity {
     private String imageObjectKey;
 
     private Poster(
-            Long campaignId, Long templateId, String title, String slotValues, String htmlContent,
-            String imageObjectKey) {
+            Long campaignId, String title, String slotValues, String htmlContent, String imageObjectKey) {
         this.campaignId = Objects.requireNonNull(campaignId, "campaignId");
-        this.templateId = Objects.requireNonNull(templateId, "templateId");
         this.title = requiredTitle(title);
         this.slotValues = Objects.requireNonNull(slotValues, "slotValues");
         this.htmlContent = Objects.requireNonNull(htmlContent, "htmlContent");
@@ -51,22 +46,19 @@ public class Poster extends BaseTimeEntity {
     }
 
     public static Poster create(
-            Long campaignId, Long templateId, String title, String slotValues, String htmlContent,
-            String imageObjectKey) {
-        return new Poster(campaignId, templateId, title, slotValues, htmlContent, imageObjectKey);
+            Long campaignId, String title, String slotValues, String htmlContent, String imageObjectKey) {
+        return new Poster(campaignId, title, slotValues, htmlContent, imageObjectKey);
     }
 
     // 캠페인당 포스터는 1건이라 다시 생성을 요청하면 새로 만들지 않고 이 필드들을 덮어쓴다.
-    public void overwrite(Long templateId, String title, String slotValues, String htmlContent,
-            String imageObjectKey) {
-        this.templateId = Objects.requireNonNull(templateId, "templateId");
+    public void overwrite(String title, String slotValues, String htmlContent, String imageObjectKey) {
         this.title = requiredTitle(title);
         this.slotValues = Objects.requireNonNull(slotValues, "slotValues");
         this.htmlContent = Objects.requireNonNull(htmlContent, "htmlContent");
         this.imageObjectKey = Objects.requireNonNull(imageObjectKey, "imageObjectKey");
     }
 
-    // 점주가 가게명과 할인 문구, 글자 크기를 고친 결과다(#884). 템플릿과 이미지는 그대로다.
+    // 점주가 가게명과 할인 문구, 글자 크기를 고친 결과다(#884). 레이아웃과 이미지는 그대로다.
     public void edit(String slotValues, String htmlContent) {
         this.slotValues = Objects.requireNonNull(slotValues, "slotValues");
         this.htmlContent = Objects.requireNonNull(htmlContent, "htmlContent");

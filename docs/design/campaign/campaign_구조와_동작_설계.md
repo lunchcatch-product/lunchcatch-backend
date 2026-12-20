@@ -5,9 +5,9 @@
 | 적을 것 | 내용 |
 |---|---|
 | 맡는 기능과 근거 | 캠페인의 상태 전이(FR-092)와 그 이력, 다른 도메인에 캠페인 정보를 공개하는 `CampaignQueryService` 구현, 정산의 예산 판정을 상태 전이로 옮기는 `CampaignFundingUpdater` 구현(#198), 분석의 일별 집계 배치에 영업일 말 ACTIVE 캠페인 수를 공개하는 `CampaignStatsQueryService` 구현(#354) |
-| 맡지 않는 것과 그 소유 도메인 | 등록 화면 API 1·3·4단계(쿠폰 조건, 노출 대상, 하루 예산과 집행 기간)는 [`campaign-api-design.md`](./campaign-api-design.md)가 가짐(`#244`, `#253`, `#330`), 예산 집행과 소진(billing), 광고 배정(adserving), 템플릿과 포스터(같은 campaign 도메인의 다른 애그리거트, [`poster-api-design.md`](./poster-api-design.md)가 따로 가짐) |
+| 맡지 않는 것과 그 소유 도메인 | 등록 화면 API 1·3·4단계(쿠폰 조건, 노출 대상, 하루 예산과 집행 기간)는 [`campaign-api-design.md`](./campaign-api-design.md)가 가짐(`#244`, `#253`, `#330`), 예산 집행과 소진(billing), 광고 배정(adserving), 포스터(같은 campaign 도메인의 다른 애그리거트, [`poster-api-design.md`](./poster-api-design.md)가 따로 가짐) |
 
-이 문서는 `campaign` 애그리거트(도메인 이름과 같은 루트 애그리거트)만 다룬다. `template`, `poster`, `store_audience`는 범위 밖이다.
+이 문서는 `campaign` 애그리거트(도메인 이름과 같은 루트 애그리거트)만 다룬다. `poster`, `store_audience`는 범위 밖이다.
 
 ## 2. 애그리거트와 패키지
 
@@ -134,6 +134,7 @@ stateDiagram-v2
     [*] --> DRAFT
     DRAFT --> SCHEDULED: 자동 검수 통과 (SYSTEM)
     SCHEDULED --> DRAFT: 점주 취소 (#597)
+    SCHEDULED --> DRAFT: 포스터나 검수 PASS 가 없음 (SYSTEM)
     SCHEDULED --> ACTIVE: 자정 스케줄러 (SYSTEM)
     ACTIVE --> PAUSED: 관리자, 점주, 포인트 부족
     PAUSED --> ACTIVE: 재개
@@ -145,6 +146,7 @@ stateDiagram-v2
 |---|---|---|---|
 | DRAFT -> SCHEDULED | OWNER(활성화 요청, 자동 검수 통과) | 없음 | `CAMPAIGN-006` |
 | SCHEDULED -> DRAFT(`#597`) | OWNER(취소 요청) | 없음(다른 도메인은 SCHEDULED 를 그때그때 읽기만 한다) | `CAMPAIGN-006` |
+| SCHEDULED -> DRAFT(포스터나 검수 PASS 가 없을 때) | SYSTEM(00:00 시작 배치) | 없음(`SCHEDULED -> DRAFT` 점주 취소와 같다) | 없음(HTTP 응답이 없다) |
 | SCHEDULED -> ACTIVE | SYSTEM | 없음(00:00 배치가 같은 흐름에서 다시 조회) | `IllegalStateException` |
 | ACTIVE -> PAUSED | ADMIN, OWNER, SYSTEM(포인트 부족) | `CampaignStatusChangedEvent`(servable=false) | `IllegalStateException` |
 | PAUSED -> ACTIVE | OWNER, SYSTEM(충전 재예약) | `CampaignStatusChangedEvent`(servable=true) | `IllegalStateException` |
@@ -238,7 +240,7 @@ sequenceDiagram
 
 | 상황 | 확인할 것 | 처리 |
 |---|---|---|
-| 같은 캠페인에 동시 전이 요청 | 비관 잠금 여부 | `CampaignRepository.findByIdForUpdate`(`PESSIMISTIC_WRITE`)로 행 잠금을 건다. `CampaignStatusService.findOrThrow`가 이걸 쓴다. `TemplateRepository.findByIdForUpdate`와 같은 이유다 |
+| 같은 캠페인에 동시 전이 요청 | 비관 잠금 여부 | `CampaignRepository.findByIdForUpdate`(`PESSIMISTIC_WRITE`)로 행 잠금을 건다. `CampaignStatusService.findOrThrow`가 이걸 쓴다 |
 | 늦은 이벤트가 최신 상태를 덮는지 | `changedAt` 비교 | `CampaignStatusChangedEvent.changedAt`을 받는 쪽(광고 서빙 등)이 자기보다 늦은 것만 반영하기로 이미 계약에 적혀 있다(`CampaignStatusChangedEvent` Javadoc) |
 
 영업일은 이 서비스가 직접 판단하지 않는다. `pause`/`resume`/`end`를 부르는 쪽이 `businessDate`를 넘긴다.
@@ -265,7 +267,7 @@ sequenceDiagram
 | 순서 | 클래스 | 작업 이름 | 하는 일 |
 |---|---|---|---|
 | `@Order(10)` | `CampaignEndJob` | `CAMPAIGN_END_EXPIRED` | 집행 종료일이 영업일보다 앞인 `ACTIVE`, `PAUSED` 캠페인과, 시작되기 전에 집행 종료일이 지난 `SCHEDULED` 캠페인을 `ENDED` 로 바꾼다 |
-| `@Order(20)` | `CampaignStartJob` | `CAMPAIGN_START_SCHEDULED` | 집행 시작일이 영업일 이하인 `SCHEDULED` 캠페인을 `ACTIVE` 로 바꾸고, 같은 가게의 기존 `ACTIVE` 캠페인은 먼저 `ENDED` 로 바꾼다 |
+| `@Order(20)` | `CampaignStartJob` | `CAMPAIGN_START_SCHEDULED` | 집행 시작일이 영업일 이하인 `SCHEDULED` 캠페인 중 포스터와 그 포스터의 마지막 검수 PASS 가 있는 것을 `ACTIVE` 로 바꾸고, 같은 가게의 기존 `ACTIVE` 캠페인은 먼저 `ENDED` 로 바꾼다. 포스터나 검수 PASS 가 없는 것은 `DRAFT` 로 되돌린다 |
 | `@Order(30)` | `CampaignStoreSummaryJob` | `CAMPAIGN_STORE_SUMMARY` | 그 영업일에 `ACTIVE` 이고 집행 종료일이 영업일 이상인 캠페인의 가게 요약을 `StoreCampaignSummaryUpdater.updateAll` 로 한 번에 만든다 |
 | `@Order(35)` | `CampaignPendingBudgetJob` | `CAMPAIGN_APPLY_PENDING_BUDGET` | `ACTIVE` 이고 `pendingDailyBudget` 이 있는 캠페인의 예약 값을 `dailyBudget` 으로 옮기고 예약 값을 비운다 |
 
@@ -274,6 +276,8 @@ sequenceDiagram
 - **멱등이다.** 대상 조회가 이미 `ENDED`, `ACTIVE` 인 캠페인을 걸러내고 `end`, `activate` 자체도 이미 그 상태면 조용히 성공하므로, 같은 영업일에 두 번 돌아도(이어받기, 수동 재실행) 결과가 같다. 시작일이 영업일 **이하**인 것을 대상으로 해서 배치가 하루 빠졌어도 다음 실행이 이어서 켠다
 - **기존 `ACTIVE` 를 끝내는 것과 새 캠페인을 켜는 것은 서로 다른 트랜잭션이다.** 그 사이에 실패하면 기존 캠페인만 끝난 채로 남고, 단계가 실패로 끝나 다시 돌 때 새 캠페인이 이어서 켜진다. 점주는 `ENDED` 가 아닌 캠페인을 하나만 가질 수 있어(`#525`) 보통 같은 가게에 `ACTIVE` 가 둘 있는 일은 없고 이 종료는 안전장치다
 - **켤 때 `SCHEDULED` 도 `ACTIVE` 도 아니면 건너뛴다(`#872`).** 시작 대상 목록을 읽은 뒤 잠금 없이 반복하므로, 그 사이 점주가 취소(`#597`)해 `DRAFT` 가 된 캠페인을 만날 수 있다. `activate(id, businessDate)` 는 행 잠금을 잡은 뒤 상태를 보고 예외 없이 건너뛰며 `CAMPAIGN_DAILY_START_SKIPPED reason=NOT_SCHEDULED` 를 INFO 로 남긴다. 가게 요약도 갱신하지 않는다. 한 건 호출 `activate(id)` 는 `SCHEDULED` 가 아니면 거부한다
+- **켜기 전에 포스터와 그 포스터의 마지막 검수 결과가 `PASS` 인지 확인하고, 아니면 `DRAFT` 로 되돌린다.** 캠페인이 `SCHEDULED` 가 되려면 검수 `PASS` 가 필요하고 `SCHEDULED` 에서는 포스터를 고칠 수 없어 정상 흐름에서는 항상 통과한다. 템플릿 포스터와 검수 결과를 지운 마이그레이션처럼 데이터가 사라진 캠페인만 걸린다. 캠페인마다 `CampaignStatusService.revertToDraftIfUnreviewed` 가 행 잠금 아래에서 상태가 `SCHEDULED` 인지 보고, 포스터가 없거나 검수 결과가 없거나 마지막 검수 결과가 `FAIL` 이면 `DRAFT` 로 바꾼다. 되돌린 캠페인은 켜지 않고 같은 가게의 기존 `ACTIVE` 도 끝내지 않으며 시작한 개수에 세지 않는다. 이벤트와 가게 요약은 점주 취소와 같이 건드리지 않는다. 포스터를 올리고 검수를 다시 받으면 점주가 같은 절차로 다시 `SCHEDULED` 로 만들 수 있다. 이미 `ACTIVE` 인 캠페인의 포스터는 보지 않는다
+- **임시 결정: 시작하지 못한 캠페인을 점주에게 알리는 방법.** 되돌린 사유를 `SYSTEM` 행위자의 상태 변경 로그(`campaign_status_log.reason`)에 남기고 `CAMPAIGN_DAILY_START_REVERTED` 를 WARN 으로 남긴다. 점주는 자기 캠페인이 `DRAFT` 로 돌아온 것으로 알게 된다. 점주에게 따로 전하는 알림이나 응답 필드는 공개 계약이라 이 구현에 넣지 않았고 명세서 이슈(#109)로 넘겼다. 그 이슈가 정해지면 이 항목을 고친다
 - **집행 기간이 이미 지난 `SCHEDULED` 는 켜지 않고 종료 단계가 `ENDED` 로 바꾼다.** `ACTIVE` 로 켰다가 바로 끝내지 않는다. 시작 대상(`findToStart`)은 기간 안의 `SCHEDULED` 만 고르고 종료 대상(`findIdsToEnd`)은 `ACTIVE`, `PAUSED` 만 고르므로 따로 `findScheduledIdsToEnd` 로 찾는다. 이런 캠페인을 그대로 두면 `SCHEDULED` 로 계속 남아, 점주당 `ENDED` 가 아닌 캠페인을 하나만 허용하는 규칙(`#525`) 때문에 점주의 새 캠페인을 막는다. 캠페인마다 행 잠금 아래에서 `CampaignStatusService.endExpiredScheduled` 가 상태가 `SCHEDULED` 이고 종료일이 영업일보다 앞인지 다시 확인한 뒤 바꾸고, 아니면(그 사이 점주가 취소했거나 취소 뒤 기간을 고쳐 다시 예약했으면) 예외 없이 건너뛴다. 상태 로그(SYSTEM)만 남기고 이벤트와 가게 요약은 건드리지 않는다. 다른 도메인은 `SCHEDULED` 를 그때그때 읽기만 했고 `ACTIVE` 가 된 적이 없어 되돌릴 것이 없다. 이미 `ENDED` 면 무변경이라 같은 영업일에 다시 돌아도 결과가 같다
 - **데이터 오류 캠페인은 건너뛰고 단계는 계속한다(`#842`).** 종료와 집행 시작에서 `StoreSummaryRejectedException`(가게 요약 갱신이 거부한 `IllegalArgumentException`을 감싼 것) 은 캠페인 하나의 데이터 오류로 본다. 그 밖의 `IllegalArgumentException` 은 코드 버그일 수 있어 건너뛰지 않고 단계를 실패시킨다(`#989`). 데이터 오류 캠페인은 그 캠페인만 건너뛰고 ERROR 로그(`CAMPAIGN_DAILY_END_SKIPPED`, `CAMPAIGN_DAILY_START_SKIPPED`)를 남기며, 나머지 캠페인은 정상 처리하고 단계도 실패시키지 않는다. 한 캠페인의 잘못된 데이터가 정산 전체를 멈추면 다른 점주의 예약까지 막히기 때문이다. 대가로, 종료가 거부된 만료 캠페인은 `ACTIVE` 로 남아 있다가 운영이 데이터를 고칠 때까지 매일 같은 로그가 남는다. 점주 API(`CampaignPauseResumeService`)의 500 응답은 데이터 오류를 드러내려는 의도라 그대로 둔다. 가게 요약 준비(30)는 store 계약이 전체 저장을 한 트랜잭션으로 묶어 요약 한 건의 오류가 전체 롤백이 되므로 이 정책 밖이다. 대신 종료가 건너뛰어져 `ACTIVE` 로 남은 만료 캠페인이 요약 대상에 들어오지 않게 한다(`#871`, 아래 요약 저장 항목)
 - `activate` 는 상태 변경과 로그에 더해 가게 요약(`StoreCampaignSummaryUpdater`)을 `ACTIVE` 로 갱신한다. `end` 는 `#600` 이 이미 갱신한다

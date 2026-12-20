@@ -13,7 +13,7 @@ import com.lunchcatch.campaign.entity.Campaign;
 import com.lunchcatch.campaign.exception.CampaignErrorCode;
 import com.lunchcatch.campaign.exception.CampaignException;
 import com.lunchcatch.campaign.exception.PosterErrorCode;
-import com.lunchcatch.campaign.poster.dto.PosterCreateResponse;
+import com.lunchcatch.campaign.poster.dto.OwnerPosterResponse;
 import com.lunchcatch.campaign.poster.dto.PosterUpdateRequest;
 import com.lunchcatch.campaign.poster.entity.Poster;
 import com.lunchcatch.campaign.poster.repository.PosterRepository;
@@ -42,7 +42,6 @@ class PosterEditServiceTest {
     private static final Long OTHER_OWNER_ID = 9L;
     private static final Long STORE_ID = 20L;
     private static final Long CAMPAIGN_ID = 501L;
-    private static final Long TEMPLATE_ID = 1L;
 
     private static final String HTML = "<div style=\"color:red\">"
             + "<h1 data-slot=\"eventName\" style=\"font-size:20px;color:blue\">분식집</h1>"
@@ -71,7 +70,7 @@ class PosterEditServiceTest {
     void 가게명을_고친다() {
         Poster poster = givenPoster(SLOT_VALUES, HTML);
 
-        PosterCreateResponse response = service.update(OWNER_ID, CAMPAIGN_ID,
+        OwnerPosterResponse response = service.update(OWNER_ID, CAMPAIGN_ID,
                 new PosterUpdateRequest(new PosterUpdateRequest.EventName("  점심 특가  ", 32), null));
 
         assertThat(poster.getHtmlContent()).contains(">점심 특가</h1>").contains("font-size:32px")
@@ -104,7 +103,7 @@ class PosterEditServiceTest {
         assertThat(poster.getHtmlContent()).contains(">1000원 할인 (1인 1개)</p>").contains("font-size:26px");
         assertThat(poster.getSlotValues()).contains("\"baseText\":\"1000원 할인\"").contains("\"suffix\":\"(1인 1개)\"");
 
-        PosterCreateResponse cleared = service.update(OWNER_ID, CAMPAIGN_ID,
+        OwnerPosterResponse cleared = service.update(OWNER_ID, CAMPAIGN_ID,
                 new PosterUpdateRequest(null, new PosterUpdateRequest.Discount("", null)));
 
         assertThat(poster.getHtmlContent()).contains(">1000원 할인</p>").contains("font-size:26px");
@@ -129,7 +128,7 @@ class PosterEditServiceTest {
     void 빈_요청은_바꾸지_않는다() {
         Poster poster = givenPoster(SLOT_VALUES, HTML);
 
-        PosterCreateResponse response = service.update(OWNER_ID, CAMPAIGN_ID, new PosterUpdateRequest(null, null));
+        OwnerPosterResponse response = service.update(OWNER_ID, CAMPAIGN_ID, new PosterUpdateRequest(null, null));
 
         assertThat(poster.getHtmlContent()).isEqualTo(HTML);
         assertThat(poster.getSlotValues()).isEqualTo(SLOT_VALUES);
@@ -270,7 +269,7 @@ class PosterEditServiceTest {
     }
 
     private Poster givenPoster(String slotValues, String html) {
-        Poster poster = Poster.create(CAMPAIGN_ID, TEMPLATE_ID, "분식집 - 가을 신메뉴", slotValues, html,
+        Poster poster = Poster.create(CAMPAIGN_ID, "분식집 - 가을 신메뉴", slotValues, html,
                 "campaigns/501/poster/x.jpg");
         stub(campaign(OWNER_ID, CampaignStatus.DRAFT), poster);
         return poster;

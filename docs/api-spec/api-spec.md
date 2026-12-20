@@ -11,7 +11,7 @@
 | `owner-api-spec.md` | 점주 회원가입·로그인·내 정보 조회·최초 튜토리얼 완료 처리 | 점주 |
 | `store-api-spec.md` | 점주 입점 흐름(약관부터 최종 등록까지), 사용자의 가게 목록, 검색, 상세. 점주 약관 동의와 사용자 가게 목록·검색 구현 | 점주, 사용자 |
 | `campaign-api-spec.md` | 캠페인 등록 4단계, 조회, 활성화, 중단과 재개, 관리자의 캠페인 조회 | 점주, 관리자 |
-| `poster-api-spec.md` | 관리자의 템플릿과 검수 기준, 점주의 포스터 생성과 수정, 사용자의 포스터 조회 | 점주, 관리자, 사용자 |
+| `poster-api-spec.md` | 점주의 포스터 생성과 수정, 사용자의 포스터 조회 | 점주, 사용자 |
 | `billing-api-spec.md` | 포인트 결제, 잔액과 내역, 환불, 관리자의 포인트 정책과 결제 내역, 포인트 수동 조정, 대사 불일치 조회 | 점주, 관리자 |
 | `member.md` | 온보딩, 위치 설정과 저장 위치, 회원정보, 탈퇴, 알림과 동의 설정 | 사용자 |
 | `feed-api-spec.md` | 스와이프 피드, 찜과 패스, 노출 수집, 필터, 찜 목록, 피드 배정 진단 | 사용자, 관리자 |
@@ -48,7 +48,7 @@
 | `owner` | `owner-api-spec.md`, `admin-api-spec.md`, `auth-api-spec.md` | 점주 계정, 점주 관리, 점주 인증 | FR-007, FR-009, FR-028~FR-031 |
 | `member` | `member.md`, `admin-api-spec.md`, `auth-api-spec.md` | 회원 정보, 사용자 관리, 카카오 로그인 | FR-008, FR-009, FR-059~FR-063, FR-074~FR-075, FR-084~FR-087, FR-090 |
 | `store` | `store-api-spec.md`, `admin-api-spec.md` | 입점, 가게 조회, 입점 신청 조회 | FR-005~FR-006, FR-032~FR-039, FR-069~FR-071 |
-| `campaign` | `campaign-api-spec.md`, `poster-api-spec.md` | 캠페인, 포스터와 템플릿 | FR-010~FR-016, FR-023, FR-026, FR-040~FR-045, FR-050~FR-053 |
+| `campaign` | `campaign-api-spec.md`, `poster-api-spec.md` | 캠페인, 포스터 | FR-010, FR-023, FR-026, FR-040~FR-045, FR-051~FR-053 |
 | `billing` | `billing-api-spec.md` | 전체 | FR-018~FR-021, FR-046~FR-047, FR-049 |
 | `adserving` | `feed-api-spec.md` | 전체 | FR-027, FR-064~FR-068, FR-072~FR-073, FR-089, FR-097 |
 | `coupon` | `coupon-api-spec.md` | 전체 | FR-055~FR-056, FR-080~FR-083, FR-088 |
@@ -110,7 +110,6 @@ DELETE /v1/wishlist/{campaignId}                     삭제
 POST /v1/owner/campaigns/{campaignId}:activate
 POST /v1/owner/campaigns/{campaignId}:pause
 POST /v1/owner/campaigns/{campaignId}:resume
-POST /v1/admin/templates/{templateId}:publish
 ```
 
 위 경로는 규약을 보이는 예시다. 확정 경로는 각 문서에 적는다.
@@ -265,6 +264,7 @@ GET /v1/stores?longitude=127.1&latitude=37.4&filter=ALL&pageSize=20&pageToken=ey
 | 요청 | 중복을 막는 기준 |
 |---|---|
 | 노출 이벤트 수집 | 같은 사용자의 같은 `serveId` 는 1건만 |
+| 포스터 생성 요청 | 같은 캠페인의 같은 `requestId` 는 1건만 |
 | 스와이프 찜과 패스 | 같은 사용자의 같은 `serveId` 는 최초 1건만 |
 | 선착순 쿠폰 발급 | 같은 캠페인의 같은 날 선착순에는 사용자당 1건만 |
 | 결제 승인 콜백 | 같은 결제는 1번만 충전 |

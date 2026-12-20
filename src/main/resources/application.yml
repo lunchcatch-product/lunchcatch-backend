@@ -246,8 +246,8 @@ lunchcatch:
       job-default: 10m
       # 키는 작업 타이머의 scheduler 꼬리표다. 값은 그 도메인 설계서 10장의 마감을 시작에서 잰 시간으로 옮긴다
       job:
-        # 쿠폰은 03:00 에 시작해 10:55 전에 끝난다
-        "[CouponPreparationJob.prepareCoupons()]": 475m
+        # 쿠폰은 캠페인 시작을 기다리면 늦게는 09:00 에 시작해 10:55 전에 끝난다
+        "[CouponPreparationJob.prepareCoupons()]": 115m
         # 쿠폰은 10:55 에 시작해 11:00 전에 끝난다
         "[CouponQueuePreparationJob.prepareQueues()]": 5m
         # 쿠폰은 5분마다 돌아 다음 실행 전에 끝난다
@@ -291,7 +291,10 @@ coupon:
   batch:
     page-size: "${COUPON_BATCH_PAGE_SIZE:1000}"
     max-retries: "${COUPON_BATCH_MAX_RETRIES:2}"
-    preparation-cron: "${COUPON_BATCH_PREPARATION_CRON:0 0 3 * * *}"
+    # 준비는 03:00 부터 10분마다 그날 캠페인 시작 단계의 성공을 확인하고, 성공했으면 한 번 돈다.
+    # wait-until 부터는 확인하지 않고 돈다. cron 은 wait-until 뒤의 주기를 하나 이상 가져야 한다.
+    preparation-cron: "${COUPON_BATCH_PREPARATION_CRON:0 */10 3-9 * * *}"
+    preparation-wait-until: "${COUPON_BATCH_PREPARATION_WAIT_UNTIL:09:00}"
     consistency-cron: "${COUPON_BATCH_CONSISTENCY_CRON:0 0 2 * * *}"
     expiration-cron: "${COUPON_BATCH_EXPIRATION_CRON:0 */5 * * * *}"
     # 발급 오픈과 종료는 위 발급 시간을 따르며 큐는 오픈보다 이 시간만큼 먼저 준비한다.
@@ -307,17 +310,34 @@ coupon:
   qr:
     image-size: "${COUPON_QR_IMAGE_SIZE:300}"
 
-# 템플릿 생성 상한이다. 처음 설계값은 10이었으나 프론트 연동 테스트를 위해 100으로 올린 뒤(#529)
-# 팀 논의로 100을 그대로 유지하기로 했다(#532).
 campaign:
-  template-max-count: "${CAMPAIGN_TEMPLATE_MAX_COUNT:100}"
-  # 템플릿 생성과 수정을 관리자 1명당 분당 몇 번까지 받을지다(#227). 시연 촬영처럼 연달아 호출하는 환경에서만 올린다(#831).
-  template-generation-rate-limit: "${TEMPLATE_GENERATION_RATE_LIMIT:3}"
   # 포스터 자동 검수 기준이다(명세서 29행 기본값, #535). 29행의 기준 관리가 생기면 DB 로 옮긴다.
   moderation:
     max-text-ratio: "${CAMPAIGN_MODERATION_MAX_TEXT_RATIO:0.5}"
     min-image-width: "${CAMPAIGN_MODERATION_MIN_IMAGE_WIDTH:200}"
     min-image-height: "${CAMPAIGN_MODERATION_MIN_IMAGE_HEIGHT:200}"
+  # 포스터 생성(#46)의 설정이다. 각 값의 뜻은 PosterGenerationProperties 가 갖는다.
+  poster-generation:
+    # false 면 접수 단계에서 모델을 부르지 않고 요청을 POSTER-032 로 끝낸다. 장애나 계정 정지 때 끈다(#106).
+    enabled: "${POSTER_GENERATION_ENABLED:true}"
+    rate-limit-per-minute: "${POSTER_GENERATION_RATE_LIMIT_PER_MINUTE:3}"
+    rate-limit-per-day: "${POSTER_GENERATION_RATE_LIMIT_PER_DAY:20}"
+    # API 서버(t3.small, 2 GiB)는 JVM 힙이 메모리의 60% 라 Codex 를 여럿 띄울 여유가 없다.
+    concurrency: "${POSTER_GENERATION_CONCURRENCY:1}"
+    # 비어 있으면 Codex 대신 고정 PNG 를 돌려주는 가짜 생성기가 뜬다. 로컬 프로필만 기본을 비워 둔다(#106).
+    codex-command: "${POSTER_GENERATION_CODEX_COMMAND:codex}"
+    codex-timeout: "${POSTER_GENERATION_CODEX_TIMEOUT:180s}"
+    text-retries: "${POSTER_GENERATION_TEXT_RETRIES:1}"
+    # 안전 검사(Rekognition DetectModerationLabels)가 라벨을 받아들이는 최소 신뢰도다. 높을수록 더 많이 통과시킨다.
+    # 막을 라벨은 campaign/safety/blocked-moderation-labels.txt 가 갖는다.
+    safety-min-confidence: "${POSTER_GENERATION_SAFETY_MIN_CONFIDENCE:80}"
+    unfinished-timeout: "${POSTER_GENERATION_UNFINISHED_TIMEOUT:15m}"
+    # 정리 작업의 실행 간격이다. @Scheduled 가 읽으므로 ISO-8601 로 적는다.
+    cleanup-interval: "${POSTER_GENERATION_CLEANUP_INTERVAL:PT1M}"
+    # 채택되지 않은 생성 이미지를 S3 에 두는 기간이다. 0 이하면 시작을 거부한다. 04:00 정리 작업이 그 뒤에 지운다.
+    image-retention: "${POSTER_GENERATION_IMAGE_RETENTION:7d}"
+    # 04:00 정리 작업이 한 번에 읽어 지우는 요청 수다.
+    image-cleanup-batch-size: "${POSTER_GENERATION_IMAGE_CLEANUP_BATCH_SIZE:100}"
 
 # 이미지 URL 앞에 붙는 주소다. 운영은 CloudFront 도메인이 들어온다.
 #
@@ -518,18 +538,6 @@ resilience4j:
       # 그 문턱은 자기 앱의 지연 분포를 알아야 정할 수 있다.
       # 목표 처리량으로 부하 시험을 돌린 뒤 실측으로 채운다
 
-  # 외부 호출 하나가 느려져도 묶이는 요청 스레드가 이 수에서 멈추게 하는 동시 호출 상한이다(#1117).
-  bulkhead:
-    instances:
-      # Bedrock 템플릿 생성. 호출 하나는 재시도까지 하면 최대 60초다.
-      # 관리자 1명당 분당 3회 제한에 템플릿을 만드는 관리자를 많아야 8명(시연 계정 기준)으로 보고,
-      # 호출이 10초 걸린다고 가정하면 겹치는 호출이 4개 안팎이라 5로 둔다. 호출 시간은 아직 재지 않았다.
-      # 기다리지 않고 바로 거절한다. 기다리는 동안에도 요청 스레드를 쥐기 때문이다.
-      # 값은 시작값이다. 호출 시간을 잰 뒤 조정한다.
-      bedrock:
-        maxConcurrentCalls: 5
-        maxWaitDuration: 0ms
-
 # 시나리오 데이터(db/base). 스키마 마이그레이션 뒤에 넣는다 (#741, docs/scenarios/data.md).
 # 기본은 꺼짐이다. 로컬은 아래 local 문서가 켜고, 개발과 운영은 인프라가 BASE_ENABLED 와 해시 넷을 넣는다.
 base:
@@ -552,6 +560,11 @@ spring:
 
 base:
   enabled: true
+
+# Codex 가 없는 로컬에서도 포스터 생성이 끝까지 돌게 가짜 생성기를 띄운다. Codex 를 쓰려면 이 값을 환경 변수로 준다(#106).
+campaign:
+  poster-generation:
+    codex-command: "${POSTER_GENERATION_CODEX_COMMAND:}"
 
 # 로컬은 저장소에 공개된 lunchcatch1234! 의 해시를 쓴다. 점주 비밀번호 규칙(10~20자)에 맞춘 길이다
 account:

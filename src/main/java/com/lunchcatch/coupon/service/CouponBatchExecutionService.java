@@ -27,6 +27,7 @@ public class CouponBatchExecutionService {
      * 스케줄러가 점유한 실행의 세대는 기존 공개 조회에서 읽으며 공통 ops 코드는 변경하지 않는다.
      * 업무 처리는 재시도 경로를 거친 뒤 같은 실행 세대로 성공이나 실패를 기록한다.
      * 이 메서드를 트랜잭션으로 감싸면 재시도 대기 중에도 잠금이 유지되므로 각 업무 서비스가 커밋을 맡는다.
+     * 실패를 기록한 뒤에는 예외를 다시 던져 공통 스케줄러 관측이 실패를 세고 마지막 성공 시각을 갱신하지 않게 한다.
      */
     public void runClaimed(CouponBatchTask task, LocalDate date, IntUnaryOperator operation) {
         int attemptNo = 0;
@@ -53,6 +54,11 @@ public class CouponBatchExecutionService {
             log.error("event=COUPON_BATCH_FAILED job={} businessDate={} attemptNo={} exceptionType={} httpStatus={} sqlState={} sqlErrorCode={} origin=\"{}\"",
                     task.jobName(), date, attemptNo, details.exceptionType(), details.httpStatus(),
                     details.sqlState(), details.sqlErrorCode(), details.origin(), details.stackTrace());
+            /*
+             * 원래 예외의 메시지와 원인에는 SQL 값 같은 민감한 값이 들 수 있어 담지 않는다.
+             * 진단 정보는 위의 COUPON_BATCH_FAILED 로그가 갖고, 공통 스케줄러 로그에는 작업과 영업일만 남는다.
+             */
+            throw new IllegalStateException("event=COUPON_BATCH_FAILED job=" + task.jobName() + " businessDate=" + date);
         }
     }
 

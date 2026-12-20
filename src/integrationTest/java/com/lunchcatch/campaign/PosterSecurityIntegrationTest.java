@@ -14,8 +14,6 @@ import com.lunchcatch.campaign.contract.TargetGender;
 import com.lunchcatch.campaign.entity.Campaign;
 import com.lunchcatch.campaign.poster.entity.Poster;
 import com.lunchcatch.campaign.poster.repository.PosterRepository;
-import com.lunchcatch.campaign.template.entity.Template;
-import com.lunchcatch.campaign.template.repository.TemplateRepository;
 import jakarta.servlet.http.Cookie;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -46,10 +44,8 @@ class PosterSecurityIntegrationTest extends AbstractCampaignIntegrationTest {
     @Autowired private JwtTokenProvider jwt;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PosterRepository posterRepository;
-    @Autowired private TemplateRepository templateRepository;
 
     private final List<Long> createdStoreIds = new ArrayList<>();
-    private final List<Long> createdTemplateIds = new ArrayList<>();
     private final List<Long> createdOwnerIds = new ArrayList<>();
     private final List<Long> createdAdminIds = new ArrayList<>();
 
@@ -59,7 +55,6 @@ class PosterSecurityIntegrationTest extends AbstractCampaignIntegrationTest {
                 "delete from poster where campaign_id in (select campaign_id from campaign where store_id = ?)",
                 storeId));
         createdStoreIds.forEach(storeId -> jdbc.update("delete from campaign where store_id = ?", storeId));
-        createdTemplateIds.forEach(templateId -> jdbc.update("delete from template where template_id = ?", templateId));
         createdOwnerIds.forEach(ownerId -> jdbc.update("delete from owner where owner_id = ?", ownerId));
         createdAdminIds.forEach(adminId -> jdbc.update("delete from admin where admin_id = ?", adminId));
     }
@@ -67,9 +62,8 @@ class PosterSecurityIntegrationTest extends AbstractCampaignIntegrationTest {
     @Test
     void ACTIVE_캠페인의_포스터는_조회된다() throws Exception {
         Campaign campaign = campaignRepository.saveAndFlush(active());
-        Long templateId = persistTemplate();
         posterRepository.saveAndFlush(
-                Poster.create(campaign.getId(), templateId, "분식집 - 가을 신메뉴", "{}", "<div>html</div>",
+                Poster.create(campaign.getId(), "분식집 - 가을 신메뉴", "{}", "<div>html</div>",
                         "campaigns/" + campaign.getId() + "/poster/a.jpg"));
 
         mvc.perform(get(path(campaign.getId())).cookie(memberToken()))
@@ -160,12 +154,6 @@ class PosterSecurityIntegrationTest extends AbstractCampaignIntegrationTest {
         Long ownerId = jdbc.queryForObject("select owner_id from owner where email = ?", Long.class, email);
         createdOwnerIds.add(ownerId);
         return ownerId;
-    }
-
-    private Long persistTemplate() {
-        Template template = templateRepository.saveAndFlush(Template.createDraft("가을 신메뉴"));
-        createdTemplateIds.add(template.getId());
-        return template.getId();
     }
 
     private Campaign draftWithPeriod() {

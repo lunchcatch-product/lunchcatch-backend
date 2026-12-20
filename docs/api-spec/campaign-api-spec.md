@@ -191,6 +191,8 @@
 있는 기간인지, 포스터가 있는지 확인한 뒤 자동 검수를 거친다. 검수를 통과하면 `SCHEDULED`로 바뀌고, 집행 시작일 00:00에 시스템이 `ACTIVE`로
 전환한다. 검수에 실패하면 캠페인은 `DRAFT`로 남고 실패 사유를 응답에 담는다.
 
+시작일 00:00에 시스템이 `SCHEDULED`를 `ACTIVE`로 바꾸기 전에 포스터와 그 포스터의 마지막 검수 결과가 `PASS`인지 다시 확인한다. 포스터가 없거나 `PASS`가 아니면 시작하지 않고 캠페인을 `DRAFT`로 되돌린다. 이때 점주에게 가는 알림이나 응답의 사유 필드는 없다. 점주는 캠페인이 `DRAFT`로 돌아온 것으로 알고, 사유는 서버의 상태 변경 로그에만 남는다. 포스터를 올리고 검수를 다시 받으면 같은 절차로 다시 `SCHEDULED`가 된다.
+
 ### 요청
 
 본문이 없다.
@@ -683,7 +685,6 @@
     ],
     "poster": {
       "posterId": 9,
-      "templateId": 3,
       "title": "점심 특선",
       "html": "<div>...</div>"
     }
@@ -705,7 +706,6 @@
 | statusLogs[].changedAt | string(시각) | 예 | 아니요 | 상태가 바뀐 시각 |
 | poster | object | 예 | 예 | 저장된 포스터. 아직 저장하지 않았으면 `null` |
 | poster.posterId | integer | 예 | 아니요 | 포스터 ID |
-| poster.templateId | integer | 예 | 아니요 | 포스터를 만든 템플릿 ID |
 | poster.title | string | 예 | 아니요 | 포스터 제목 |
 | poster.html | string | 예 | 아니요 | 저장된 포스터 HTML |
 

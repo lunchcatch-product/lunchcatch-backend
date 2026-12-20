@@ -16,8 +16,6 @@ import com.lunchcatch.campaign.poster.entity.PosterModerationResult;
 import com.lunchcatch.campaign.poster.repository.PosterModerationResultRepository;
 import com.lunchcatch.campaign.poster.repository.PosterRepository;
 import com.lunchcatch.campaign.poster.service.PosterModerationService;
-import com.lunchcatch.campaign.template.entity.Template;
-import com.lunchcatch.campaign.template.repository.TemplateRepository;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
@@ -40,8 +38,6 @@ class PosterModerationIntegrationTest extends AbstractCampaignIntegrationTest {
     @Autowired
     private PosterModerationResultRepository posterModerationResultRepository;
 
-    @Autowired
-    private TemplateRepository templateRepository;
 
     @Test
     void PASS_결과를_저장한다() {
@@ -79,11 +75,10 @@ class PosterModerationIntegrationTest extends AbstractCampaignIntegrationTest {
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 null, null, null,
                 LocalDateTime.now()));
-        Template template = templateRepository.saveAndFlush(Template.createDraft("가을 신메뉴"));
         String slotValues = "{\"eventName\":{\"type\":\"text\",\"value\":\"" + eventName + "\"},"
                 + "\"image\":{\"type\":\"image\",\"value\":\"https://cdn.example.com/a.png\"}}";
         return posterRepository.saveAndFlush(Poster.create(
-                campaign.getId(), template.getId(), "김밥천국 - 가을 신메뉴", slotValues, "<div></div>",
+                campaign.getId(), "김밥천국 - 가을 신메뉴", slotValues, "<div></div>",
                 "posters/" + campaign.getId() + "/image.png"));
     }
 }

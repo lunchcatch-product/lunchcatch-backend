@@ -35,11 +35,18 @@ class LogRetentionServiceTest {
     void 테이블마다_보관_기간의_경계보다_앞선_영업일을_지운다() {
         service.purge(TODAY);
 
-        // 접속 위치는 D-7 ~ D 의 8일, 스와이프는 D-30 ~ D 의 31일, 서빙과 노출은 13개월 전 같은 날부터 남는다
+        // 접속 위치는 D-7 ~ D 의 8일, 스와이프와 서빙과 노출은 13개월 전 같은 날부터 남는다
         verify(feedVisitRepository).deleteBusinessDateBefore(LocalDate.of(2026, 10, 13), 1000);
-        verify(swipeLogRepository).deleteBusinessDateBefore(LocalDate.of(2026, 9, 20), 1000);
+        verify(swipeLogRepository).deleteBusinessDateBefore(LocalDate.of(2025, 9, 20), 1000);
         verify(serveLogRepository).deleteBusinessDateBefore(LocalDate.of(2025, 9, 20), 1000);
         verify(impressionLogRepository).deleteBusinessDateBefore(LocalDate.of(2025, 9, 20), 1000);
+    }
+
+    @Test
+    void 십삼개월_전_같은_날이_없으면_그달_마지막_날부터_스와이프를_남긴다() {
+        service.purge(LocalDate.of(2026, 3, 31));
+
+        verify(swipeLogRepository).deleteBusinessDateBefore(LocalDate.of(2025, 2, 28), 1000);
     }
 
     @Test

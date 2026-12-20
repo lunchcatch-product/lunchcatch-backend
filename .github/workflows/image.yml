@@ -1,7 +1,7 @@
-# 원본은 lc-infra 의 docs/deploy/backend-image-workflow.yml 이다. 고칠 때는 둘을 함께 고친다.
+# 원본은 lunchcatch-infra 의 docs/deploy/backend-image-workflow.yml 이다. 고칠 때는 둘을 함께 고친다.
 #
 # develop 이미지를 GHCR 공개 패키지로 올린다 (#1075).
-# 팀원이 자기 AWS 계정에 부하 시험 환경을 띄울 때 이 이미지를 받는다 (lc-infra 의 scripts/member-env.sh).
+# 팀원이 자기 AWS 계정에 부하 시험 환경을 띄울 때 이 이미지를 받는다 (lunchcatch-infra 의 scripts/member-env.sh).
 #
 # AWS 에 기대지 않는다. 개발 ECR 은 특정 계정에 있어 다른 계정이 받을 수 없고, 공개 패키지는 로그인 없이 받을 수 있다.
 # 이미지에는 jar 만 들어간다. 시크릿은 실행 시점에 SSM 에서 받으므로 공개해도 새로 드러나는 것이 없다.
@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      IMAGE: ghcr.io/lunch-catch/lc-backend
+      IMAGE: ghcr.io/lunchcatch-product/lunchcatch-backend
     steps:
       # 액션은 태그가 아니라 커밋으로 고정한다. 운영 배포 워크플로와 같은 기준이다.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

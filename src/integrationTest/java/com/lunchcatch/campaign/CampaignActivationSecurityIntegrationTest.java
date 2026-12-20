@@ -17,8 +17,6 @@ import com.lunchcatch.campaign.entity.Campaign;
 import com.lunchcatch.campaign.poster.client.PosterImageInspection;
 import com.lunchcatch.campaign.poster.entity.Poster;
 import com.lunchcatch.campaign.poster.repository.PosterRepository;
-import com.lunchcatch.campaign.template.entity.Template;
-import com.lunchcatch.campaign.template.repository.TemplateRepository;
 import jakarta.servlet.http.Cookie;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -55,12 +53,10 @@ class CampaignActivationSecurityIntegrationTest extends AbstractCampaignIntegrat
     @Autowired private JwtTokenProvider jwt;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PosterRepository posterRepository;
-    @Autowired private TemplateRepository templateRepository;
 
     private final List<Long> createdStoreIds = new ArrayList<>();
     private final List<Long> createdOwnerIds = new ArrayList<>();
     private final List<Long> createdAdminIds = new ArrayList<>();
-    private final List<Long> createdTemplateIds = new ArrayList<>();
 
     @AfterEach
     void tearDown() {
@@ -79,7 +75,6 @@ class CampaignActivationSecurityIntegrationTest extends AbstractCampaignIntegrat
         createdStoreIds.forEach(storeId -> jdbc.update("delete from campaign where store_id = ?", storeId));
         createdOwnerIds.forEach(ownerId -> jdbc.update("delete from owner where owner_id = ?", ownerId));
         createdAdminIds.forEach(adminId -> jdbc.update("delete from admin where admin_id = ?", adminId));
-        createdTemplateIds.forEach(templateId -> jdbc.update("delete from template where template_id = ?", templateId));
     }
 
     @Test
@@ -213,12 +208,10 @@ class CampaignActivationSecurityIntegrationTest extends AbstractCampaignIntegrat
     }
 
     private Poster createPoster(Long campaignId, String eventName) {
-        Template template = templateRepository.saveAndFlush(Template.createDraft("가을 신메뉴"));
-        createdTemplateIds.add(template.getId());
         String slotValues = "{\"eventName\":{\"type\":\"text\",\"value\":\"" + eventName + "\"},"
                 + "\"image\":{\"type\":\"image\",\"value\":\"https://cdn.example.com/a.png\"}}";
         return posterRepository.saveAndFlush(Poster.create(
-                campaignId, template.getId(), "김밥천국 - 가을 신메뉴", slotValues, "<div></div>",
+                campaignId, "김밥천국 - 가을 신메뉴", slotValues, "<div></div>",
                 "posters/" + campaignId + "/image.png"));
     }
 

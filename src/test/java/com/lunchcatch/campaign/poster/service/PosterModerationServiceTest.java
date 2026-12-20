@@ -158,7 +158,7 @@ class PosterModerationServiceTest {
                 + "\"discount\":{\"type\":\"text\",\"value\":\"10% 할인\"},"
                 + "\"period\":{\"type\":\"text\",\"value\":\"10.20 ~ 10.31\"},"
                 + "\"image\":{\"type\":\"image\",\"value\":\"https://cdn.example.com/최저가.png\"}}";
-        Poster poster = Poster.create(CAMPAIGN_ID, 1L, title, slotValues, "<div></div>", OBJECT_KEY);
+        Poster poster = Poster.create(CAMPAIGN_ID, title, slotValues, "<div></div>", OBJECT_KEY);
         ReflectionTestUtils.setField(poster, "id", POSTER_ID);
         when(posterRepository.findByCampaignId(CAMPAIGN_ID)).thenReturn(Optional.of(poster));
     }

@@ -35,6 +35,11 @@ public record CouponProperties(
                 && batch.queuePreparationLead().compareTo(Duration.ofSeconds(issueStartTime.toSecondOfDay())) > 0) {
             throw new IllegalArgumentException("쿠폰 큐 준비 시각은 영업일 안에 있어야 한다.");
         }
+        if (issueStartTime != null && batch != null && batch.queuePreparationLead() != null
+                && batch.preparationWaitUntil() != null
+                && !batch.preparationWaitUntil().isBefore(issueStartTime.minus(batch.queuePreparationLead()))) {
+            throw new IllegalArgumentException("쿠폰 준비가 캠페인 시작을 기다리는 마감은 큐 준비 시각보다 빨라야 한다.");
+        }
     }
 
     public record Issue(@Valid @NotNull IssuanceBatch batch,
@@ -66,6 +71,7 @@ public record CouponProperties(
             @Positive int pageSize,
             @PositiveOrZero int maxRetries,
             @NotBlank String preparationCron,
+            @NotNull LocalTime preparationWaitUntil,
             @NotBlank String consistencyCron,
             @NotBlank String expirationCron,
             @NotNull @DurationMin(seconds = 1) Duration queuePreparationLead) {

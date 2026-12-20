@@ -8,12 +8,12 @@ import com.lunchcatch.campaign.exception.PosterErrorCode;
 import com.lunchcatch.campaign.poster.PosterEditLimits;
 import com.lunchcatch.campaign.poster.PosterSlotValue;
 import com.lunchcatch.campaign.poster.PosterSlots;
-import com.lunchcatch.campaign.poster.dto.PosterCreateResponse;
+import com.lunchcatch.campaign.poster.dto.OwnerPosterResponse;
 import com.lunchcatch.campaign.poster.dto.PosterUpdateRequest;
 import com.lunchcatch.campaign.poster.entity.Poster;
 import com.lunchcatch.campaign.poster.repository.PosterRepository;
 import com.lunchcatch.campaign.repository.CampaignRepository;
-import com.lunchcatch.campaign.template.TemplateSlotValidator;
+import com.lunchcatch.campaign.poster.PosterSlotValidator;
 import com.lunchcatch.owner.contract.OwnerAccountStatus;
 import com.lunchcatch.owner.contract.OwnerStatusQuery;
 import java.util.Map;
@@ -30,9 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
  * 점주가 포스터의 가게명 텍스트와 글자 크기, 할인 문구 뒤 텍스트와 글자 크기를 고친다(#884). 시간(period)과
  * 이미지는 받지 않는다.
  *
- * 템플릿에서 다시 렌더링하지 않고 저장된 포스터 HTML(html_content)의 슬롯 요소만 고친다. 포스터는 만들 때 완성
- * HTML 을 자기 행에 저장하고 템플릿을 다시 읽지 않는 구조이고, 그 사이 템플릿이 다시 게시됐어도 이 포스터가 바뀌면
- * 안 되기 때문이다. 그래서 슬롯을 못 찾거나 자식 요소를 가진 슬롯이면 POSTER-001 로 거절한다. 자식 요소가 있으면
+ * 레이아웃에서 다시 렌더링하지 않고 저장된 포스터 HTML(html_content)의 슬롯 요소만 고친다. 포스터는 만들 때 완성
+ * HTML 을 자기 행에 저장하고, 템플릿으로 만든 옛 포스터의 원본 템플릿은 더 읽지 않기 때문이다. 그래서 슬롯을 못 찾거나
+ * 자식 요소를 가진 슬롯이면 POSTER-001 로 거절한다. 자식 요소가 있으면
  * 글자 크기가 먹지 않고 텍스트를 바꿀 때 안쪽 꾸밈이 사라진다.
  *
  * 외부 호출이 없어 메서드 전체를 한 트랜잭션으로 묶는다. 캠페인 행을 잠가(findByIdForUpdate) 활성화와 겹쳐도
@@ -52,7 +52,7 @@ public class PosterEditService {
     private final OwnerStatusQuery ownerStatusQuery;
 
     @Transactional
-    public PosterCreateResponse update(Long ownerId, Long campaignId, PosterUpdateRequest request) {
+    public OwnerPosterResponse update(Long ownerId, Long campaignId, PosterUpdateRequest request) {
         validateActiveOwner(ownerId);
         lockOwnedDraftCampaign(ownerId, campaignId);
         Poster poster = posterRepository.findByCampaignId(campaignId)
@@ -73,15 +73,15 @@ public class PosterEditService {
             log.info("event=POSTER_EDITED campaignId={} ownerId={} eventName={} discount={}",
                     campaignId, ownerId, request.eventName() != null, request.discount() != null);
         }
-        return new PosterCreateResponse(
-                poster.getId(), campaignId, poster.getTemplateId(), poster.getTitle(), poster.getHtmlContent(),
+        return new OwnerPosterResponse(
+                poster.getId(), campaignId, poster.getTitle(), poster.getHtmlContent(),
                 PosterSlots.view(poster.getSlotValues(), poster.getHtmlContent()));
     }
 
     private void editEventName(Document document, Map<String, PosterSlotValue> slots,
             PosterUpdateRequest.EventName edit) {
-        PosterSlotValue current = requireSlotValue(slots, TemplateSlotValidator.EVENT_NAME_SLOT);
-        Element element = requireEditableSlot(document, TemplateSlotValidator.EVENT_NAME_SLOT);
+        PosterSlotValue current = requireSlotValue(slots, PosterSlotValidator.EVENT_NAME_SLOT);
+        Element element = requireEditableSlot(document, PosterSlotValidator.EVENT_NAME_SLOT);
         String text = current.value();
         if (edit.text() != null) {
             text = validateText(edit.text(), PosterEditLimits.EVENT_NAME_MIN_LENGTH,
@@ -96,13 +96,13 @@ public class PosterEditService {
         }
         // 수정 전의 자동 문구(가게 이름)를 baseText 로 남겨, 포스터를 다시 만들 때 수정한 텍스트인지 가려낸다.
         String baseText = current.baseText() != null ? current.baseText() : current.value();
-        slots.put(TemplateSlotValidator.EVENT_NAME_SLOT, new PosterSlotValue("text", text, baseText, null, fontSizePx));
+        slots.put(PosterSlotValidator.EVENT_NAME_SLOT, new PosterSlotValue("text", text, baseText, null, fontSizePx));
     }
 
     private void editDiscount(Document document, Map<String, PosterSlotValue> slots,
             PosterUpdateRequest.Discount edit) {
-        PosterSlotValue current = requireSlotValue(slots, TemplateSlotValidator.DISCOUNT_SLOT);
-        Element element = requireEditableSlot(document, TemplateSlotValidator.DISCOUNT_SLOT);
+        PosterSlotValue current = requireSlotValue(slots, PosterSlotValidator.DISCOUNT_SLOT);
+        Element element = requireEditableSlot(document, PosterSlotValidator.DISCOUNT_SLOT);
         // 이 기능 이전에 만든 포스터에는 baseText 가 없고, 그때는 value 가 곧 쿠폰 조건으로 만든 기본 문구다.
         String baseText = current.baseText() != null ? current.baseText() : current.value();
         String suffix = current.suffix() == null ? "" : current.suffix();
@@ -119,7 +119,7 @@ public class PosterEditService {
                     PosterEditLimits.DISCOUNT_FONT_SIZE_MAX);
             element.attr("style", PosterSlots.withFontSize(element.attr("style"), fontSizePx));
         }
-        slots.put(TemplateSlotValidator.DISCOUNT_SLOT,
+        slots.put(PosterSlotValidator.DISCOUNT_SLOT,
                 new PosterSlotValue("text", text, baseText, suffix.isEmpty() ? null : suffix, fontSizePx));
     }
 
@@ -151,7 +151,7 @@ public class PosterEditService {
     // 슬롯이 정확히 하나이고 자식 요소 없이 글자만 갖는 포스터만 고친다.
     private Element requireEditableSlot(Document document, String slot) {
         Elements found = document.select("[data-slot=" + slot + "]");
-        if (found.size() != 1 || !TemplateSlotValidator.isTextOnly(found.first())) {
+        if (found.size() != 1 || !PosterSlotValidator.isTextOnly(found.first())) {
             log.warn("event=POSTER_EDIT_REJECTED reason=SLOT_NOT_EDITABLE slot={} slotCount={}", slot, found.size());
             throw new CampaignException(PosterErrorCode.SLOT_CONTRACT_VIOLATION);
         }

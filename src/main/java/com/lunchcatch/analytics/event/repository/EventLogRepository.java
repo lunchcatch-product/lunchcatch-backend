@@ -1,6 +1,5 @@
 package com.lunchcatch.analytics.event.repository;
 
-import com.lunchcatch.analytics.event.EventType;
 import com.lunchcatch.analytics.event.entity.EventLogEntry;
 import java.nio.ByteBuffer;
 import java.sql.PreparedStatement;
@@ -9,10 +8,8 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.LocalDate;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
@@ -39,34 +36,11 @@ public class EventLogRepository {
     private static final String INSERT_VALUES = "(?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)";
     private static final int INSERT_COLUMNS = 12;
 
-    private static final String COUNT_DISTINCT_MEMBERS = """
-            SELECT COUNT(DISTINCT member_id)
+    private static final String MEMBER_IDS_EXCEPT_IMPRESSION_AND_SWIPE = """
+            SELECT DISTINCT member_id
             FROM event_log
             WHERE occurred_at >= ? AND occurred_at < ? AND member_id IS NOT NULL
-            """;
-
-    private static final String COUNT_BY_TYPE = """
-            SELECT COUNT(*)
-            FROM event_log
-            WHERE event_type = ? AND occurred_at >= ? AND occurred_at < ?
-            """;
-    private static final String COUNT_WISHES_BY_MEMBER = """
-            SELECT member_id, COUNT(*) AS wish_count
-            FROM event_log
-            WHERE event_type = 'wish' AND occurred_at >= ? AND occurred_at < ? AND member_id IS NOT NULL
-            GROUP BY member_id
-            """;
-    private static final String COUNT_WISHES_BY_CAMPAIGN = """
-            SELECT campaign_id, COUNT(*) AS wish_count
-            FROM event_log
-            WHERE event_type = 'wish' AND occurred_at >= ? AND occurred_at < ? AND campaign_id IS NOT NULL
-            GROUP BY campaign_id
-            """;
-    private static final String COUNT_PASSES_BY_CAMPAIGN = """
-            SELECT campaign_id, COUNT(*) AS pass_count
-            FROM event_log
-            WHERE event_type = 'pass' AND occurred_at >= ? AND occurred_at < ? AND campaign_id IS NOT NULL
-            GROUP BY campaign_id
+              AND event_type NOT IN ('impression', 'wish', 'pass')
             """;
 
     private final JdbcTemplate jdbc;
@@ -75,50 +49,14 @@ public class EventLogRepository {
         this.jdbc = jdbc;
     }
 
-    // 영업일 하루(KST 자정부터 다음 자정 전까지)에 이벤트가 기록된 회원을 중복 없이 센다
-    public long countDistinctMembers(LocalDate businessDate) {
-        Long count = jdbc.queryForObject(COUNT_DISTINCT_MEMBERS, Long.class,
+    /*
+     * 영업일 하루(KST 자정부터 다음 자정 전까지)에 노출과 스와이프가 아닌 이벤트를 남긴 회원을 중복 없이 읽는다.
+     * 활성 회원의 노출과 스와이프 쪽은 광고 서빙에서 받는다(#1498, #33). 지난날 남은 노출과 스와이프 행을 함께 읽으면 원천이 섞인다.
+     */
+    public List<Long> findMemberIdsExceptImpressionAndSwipe(LocalDate businessDate) {
+        return jdbc.queryForList(MEMBER_IDS_EXCEPT_IMPRESSION_AND_SWIPE, Long.class,
                 Timestamp.valueOf(businessDate.atStartOfDay()),
                 Timestamp.valueOf(businessDate.plusDays(1).atStartOfDay()));
-        return count == null ? 0 : count;
-    }
-
-    // 영업일 하루(KST 자정부터 다음 자정 전까지)에 기록된 그 유형의 이벤트 행 수를 센다
-    public long countByType(LocalDate businessDate, EventType eventType) {
-        Long count = jdbc.queryForObject(COUNT_BY_TYPE, Long.class, eventType.value(),
-                Timestamp.valueOf(businessDate.atStartOfDay()),
-                Timestamp.valueOf(businessDate.plusDays(1).atStartOfDay()));
-        return count == null ? 0 : count;
-    }
-
-    // 영업일 하루(KST 자정부터 다음 자정 전까지)에 기록된 wish 행 수를 회원마다 센다
-    public Map<Long, Long> countWishesByMember(LocalDate businessDate) {
-        Map<Long, Long> counts = new HashMap<>();
-        jdbc.query(COUNT_WISHES_BY_MEMBER, rs -> {
-            counts.put(rs.getLong("member_id"), rs.getLong("wish_count"));
-        }, Timestamp.valueOf(businessDate.atStartOfDay()),
-                Timestamp.valueOf(businessDate.plusDays(1).atStartOfDay()));
-        return counts;
-    }
-
-    // 영업일 하루(KST 자정부터 다음 자정 전까지)에 기록된 wish 행 수를 캠페인마다 센다
-    public Map<Long, Long> countWishesByCampaign(LocalDate businessDate) {
-        Map<Long, Long> counts = new HashMap<>();
-        jdbc.query(COUNT_WISHES_BY_CAMPAIGN, rs -> {
-            counts.put(rs.getLong("campaign_id"), rs.getLong("wish_count"));
-        }, Timestamp.valueOf(businessDate.atStartOfDay()),
-                Timestamp.valueOf(businessDate.plusDays(1).atStartOfDay()));
-        return counts;
-    }
-
-    // 영업일 하루에 캠페인마다 기록된 패스 수다. 점주 캠페인 퍼널이 리포트에서 읽는다(#1499)
-    public Map<Long, Long> countPassesByCampaign(LocalDate businessDate) {
-        Map<Long, Long> counts = new HashMap<>();
-        jdbc.query(COUNT_PASSES_BY_CAMPAIGN, rs -> {
-            counts.put(rs.getLong("campaign_id"), rs.getLong("pass_count"));
-        }, Timestamp.valueOf(businessDate.atStartOfDay()),
-                Timestamp.valueOf(businessDate.plusDays(1).atStartOfDay()));
-        return counts;
     }
 
     public boolean insert(EventLogEntry entry) {

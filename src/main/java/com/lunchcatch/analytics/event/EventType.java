@@ -1,7 +1,6 @@
 package com.lunchcatch.analytics.event;
 
 public enum EventType {
-    IMPRESSION("impression"),
     WISH("wish"),
     PASS("pass"),
     ISSUE_OPEN("issue_open"),

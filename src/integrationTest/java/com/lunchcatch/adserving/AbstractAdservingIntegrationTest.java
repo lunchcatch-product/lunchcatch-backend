@@ -1,8 +1,6 @@
 package com.lunchcatch.adserving;
 
 import com.lunchcatch.IntegrationTestSupport;
-import com.lunchcatch.adserving.contract.ImpressionServedEvent;
-import com.lunchcatch.adserving.contract.SwipedEvent;
 import com.lunchcatch.adserving.engine.service.CandidateCache;
 import com.lunchcatch.adserving.feed.service.MemberInfoCache;
 import com.lunchcatch.billing.contract.BudgetQueryService;
@@ -15,22 +13,16 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CopyOnWriteArrayList;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.event.EventListener;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
 
 /*
  * adserving 통합 테스트의 @SpringBootTest 와 빈 오버라이드를 한 곳에 모은다. 컨텍스트 캐시 키가 이 집합으로 갈려서 테스트마다 나눠 적으면 컨텍스트가 늘어난다.
@@ -40,7 +32,6 @@ import org.springframework.transaction.event.TransactionalEventListener;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(AbstractAdservingIntegrationTest.FunnelEventRecorder.class)
 abstract class AbstractAdservingIntegrationTest extends IntegrationTestSupport {
 
     @Autowired protected MockMvc mockMvc;
@@ -53,15 +44,9 @@ abstract class AbstractAdservingIntegrationTest extends IntegrationTestSupport {
     @MockitoBean protected CampaignQueryService campaignQueryService;
     @MockitoBean protected StoreQueryService storeQueryService;
     @MockitoBean protected StoreAudienceUpdater storeAudienceUpdater;
-    @Autowired protected FunnelEventRecorder funnelEvents;
 
     @Autowired private CandidateCache candidateCache;
     @Autowired private MemberInfoCache memberInfoCache;
-
-    @AfterEach
-    void clearFunnelEvents() {
-        funnelEvents.clear();
-    }
 
     /*
      * 테스트는 당일 광고 후보를 DB 에 바로 넣어 변경 알림이 없고 회원 조회를 테스트마다 다르게 꾸민다.
@@ -77,50 +62,6 @@ abstract class AbstractAdservingIntegrationTest extends IntegrationTestSupport {
             if (cached != null && !cached.isEmpty()) {
                 redisTemplate.delete(cached);
             }
-        }
-    }
-
-    /*
-     * 분석이 받기로 한 조건(AFTER_COMMIT, fallbackExecution)으로 퍼널 이벤트를 모은다.
-     * 분석의 @Async 는 빼고 같은 스레드에서 받아 단언이 기다리지 않게 한다.
-     */
-    static class FunnelEventRecorder {
-
-        private final List<Object> events = new CopyOnWriteArrayList<>();
-        private volatile Runnable duringImpressionPublish = () -> {
-        };
-
-        /*
-         * 노출 저장 큐는 묶음 트랜잭션 안에서 이벤트를 발행한다. 이 수신자는 그 자리에서 돌아 묶음 저장 트랜잭션을 실패시킨다.
-         * 묶음 저장이 롤백되는 경우를 재현하려는 것이다.
-         */
-        @EventListener
-        void during(ImpressionServedEvent event) {
-            duringImpressionPublish.run();
-        }
-
-        void whileImpressionPublishing(Runnable action) {
-            duringImpressionPublish = action;
-        }
-
-        @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-        void on(ImpressionServedEvent event) {
-            events.add(event);
-        }
-
-        @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-        void on(SwipedEvent event) {
-            events.add(event);
-        }
-
-        <T> List<T> received(Class<T> type) {
-            return events.stream().filter(type::isInstance).map(type::cast).toList();
-        }
-
-        void clear() {
-            events.clear();
-            duringImpressionPublish = () -> {
-            };
         }
     }
 }

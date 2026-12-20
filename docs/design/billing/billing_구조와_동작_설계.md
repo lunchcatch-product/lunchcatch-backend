@@ -143,6 +143,8 @@ billing/
 | V11 | 대사 해결 유형 `MANUAL_ADJUSTMENT`, `NO_ADJUSTMENT_REQUIRED`와 그 둘의 해결자 필수, 기존 `OVERCHARGE_REVERSAL` 행의 전환 |
 | V12 | 계획의 해제 시각 `released_at`. `RELEASE` 원장이 있는 계획만 그 원장의 시각으로 채운다(#1049) |
 | V13 | 충전 직후 재예약 대기 행 `recharge_reservation_outbox`. 결제당 한 행이고 충전한 영업일을 갖는다(#1100) |
+| V18 | 원장의 노출 유니크 키 `uk_point_ledger_serve_entry` 를 지움 |
+| V19 | `payment(created_at)` 인덱스 |
 
 | 데이터 | 원본과 의미 | 중복 또는 범위 제약 |
 |---|---|---|
@@ -166,12 +168,16 @@ B 를 골랐다. 묶음 차감 한 번이 0.430초에서 0.260초로 약 40% 줄
 
 **전환 전에 쌓인 `DEDUCT` 행은 남기고 어느 조회도 읽지 않는다.** 판정과 원장은 보관 기간을 따로 두지 않아 지난 판정도 모두 남는다. 지금까지 판정 `BILLED` 와 원장 `DEDUCT` 를 같은 트랜잭션에서 써 왔으므로 지난 날도 두 합이 같다. 그래서 소진 조회를 판정으로 옮겨도 과거 값이 바뀌지 않고, 전환 전후를 이어 읽는 장치가 필요 없다. 잔액은 원래 `DEDUCT` 를 빼고 계산한다. `entry_type` 의 `DEDUCT` 값과 CHECK 제약은 지난 행 때문에 남긴다. 지난 행을 지우는 일은 필요해지면 따로 연다.
 
+**원장에는 노출의 중복을 막는 유니크 키를 두지 않는다.** `uk_point_ledger_serve_entry (serve_id, entry_type)` 는 노출 하나에 `DEDUCT` 가 한 번만 쓰이게 막던 키다. 이제 앱은 `DEDUCT` 를 쓰지 않고, 다른 종류의 `serve_id` 는 항상 NULL 이라 이 키가 막을 중복이 없다. 같은 노출을 두 번 차감하지 않는 것은 판정의 `uk_deduction_result_serve` 가 막는다. 원장에 `DEDUCT` 를 다시 쓰게 되면 이 키도 되살린다.
+
 판정에는 점주와 기록 시각으로 거르는 조회가 쓸 인덱스 둘을 더한다.
 
 | 인덱스 | 쓰는 조회 |
 |---|---|
-| `idx_deduction_result_owner_date (owner_id, business_date, billing_status, unit_price)` | 점주 잔액 화면의 예약 중 포인트, 관리자 기간별 합계 |
-| `idx_deduction_result_created (created_at, billing_status, unit_price)` | 점주의 캠페인별 소진, 분석의 미소진 변동. 기록 시각으로 센다 |
+| `idx_deduction_result_owner_status_date (owner_id, billing_status, business_date, campaign_id, unit_price)` | 점주 잔액 화면의 예약 중 포인트, 관리자 기간별 합계, 점주의 영업일과 캠페인별 소진 |
+| `idx_deduction_result_created (created_at, billing_status, unit_price)` | 분석의 미소진 변동. 기록 시각으로 센다 |
+
+점주 인덱스를 쓰는 조회는 모두 `BILLED` 만 읽어 상태를 영업일 앞에 둔다. 그래서 세 조회 모두 그 점주의 `BILLED` 판정만 범위로 읽고 표 본문을 읽지 않는다. 점주의 소진 집계는 기록 시각이 아니라 영업일로 세어 같은 행의 예약과 같은 날의 예산을 가리킨다. 기록 시각으로 세던 때는 점주와 기록 시각을 함께 가진 인덱스가 없어, 30일 조회 한 번이 하루마다 그 점주의 전체 기간 판정을 표 본문까지 읽었다(#55).
 
 ### 노출부터 과금까지 사용하는 Valkey 키
 
@@ -498,7 +504,6 @@ sequenceDiagram
 |---|---|---|---|
 | 그날 계획의 상태 미러 | `BudgetPlanStatusMirrorListener`의 `@TransactionalEventListener(AFTER_COMMIT)`을 쓴다. `@Async` 없이 트랜잭션을 끝내는 스레드에서 실행한다 | DB 커밋 뒤에만 실행한다. 내부 이벤트 등록은 메모리에 있으며 별도 작업 테이블은 없다 | 여러 트랜잭션의 미러 도착 순서를 보장하지 않는다. `changedAt`으로 낡은 변경을 거른다. 실패 후 처리는 [장애 설계 3장](./billing_장애_처리_설계.md#3-해시-재구성과-상태-미러)이 소유한다 |
 | 새 판정의 롤백 보상 | `TransactionSynchronizationManager.registerSynchronization`으로 등록한 `afterCompletion`을 쓴다. 별도 실행기 없이 트랜잭션을 끝내는 스레드에서 `undo`를 호출한다 | `STATUS_ROLLED_BACK`일 때만 실행한다. 메모리 콜백이므로 프로세스 종료 뒤 다시 집어 올릴 기록이 없다 | DB 롤백 뒤 보상 호출의 순서는 지킨다. 다른 요청의 재호출·커밋과 전역 순서는 지키지 않는다. 실패와 경합은 [장애 설계 2장](./billing_장애_처리_설계.md#2-lua-판정-뒤-db가-롤백된-경우)이 소유한다 |
-| 분석의 `ImpressionServedEvent` 기록 | 아키텍처는 `@TransactionalEventListener(AFTER_COMMIT)`과 `@Async`를 함께 쓰도록 정했다. 분석 기록은 실행기 스레드에서 처리한다 | DB 커밋 뒤 실행기에 넘긴다. 발행·대기 작업을 내구성 있게 보존하지 않는다 | 이벤트 처리 완료 순서는 보장하지 않는다. 유실 허용과 일별 원본 집계 복구는 [아키텍처 2.4](../../architecture/런치캐치_도메인_구조와_의존성_설계.md#24-도메인-간-상태-변경과-이벤트)가 소유한다. 누락 과금 복구로 사용하지 않는다 |
 
 광고 서빙의 진단 로그는 트랜잭션 커밋 뒤 이벤트와 다른 경로다. #230의 [광고 서빙 장애 설계](https://github.com/lunch-catch/lc-backend/blob/8241485a23bff71cc36df390cd47788f8018d789/docs/design/adserving/adserving_%EC%9E%A5%EC%95%A0_%EC%B2%98%EB%A6%AC_%EC%84%A4%EA%B3%84.md)는 별도 서빙 로그 스레드 풀의 대기열로 쓰기를 넘긴다. 피드 조회에는 DB 트랜잭션이 없으며 진단 로그 저장은 과금 원장과 묶이지 않는다. 대기열이 찼을 때의 폐기와 종료 시 대기는 광고 서빙 문서가 소유한다.
 
@@ -619,6 +624,10 @@ Lua는 당일 해시와 처리 표시 두 키를 사용한다. 현재 구현은 
 `sumChargeRefundBetween`, `sumAdjustOn`, `findCorrectionTargetDates` 는 이 인덱스를 고르지 않고 원장 전체를 읽는 그대로다. 셋 다 인덱스에 없는 열을 읽고, 그날 범위가 원장에서 차지하는 몫이 크다고 추정되어 옵티마이저가 전체 읽기를 고른다. 원장에 노출마다의 행이 더 쌓이지 않아 세 조회가 읽는 원장도 더 자라지 않는다.
 
 원장 `DEDUCT` 를 판정과 조인하던 `sumDeductOn` 은 판정의 `BILLED` 단가 합으로 바꾼다(#1249). 로컬 3일치에서 판정 인덱스를 더해 10.5 ~ 11.6초가 0.7 ~ 1.2초가 됐다(#1241). 분석의 정합성 점검 V-1(BILLED 수 x 단가 = 원장 `DEDUCT` 합)은 두 사본이 판정 하나가 되어 지운다. 판정이 틀린 경우는 판정과 독립된 소진 카운터와 맞대는 대사 I-05 가 잡는다.
+
+관리자 결제 목록의 기본 화면과 PG 대사(`findForPgReconciliation`)는 생성 시각으로만 정렬하거나 거른다. 그 순서의 인덱스가 없어 결제 전체를 읽었다(#86). 그래서 `idx_payment_created_at (created_at)` 을 더했다. 결제는 충전할 때만 쓰여 인덱스 하나의 쓰기 비용이 작다. 결제 금액과 승인 시각 순 정렬은 드물게 써서 인덱스를 두지 않는다.
+
+결제 10만 행(로컬 MySQL 8.4, 버퍼 풀 128MB, 5번의 중앙값)에서 기본 화면이 47.5ms 에서 0.1ms, 하루치 PG 대사가 43.3ms 에서 0.4ms 가 됐다. 상태나 점주로 거르는 목록의 실행 계획은 그대로였다.
 
 ## 12. 테스트와 미정 사항
 

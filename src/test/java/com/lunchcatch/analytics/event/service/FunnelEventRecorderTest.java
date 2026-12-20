@@ -41,7 +41,7 @@ class FunnelEventRecorderTest {
     private final List<Duration> slept = new ArrayList<>();
 
     private static EventRecord record() {
-        return new EventRecord(UUID.randomUUID(), EventType.IMPRESSION, Instant.parse("2026-10-17T00:30:15Z"),
+        return new EventRecord(UUID.randomUUID(), EventType.PASS, Instant.parse("2026-10-17T00:30:15Z"),
                 7L, 11L, 13L, UUID.randomUUID(), null, null, null);
     }
 

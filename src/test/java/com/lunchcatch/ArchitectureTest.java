@@ -345,13 +345,12 @@ class ArchitectureTest {
             Map.entry("CampaignEndedEvent", "campaign"),
             Map.entry("CampaignStatusChangedEvent", "campaign"),
             Map.entry("StoreFinalizedEvent", "store"),
-            Map.entry("ImpressionServedEvent", "adserving"),
-            Map.entry("SwipedEvent", "adserving"),
             Map.entry("CouponIssuedEvent", "coupon"),
             Map.entry("CouponIssueOpenedEvent", "coupon"),
             Map.entry("CouponRedeemedEvent", "coupon"),
             Map.entry("CouponExpiredEvent", "coupon"),
-            Map.entry("NotificationSentEvent", "notification"));
+            Map.entry("NotificationSentEvent", "notification"),
+            Map.entry("RechargeReservedEvent", "billing"));
 
     // Event로 끝나는 엔티티와 그 Querydsl 타입은 도메인 메시지 이벤트가 아니다.
     @ArchTest

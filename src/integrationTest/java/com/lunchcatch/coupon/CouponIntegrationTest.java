@@ -111,6 +111,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -163,6 +164,7 @@ import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -215,7 +217,12 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
     @LocalServerPort int port;
     @Value("${jwt.secret}") String jwtSecret;
 
-    @MockitoSpyBean Clock clock;
+    /*
+     * 시계를 스파이로 스텁하면 뒤에서 도는 발급 스레드의 호출이 스텁 사이에 끼어 엉뚱한 메서드에 붙는다.
+     * 그래서 테스트가 시각만 바꿔 끼우는 시계를 빈으로 둔다.
+     */
+    @TestBean(methodName = "testClock") Clock clock;
+
     @MockitoBean OwnerStatusQuery ownerStatusQuery;
     @MockitoBean CampaignQueryService campaignQueryService;
     @MockitoBean StoreQueryService stores;
@@ -233,16 +240,52 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
     @MockitoSpyBean CouponBatchRepository batches;
     @MockitoBean RetryBackoff retryBackoff;
 
+    private static final SettableClock CLOCK = new SettableClock();
+
+    // 시계 빈을 테스트가 시각을 바꾸는 시계로 바꾼다.
+    static Clock testClock() {
+        return CLOCK;
+    }
+
+    /*
+     * 테스트가 정한 시각을 여러 스레드가 함께 읽는 시계다.
+     * withZone 은 그 순간의 시각으로 고정한 시계를 돌려준다.
+     */
+    static final class SettableClock extends Clock {
+
+        private final AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-10-10T03:00:00Z"));
+
+        // 이후의 모든 호출이 읽을 시각을 정한다.
+        void set(Instant instant) {
+            now.set(instant);
+        }
+
+        // 테스트가 정한 시각을 돌려준다.
+        @Override
+        public Instant instant() {
+            return now.get();
+        }
+
+        // 영업일 시간대를 돌려준다.
+        @Override
+        public ZoneId getZone() {
+            return ClockConfig.ZONE;
+        }
+
+        // 그 순간의 시각으로 고정한 그 시간대의 시계를 돌려준다.
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return Clock.fixed(now.get(), zone);
+        }
+    }
+
     @BeforeEach
     void setUpClock() {
         funnel.received.clear();
         doReturn(List.of()).when(wishes).findWishedCampaignIds(any());
         doReturn(false).when(wishes).isWished(any(), any());
         doReturn(Set.of()).when(wishes).findWishedMemberIds(any(), any());
-        when(clock.withZone(ClockConfig.ZONE))
-                .thenReturn(Clock.fixed(Instant.parse("2026-10-10T03:00:00Z"), ClockConfig.ZONE));
-        when(clock.getZone()).thenReturn(ClockConfig.ZONE);
-        when(clock.instant()).thenReturn(Instant.parse("2026-10-10T03:00:00Z"));
+        CLOCK.set(Instant.parse("2026-10-10T03:00:00Z"));
     }
 
     // MockMvc는 실제 서버와 달리 비동기 응답의 재디스패치를 테스트가 직접 수행해야 한다.
@@ -736,7 +779,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         void 같은_시각과_과거의_상태_이벤트는_최신_상태를_덮지_않는다() {
             publish(new CampaignStatusChangedEvent(91, TODAY, false, CHANGED_AT));
             var before = jdbcTemplate.queryForMap("SELECT * FROM coupon_event WHERE coupon_event_id=81");
-            doReturn(TODAY.atTime(12, 30).atZone(ClockConfig.ZONE).toInstant()).when(clock).instant();
+            CLOCK.set(TODAY.atTime(12, 30).atZone(ClockConfig.ZONE).toInstant());
 
             publish(new CampaignStatusChangedEvent(91, TODAY, false, CHANGED_AT));
             publish(new CampaignStatusChangedEvent(91, TODAY, true, CHANGED_AT));
@@ -750,7 +793,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         void 종료_이벤트를_다시_받아도_처음_종료_시각과_수정_시각을_유지한다() {
             publish(new CampaignEndedEvent(91, CHANGED_AT));
             var before = jdbcTemplate.queryForMap("SELECT * FROM coupon_event WHERE coupon_event_id=81");
-            doReturn(TODAY.atTime(12, 30).atZone(ClockConfig.ZONE).toInstant()).when(clock).instant();
+            CLOCK.set(TODAY.atTime(12, 30).atZone(ClockConfig.ZONE).toInstant());
 
             publish(new CampaignEndedEvent(91, CHANGED_AT));
             publish(new CampaignEndedEvent(91, CHANGED_AT.plusMinutes(1)));
@@ -881,14 +924,8 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
     @DisplayName("쿠폰 발급")
     class Issue {
 
-        private final AtomicReference<Instant> time = new AtomicReference<>();
-
         @BeforeEach
         void setUp() {
-            time.set(Instant.parse("2026-10-10T03:00:00Z"));
-            when(clock.withZone(ClockConfig.ZONE)).thenAnswer(invocation -> Clock.fixed(time.get(), ClockConfig.ZONE));
-            when(clock.getZone()).thenReturn(ClockConfig.ZONE);
-            when(clock.instant()).thenAnswer(invocation -> time.get());
             doAnswer(invocation -> Optional.of(new MemberInfo(
                     invocation.getArgument(0), "회원", MemberStatus.ACTIVE, false, false, false, null, null, null, null)))
                     .when(members).findById(any());
@@ -1069,7 +1106,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
             couponCommandService.issue(19L, 81L);
             jdbcTemplate.update("UPDATE coupon_event SET status=? WHERE coupon_event_id=81", eventStatus);
             if (closed) {
-                time.set(TODAY.atTime(14, 0).atZone(ClockConfig.ZONE).toInstant());
+                CLOCK.set(TODAY.atTime(14, 0).atZone(ClockConfig.ZONE).toInstant());
             }
             org.mockito.Mockito.clearInvocations(events, members, wishes, batchIssues);
 
@@ -1091,7 +1128,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                             .contentType(MediaType.APPLICATION_JSON).content("{\"eventId\":81}"))
                     .andExpect(status().isCreated());
             assertConsistent(3);
-            time.set(Instant.parse("2026-10-10T03:05:00Z"));
+            CLOCK.set(Instant.parse("2026-10-10T03:05:00Z"));
 
             performIssue(post("/v1/coupons").with(user(new CustomUserDetails(20L, Role.MEMBER)))
                             .contentType(MediaType.APPLICATION_JSON).content("{\"eventId\":81}"))
@@ -1431,7 +1468,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
             jdbcTemplate.update("UPDATE coupon_event SET usable_end_at=? WHERE coupon_event_id=81", TODAY.atTime(12, 30));
             jdbcTemplate.update("UPDATE coupon_inventory SET usable_end_at=? WHERE coupon_event_id=81", TODAY.atTime(12, 30));
             var inventoryBefore = jdbcTemplate.queryForList("SELECT * FROM coupon_inventory ORDER BY sequence_no");
-            time.set(now);
+            CLOCK.set(now);
 
             performIssue(post("/v1/coupons").with(user(new CustomUserDetails(17L, Role.MEMBER)))
                             .contentType("application/json").content("{\"eventId\":81}"))
@@ -1467,7 +1504,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                         java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5));
                     }
                     assertThat(lockWaits()).isPositive();
-                    time.set(Instant.parse("2026-10-10T05:00:00Z"));
+                    CLOCK.set(Instant.parse("2026-10-10T05:00:00Z"));
                 } finally {
                     release.countDown();
                 }
@@ -1695,7 +1732,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
 
             @Test
             void 발급_종료_시각의_HTTP_요청은_409를_받는다() throws Exception {
-                time.set(TODAY.atTime(14, 0).atZone(ClockConfig.ZONE).toInstant());
+                CLOCK.set(TODAY.atTime(14, 0).atZone(ClockConfig.ZONE).toInstant());
                 try (HttpClient client = HttpClient.newHttpClient()) {
                     assertRejected(send(client, 17L), 409, "COUPON-002");
                 }
@@ -3519,9 +3556,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         }
 
         private void setTime(Instant instant) {
-            when(clock.withZone(ClockConfig.ZONE)).thenReturn(Clock.fixed(instant, ClockConfig.ZONE));
-            when(clock.getZone()).thenReturn(ClockConfig.ZONE);
-            when(clock.instant()).thenReturn(instant);
+            CLOCK.set(instant);
         }
 
         private Map<String, Object> findCoupon() {
@@ -3537,8 +3572,6 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
 
         @BeforeEach
         void setUp() {
-            when(clock.getZone()).thenReturn(ClockConfig.ZONE);
-            when(clock.instant()).thenReturn(Instant.parse("2026-10-10T03:00:00Z"));
             jdbcTemplate.update("""
                     INSERT INTO coupon_event (coupon_event_id, campaign_id, business_date, issue_quantity,
                             usable_start_at, usable_end_at, status, store_id, store_name, discount_target_type,
@@ -3844,15 +3877,11 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
     class GenerateQr {
 
         private static final LocalDateTime NOW = LocalDateTime.of(2026, 10, 10, 12, 0);
-        private final AtomicReference<Instant> currentTime = new AtomicReference<>();
-
         private static final String QR_PATH = "/v1/coupons/1001:generateQr";
 
         @BeforeEach
         void setUp() {
-            currentTime.set(NOW.atZone(ClockConfig.ZONE).toInstant());
-            when(clock.withZone(ClockConfig.ZONE))
-                    .thenAnswer(invocation -> Clock.fixed(currentTime.get(), ClockConfig.ZONE));
+            CLOCK.set(NOW.atZone(ClockConfig.ZONE).toInstant());
             jdbcTemplate.update("""
                     INSERT INTO member (member_id, provider_user_id, nickname, status, created_at, updated_at)
                     VALUES (17, 'coupon-qr-test', '점심헌터', 'ACTIVE', ?, ?)
@@ -4033,7 +4062,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                         return mockMvc.perform(post(QR_PATH).with(user(MEMBER))).andReturn();
                     }));
                     assertBlocked(started, renewal.get());
-                    currentTime.set(NOW.plusSeconds(30).atZone(ClockConfig.ZONE).toInstant());
+                    CLOCK.set(NOW.plusSeconds(30).atZone(ClockConfig.ZONE).toInstant());
                 });
                 assertRenewalRejected(renewal.get());
             }
@@ -4079,8 +4108,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                 List<Long> ids = invocation.getArgument(0);
                 return ids.stream().map(id -> new StoreInfo(id, "매장", null, 37.5, 127.0)).toList();
             });
-            when(clock.withZone(ClockConfig.ZONE)).thenReturn(
-                    Clock.fixed(Instant.parse("2026-10-14T03:00:00.123456Z"), ClockConfig.ZONE));
+            CLOCK.set(Instant.parse("2026-10-14T03:00:00.123456Z"));
             jdbcTemplate.update("""
                     INSERT INTO member (member_id, provider_user_id, nickname, status, created_at, updated_at)
                     VALUES (17, 'coupon-event-17', '점심헌터', 'ACTIVE', ?, ?),
@@ -4321,13 +4349,9 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         private static final LocalDateTime NOW = LocalDateTime.of(2026, 10, 10, 12, 0, 0, 123456789);
         private static final CustomUserDetails OWNER = new CustomUserDetails(9L, Role.OWNER);
 
-        private final AtomicReference<Instant> currentTime = new AtomicReference<>();
-
         @BeforeEach
         void setUp() {
-            currentTime.set(NOW.atZone(ClockConfig.ZONE).toInstant());
-            when(clock.withZone(ClockConfig.ZONE)).thenAnswer(invocation -> Clock.fixed(currentTime.get(), ClockConfig.ZONE));
-            when(clock.instant()).thenAnswer(invocation -> currentTime.get());
+            CLOCK.set(NOW.atZone(ClockConfig.ZONE).toInstant());
             when(ownerStatusQuery.findCurrentStatus(9L)).thenReturn(Optional.of(OwnerAccountStatus.ACTIVE));
             when(stores.canManageStore(9L, 10L)).thenReturn(true);
             when(stores.findAllById(List.of(10L))).thenReturn(List.of(store(37.5)));
@@ -4376,7 +4400,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.usable").value(true));
             mockMvc.perform(post("/v1/coupons/1001:generateQr").with(user(MEMBER)))
                     .andExpect(status().isOk());
-            currentTime.set(NOW.plusSeconds(1).atZone(ClockConfig.ZONE).toInstant());
+            CLOCK.set(NOW.plusSeconds(1).atZone(ClockConfig.ZONE).toInstant());
             String token = jdbcTemplate.queryForObject(
                     "SELECT BIN_TO_UUID(qr_token) FROM member_coupon WHERE member_coupon_id=1001", String.class);
             mockMvc.perform(post(PATH).with(user(OWNER)).contentType(MediaType.APPLICATION_JSON)
@@ -4482,7 +4506,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
             assertResponse(use(), 409, "COUPON-010");
             jdbcTemplate.update("UPDATE member_coupon SET qr_expires_at=? WHERE member_coupon_id=1001", NOW.plusSeconds(30));
             assertResponse(use(), 201, "SUCCESS");
-            currentTime.set(NOW.plusDays(1).atZone(ClockConfig.ZONE).toInstant());
+            CLOCK.set(NOW.plusDays(1).atZone(ClockConfig.ZONE).toInstant());
             assertResponse(use(), 409, "COUPON-012");
             assertThat(historyCount()).isEqualTo(1);
             assertThat(jdbcTemplate.queryForObject("SELECT BIN_TO_UUID(qr_token) FROM member_coupon", String.class)).isEqualTo(TOKEN.toString());
@@ -4557,7 +4581,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     assertDoesNotThrow(() -> {
                         mockMvc.perform(post("/v1/coupons/1001:generateQr").with(user(MEMBER))).andExpect(status().isOk());
                         UUID renewed = memberCouponRepository.findById(1001L).orElseThrow().getQrToken();
-                        currentTime.set(NOW.plusSeconds(1).atZone(ClockConfig.ZONE).toInstant());
+                        CLOCK.set(NOW.plusSeconds(1).atZone(ClockConfig.ZONE).toInstant());
                         mockMvc.perform(post(PATH).with(user(OWNER)).contentType(MediaType.APPLICATION_JSON)
                                 .content(body().replace(TOKEN.toString(), renewed.toString()))).andExpect(status().isCreated());
                     });
@@ -5022,6 +5046,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
             when(retryBackoff.pause(org.mockito.ArgumentMatchers.anyInt())).thenReturn(true);
             funnel.received.clear();
             at(DATE.atTime(3, 0));
+            campaignStarted(DATE);
             CampaignInfo campaign = campaign();
             when(campaignQueryService.findServableOn(any())).thenReturn(List.of(campaign));
             when(campaignQueryService.findByIdForUpdate(anyLong())).thenReturn(Optional.of(campaign));
@@ -5032,8 +5057,24 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         }
 
 
+        // 캠페인 시작 단계가 성공하기 전의 주기는 점유하지 않고 성공한 뒤의 주기가 회차를 만든다.
         @Test
-        void 선행_배치_확인_없이_재고를_적재하고_같은_날의_중복_실행을_막는다() {
+        void 캠페인_시작이_성공하기_전에는_기다렸다가_성공한_뒤에_준비한다() {
+            cleanBatchData();
+
+            preparationJob.prepareCoupons();
+            assertThat(count("coupon_event")).isZero();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM batch_execution_log WHERE job_name='COUPON_PREPARE'",
+                    Integer.class)).isZero();
+
+            campaignStarted(DATE);
+            at(DATE.atTime(3, 10));
+            preparationJob.prepareCoupons();
+            assertThat(count("coupon_event")).isEqualTo(1);
+        }
+
+        @Test
+        void 캠페인_시작을_확인한_뒤_묶음_없이_재고를_적재하고_같은_날의_중복_실행을_막는다() {
             preparationJob.prepareCoupons();
             preparationJob.prepareCoupons();
             assertThat(count("coupon_event")).isEqualTo(1);
@@ -5154,7 +5195,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
             doThrow(new IllegalStateException("계속 실패"))
                     .when(batches).prepareInventory(anyLong(), org.mockito.ArgumentMatchers.anyInt(), any(), any(), any());
 
-            preparationJob.prepareCoupons();
+            assertThatThrownBy(preparationJob::prepareCoupons).isInstanceOf(IllegalStateException.class);
             preparationJob.prepareCoupons();
 
             assertThat(count("coupon_event")).isZero();
@@ -5177,7 +5218,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                 return call.callRealMethod();
             }).when(batches).expiringIds(any(), any(), anyLong());
 
-            expirationJob.expireCoupons();
+            assertThatThrownBy(expirationJob::expireCoupons).isInstanceOf(IllegalStateException.class);
 
             assertThat(jdbc.queryForMap("SELECT status, retry_count, attempt_no FROM batch_execution_log WHERE job_name='COUPON_EXPIRE'"))
                     .containsEntry("status", "FAILED").containsEntry("retry_count", 2).containsEntry("attempt_no", 2);
@@ -5415,15 +5456,22 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     """, memberId, state.equals("REMOVED") ? 0 : 1, DATE, DATE.atTime(12, 0), DATE.atTime(12, 0));
         }
 
+        /*
+         * 00:00 묶음의 캠페인 시작 단계가 그 영업일에 성공했다고 남긴다.
+         * 쿠폰 준비는 이 기록을 보고 돈다.
+         */
+        private void campaignStarted(LocalDate date) {
+            executions.claim("CAMPAIGN_START_SCHEDULED", date);
+            executions.succeed("CAMPAIGN_START_SCHEDULED", date);
+        }
+
         private int count(String table) {
             return jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class);
         }
 
         private void at(LocalDateTime time) {
             Instant instant = time.atZone(java.time.ZoneId.of("Asia/Seoul")).toInstant();
-            doReturn(instant).when(clock).instant();
-            doReturn(java.time.ZoneId.of("Asia/Seoul")).when(clock).getZone();
-            doReturn(Clock.fixed(instant, java.time.ZoneId.of("Asia/Seoul"))).when(clock).withZone(any());
+            CLOCK.set(instant);
         }
 
         private CampaignInfo campaign() {

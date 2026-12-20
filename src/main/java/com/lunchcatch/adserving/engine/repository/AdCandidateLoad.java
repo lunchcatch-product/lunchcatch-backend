@@ -14,8 +14,8 @@ public interface AdCandidateLoad {
     void upsertAll(List<CandidateRow> rows, LocalDateTime readAt, LocalDateTime now);
 
     /*
-     * 당일 광고 후보의 예약액과 단가를 덮는다(#837).
-     * 같은 값으로 다시 불려도 결과가 같다.
+     * 당일 광고 후보의 예약액과 단가가 다른 행만 덮고, 덮은 행 수를 돌려준다(#837, #1547).
+     * 같은 값으로 다시 불리면 쓰지 않고 0 을 돌려준다.
      */
-    void updateBudgets(LocalDate businessDate, List<CandidateBudget> budgets, LocalDateTime now);
+    int updateBudgets(LocalDate businessDate, List<CandidateBudget> budgets, LocalDateTime now);
 }

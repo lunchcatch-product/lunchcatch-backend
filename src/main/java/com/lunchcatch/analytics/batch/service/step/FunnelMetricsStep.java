@@ -5,8 +5,6 @@ import com.lunchcatch.analytics.batch.FunnelMetrics;
 import com.lunchcatch.analytics.batch.repository.FunnelAnalyticsRepository;
 import com.lunchcatch.analytics.batch.service.AggregationSources;
 import com.lunchcatch.analytics.batch.service.AggregationStep;
-import com.lunchcatch.analytics.event.EventType;
-import com.lunchcatch.analytics.event.repository.EventLogRepository;
 import com.lunchcatch.coupon.contract.DailyCampaignCouponStats;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -20,27 +18,22 @@ import org.springframework.stereotype.Component;
  * 노출은 AdservingStatsQueryService, 발급과 사용은 CouponStatsQueryService 가 캠페인별로 세어 주고
  * 분석은 캠페인 전체를 더한다. 유효 노출은 쿠폰 소진 뒤 노출을 포함한다.
  *
- * 찜은 계약의 wishCount 를 쓰지 않고 분석 자기 event_log 의 wish 행 수를 센다. wishCount 는 31일만 보관하는
- * swipe_log 가 원천이라 31일이 지난 날짜를 다시 집계하면 저장된 찜 수를 0 으로 덮기 때문이다. event_log 는
- * 13개월 보존이라 재집계 한계와 같다. 이벤트가 유실을 허용해 아주 조금 낮을 수 있으나 찜 수는 돈과 맞아야
- * 하는 값이 아니다.
+ * 찜은 계약의 wishCount 를 캠페인 전체로 더한다. 원천인 swipe_log 가 재집계 한계와 같은 13개월을 보관해서
+ * 지난 날짜를 다시 집계해도 찜 수가 0 으로 덮이지 않는다(#33).
  */
 @Component
 @Order(400)
 public class FunnelMetricsStep implements AggregationStep<FunnelMetrics> {
 
     private final AggregationSources sources;
-    private final EventLogRepository eventLog;
     private final FunnelAnalyticsRepository repository;
     private final Clock clock;
 
     public FunnelMetricsStep(
             AggregationSources sources,
-            EventLogRepository eventLog,
             FunnelAnalyticsRepository repository,
             Clock clock) {
         this.sources = sources;
-        this.eventLog = eventLog;
         this.repository = repository;
         this.clock = clock;
     }
@@ -54,9 +47,11 @@ public class FunnelMetricsStep implements AggregationStep<FunnelMetrics> {
     public FunnelMetrics collect(LocalDate businessDate) {
         long valid = 0;
         long invalid = 0;
+        long wished = 0;
         for (CampaignImpressionStats stats : sources.campaignStats(businessDate)) {
             valid += stats.validCount();
             invalid += stats.expiredOrUnknownCount() + stats.notOwnerCount();
+            wished += stats.wishCount();
         }
         long issued = 0;
         long redeemed = 0;
@@ -64,8 +59,7 @@ public class FunnelMetricsStep implements AggregationStep<FunnelMetrics> {
             issued += stats.issuedCount();
             redeemed += stats.usedCount();
         }
-        return new FunnelMetrics(valid, invalid, eventLog.countByType(businessDate, EventType.WISH),
-                issued, redeemed);
+        return new FunnelMetrics(valid, invalid, wished, issued, redeemed);
     }
 
     @Override

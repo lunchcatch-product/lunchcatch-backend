@@ -125,7 +125,7 @@ class EventLogWriterTest {
     @Test
     void 묶음을_한_번에_넣고_넣지_못한_행을_중복으로_센다() {
         when(repository.insertIgnoringDuplicates(anyList())).thenReturn(2);
-        List<EventRecord> batch = List.of(impression(), impression(), impression());
+        List<EventRecord> batch = List.of(pass(), pass(), pass());
 
         EventLogWriter.BatchResult result = writer.writeBatch(batch);
 
@@ -138,7 +138,7 @@ class EventLogWriterTest {
         when(repository.insertIgnoringDuplicates(anyList())).thenReturn(2);
         EventRecord invalid = screenEvent(EventType.POSTER_OPEN, RECEIVED_AT, 12L, null, null);
 
-        EventLogWriter.BatchResult result = writer.writeBatch(List.of(impression(), invalid, impression()));
+        EventLogWriter.BatchResult result = writer.writeBatch(List.of(pass(), invalid, pass()));
 
         assertThat(result).isEqualTo(new EventLogWriter.BatchResult(2, 0, 1));
         verify(repository).insertIgnoringDuplicates(argThat(entries -> entries.size() == 2));
@@ -159,13 +159,13 @@ class EventLogWriterTest {
         DataAccessResourceFailureException failure = new DataAccessResourceFailureException("db unavailable");
         when(repository.insertIgnoringDuplicates(anyList())).thenThrow(failure);
 
-        assertThatThrownBy(() -> writer.writeBatch(List.of(impression()))).isSameAs(failure);
+        assertThatThrownBy(() -> writer.writeBatch(List.of(pass()))).isSameAs(failure);
     }
 
     @Test
     void 다시_쓸_때는_이미_있는_행을_빼고_넣고_이미_있던_행을_넣은_것으로_센다() {
-        EventRecord written = impression();
-        EventRecord missing = impression();
+        EventRecord written = pass();
+        EventRecord missing = pass();
         when(repository.findExistingEventIds(anyList())).thenReturn(Set.of(written.eventId()));
         when(repository.insertIgnoringDuplicates(anyList())).thenReturn(1);
 
@@ -178,7 +178,7 @@ class EventLogWriterTest {
 
     @Test
     void 다시_쓸_때_모두_이미_있으면_넣지_않는다() {
-        EventRecord written = impression();
+        EventRecord written = pass();
         when(repository.findExistingEventIds(anyList())).thenReturn(Set.of(written.eventId()));
 
         EventLogWriter.BatchResult result = writer.rewriteBatch(List.of(written));
@@ -197,8 +197,8 @@ class EventLogWriterTest {
         verifyNoInteractions(repository);
     }
 
-    private EventRecord impression() {
-        return new EventRecord(UUID.randomUUID(), EventType.IMPRESSION, RECEIVED_AT, 7L, 11L, 13L,
+    private EventRecord pass() {
+        return new EventRecord(UUID.randomUUID(), EventType.PASS, RECEIVED_AT, 7L, 11L, 13L,
                 UUID.randomUUID(), null, null, null);
     }
 

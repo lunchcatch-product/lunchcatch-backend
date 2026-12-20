@@ -1,0 +1,118 @@
+[19:13:15] asg 안정
+== 19:13:15 reset
+database lunchcatch tables 0
+
+restart i-0b9318d8d822b9d19
+restart i-080ad30bdb094989f
+restart i-0c51bbc57716974f7
+restart i-0d38f53b28bd337ef
+{"status":"UP"}
+{"status":"UP"}
+{"status":"UP"}
+{"status":"UP"}
+OK
+0
+
+member	120000
+batch	FAILED
+
+[19:17:46] asg 안정
+== 19:17:46 prepare
+00:00 묶음이 끝났다(105초)
+[19:19:42] asg 안정
+== 19:19:42 run lt1503-i500 rate=50
+precheck 실행 600초, 회원 30000001 부터 10000명, EBS 대역폭 잔고 83.0%
+scenario f680097
+window 1796638796949 1796639397317
+hold 1796639097049 1796639397049
+    http_req_duration{api:feed,phase:hold,expected_response:false}
+    ✓ 'p(99)>=0' p(99)=0s
+    http_req_duration{api:feed,phase:hold,expected_response:true}
+    ✗ 'p(99)<300' p(99)=331.3ms
+    http_req_duration{api:impression,phase:hold,expected_response:false}
+    ✓ 'p(99)>=0' p(99)=0s
+    http_req_duration{api:impression,phase:hold,expected_response:true}
+    ✓ 'p(99)<500' p(99)=27ms
+    http_req_failed{api:feed,phase:hold}
+    ✓ 'rate<0.001' rate=0.00%
+    http_req_failed{api:impression,phase:hold}
+    ✓ 'rate<0.001' rate=0.00%
+    impression_results{phase:hold}
+    ✓ 'count>=0' count=150000
+    ✓ feed 200
+    ✓ impression 202
+    impression_results........................................: 228740 381.198338/s
+    http_req_duration.........................................: avg=10.42ms  p(50)=5.54ms  p(95)=35.23ms  p(99)=87.58ms max=3.38s
+    http_req_failed...........................................: 0.00%  0 out of 251614
+    http_reqs.................................................: 251614 419.318171/s
+    iterations................................................: 22874  38.119834/s
+    vus_max...................................................: 200    min=200         max=200
+time="2026-12-07T10:29:57Z" level=error msg="thresholds on metrics 'http_req_duration{api:feed,phase:hold,expected_response:true}' have been crossed"
+errors
+time="2026-12-07T10:29:57Z" level=error msg="thresholds on metrics 'http_req_duration{api:feed,phase:hold,expected_response:true}' have been crossed"
+
+scrape gaps
+수집 APP_SCRAPE_MISSED 31
+수집 BATCH_SCRAPE_MISSED 0
+WARN: lt1503-i500 의 구간에 지표 수집이 빠진 칸이 있다. 이 회차의 수치는 다른 회차와 견주지 않고, 원인을 본 뒤 다시 돈다
+warnings
+없음
+committed 9bdd1269 docs/design/billing/loadtest/event_log_쓰기_감소_뒤_노출_유입_한계_시험_결과.md
+scale 2026-12-07T10:25:52.950000+00:00	Launching a new EC2 instance: i-0d4c9030154d53397
+metrics lt1503-i500 hold 1796639097049 1796639397049
+hikari_pending_max [({}, 0.0)]
+hikari_active_max [({}, 7.0)]
+hikari_timeout_inc [({}, 0.0)]
+hikari_acquire_avg_ms [({}, 0.703)]
+hikari_usage_avg_ms [({}, 54.565)]
+mysql_commit_per_s [({}, 57.751)]
+mysql_insert_per_s [({}, 30.832)]
+mysql_threads_running_max [({}, 11.0)]
+app_cpu_avg [({}, 0.346)]
+app_cpu_max [({}, 0.595)]
+loadgen_cpu_max_pct [({}, 7.558)]
+served_cards_inc [({}, 150450.876)]
+serve_log_failed_inc [({}, 0.0)]
+serve_log_dropped_inc [({}, 0.0)]
+impression_dispatch_backlog_max [({}, 46879.0)]
+impression_queue_max [({}, 4277.0)]
+impression_dropped_inc [({}, 0.0)]
+impression_write_failed_inc [({}, 0.0)]
+impression_write_lost_inc [({}, 0.0)]
+relay_deduct_avg_s [({}, 1.241)]
+relay_deduct_rows_per_s [({}, 319.695)]
+
+rds_CPUUtilization 32.88333333333333	43.625	40.93533199128221	40.52226470539128	43.5
+rds_CPUCreditBalance 0.0
+valkey_lunchcatch-lt-cache-001_EngineCPUUtilization 7.385795265088363	10.468411401900317	11.362879040319893	11.270423474491498	11.5
+valkey_lunchcatch-lt-cache-001_CPUCreditBalance 6.041632166666667
+valkey_lunchcatch-lt-cache-001_NetworkBandwidthInAllowanceExceeded 0.0	0.0	0.0	0.0	0.0
+valkey_lunchcatch-lt-cache-001_NetworkBandwidthOutAllowanceExceeded 0.0	0.0	0.0	0.0	0.0
+valkey_lunchcatch-lt-cache-002_EngineCPUUtilization 3.2699366032699366	4.22652856665553	4.661228566672216	4.316309719934102	4.418957665710913
+valkey_lunchcatch-lt-cache-002_CPUCreditBalance 8.2694308
+valkey_lunchcatch-lt-cache-002_NetworkBandwidthInAllowanceExceeded 0.0	0.0	0.0	0.0	0.0
+valkey_lunchcatch-lt-cache-002_NetworkBandwidthOutAllowanceExceeded 0.0	0.0	0.0	0.0	0.0
+snapshot lt1503-i500 1796638796949 ~ 1796639397049
+[19:31:20] 1. 터널 13000 -> i-09918679418953906:3000
+[19:31:22]    열렸다
+[19:31:24] 2. 대시보드 1796638796949 ~ 1796639397049 (12 장, 로컬 브라우저)
+[19:31:49]    lc-overview  1600x1546  547238 바이트  22s
+[19:31:53]    lc-sli  1600x1660  137889 바이트  5s
+[19:31:57]    lc-api  1600x2040  188818 바이트  4s
+[19:32:02]    lc-background  1600x3180  284004 바이트  4s
+[19:32:06]    lc-adserving  1600x2838  257737 바이트  4s
+[19:32:10]    lc-app-jvm  1600x2344  397093 바이트  4s
+[19:32:15]    lc-rdb  1600x1090  138182 바이트  5s
+[19:32:19]    lc-in-memory-db  1600x1052  150109 바이트  4s
+[19:32:24]    lc-external  1600x1432  108199 바이트  5s
+[19:32:28]    lc-hosts  1600x1394  220684 바이트  4s
+[19:32:32]    lc-monitoring  1600x976  229140 바이트  4s
+[19:32:36]    lc-loadtest  1600x1052  133151 바이트  4s
+[19:32:36] 2-1. 트레이스 (0 개를 받았고, 0 이면 기준을 넘은 줄마다 3 개를 고른다)
+traces.txt  0 개  기준을 넘은 것은 있지만 그 트레이스가 없다. 트레이싱을 켰는지 본다
+[19:32:40] 3. /mnt/d/URECA/LG-lc/lc-backend/docs/design/billing/loadtest/inflow-1503/lt1503-i500
+[19:32:40]    성공 13 / 실패 0
+result lt1503-i500 -> /mnt/d/URECA/LG-lc/lc-backend/docs/design/billing/loadtest/event_log_쓰기_감소_뒤_노출_유입_한계_시험_결과.md
+committed c6605859 docs/design/billing/loadtest/event_log_쓰기_감소_뒤_노출_유입_한계_시험_결과.md /mnt/d/URECA/LG-lc/lc-backend/docs/design/billing/loadtest/inflow-1503/lt1503-i150 /mnt/d/URECA/LG-lc/lc-backend/docs/design/billing/loadtest/inflow-1503/lt1503-i300 /mnt/d/URECA/LG-lc/lc-backend/docs/design/billing/loadtest/inflow-1503/lt1503-i500
+valid lt1503-i500
+== 19:34:52 run rc=0

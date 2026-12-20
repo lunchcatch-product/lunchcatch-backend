@@ -81,8 +81,8 @@ class BaseWorldResetIntegrationTest extends IntegrationTestSupport {
                 + "target_age_groups, created_at, updated_at) VALUES (?, ?, ?, 'DRAFT', NOW(6), 'ALL', 'AMOUNT', 1000, 10, "
                 + "'11:30:00', '13:30:00', 1000, 'ALL', 'AGE_20S', NOW(6), NOW(6))", 20_000_600L, REAL_OWNER, REAL_OWNER);
         // 실제 캠페인도 2,000만 대역 번호를 받는다. 그 포스터는 시연 포스터로 바뀌지 않는다
-        jdbc.update("INSERT INTO poster (poster_id, campaign_id, template_id, title, slot_values, html_content, created_at, updated_at, "
-                + "image_object_key) VALUES (?, ?, 10000001, '실제 포스터', JSON_OBJECT(), '<div>실제</div>', NOW(6), NOW(6), "
+        jdbc.update("INSERT INTO poster (poster_id, campaign_id, title, slot_values, html_content, created_at, updated_at, "
+                + "image_object_key) VALUES (?, ?, '실제 포스터', JSON_OBJECT(), '<div>실제</div>', NOW(6), NOW(6), "
                 + "'posters/real.jpg')", 20_000_600L, 20_000_600L);
         /*
          * 기본 세계 번호를 이미 받은 실제 가게다 (개발의 가게 10000301).

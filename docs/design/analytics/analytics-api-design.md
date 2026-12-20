@@ -50,15 +50,15 @@ A-04 카테고리·지역별 분해와 A-08 점주별 상위 소진도 구현하
 
 | API | analytics 저장 원천 | 배치 원천 |
 |---|---|---|
-| A-01 회원 지표 | `daily_member_analytics` | `MemberStatsQueryService`, `event_log` |
+| A-01 회원 지표 | `daily_member_analytics` | `MemberStatsQueryService`, `AdservingStatsQueryService`, `event_log` |
 | A-02 가게 지표 | `daily_store_analytics` | `StoreStatsQueryService`, `CampaignStatsQueryService` |
-| A-03 퍼널 | 전용 `daily_funnel_analytics` | `AdservingStatsQueryService`, `CouponStatsQueryService`, analytics의 `event_log` |
+| A-03 퍼널 | 전용 `daily_funnel_analytics` | `AdservingStatsQueryService`, `CouponStatsQueryService` |
 | A-05 재집계 | 운영 실행 기록, `aggregation_pending_date` | `DailyAggregationRunner` |
 | A-06 실행 이력 | 운영 `batch_execution_log` | `BatchExecutionQueryService` |
 | A-07 매출 | `daily_settlement_analytics` | `BillingStatsQueryService` |
 | A-09 무효 노출 | `daily_invalid_analytics` | `AdservingStatsQueryService` |
 | A-10 캠페인 경고 | `daily_campaign_fraud_analytics` | `AdservingStatsQueryService` |
-| A-12 회원 사용 통계 | `daily_member_usage` | `CouponStatsQueryService`, `MemberStatsQueryService`, `event_log` |
+| A-12 회원 사용 통계 | `daily_member_usage` | `CouponStatsQueryService`, `MemberStatsQueryService`, `AdservingStatsQueryService` |
 | A-13 이벤트 수집 | `event_log` | HTTP 요청 |
 | 점주 캠페인 퍼널 | `campaign_daily_report`, 운영 실행 기록 | 캠페인 리포트 집계 |
 | A-14 관리자 캠페인 리포트 | `campaign_daily_report` | `CampaignReportStep` |
@@ -80,7 +80,7 @@ A-04 카테고리·지역별 분해와 A-08 점주별 상위 소진도 구현하
 
 ### 회원 지표
 
-신규, 탈퇴, 누적, 정지 회원은 `MemberStatsQueryService`가 영업일 기준으로 계산한다. 활성 회원은 그날 `event_log`에 기록된 회원의 중복을 제거해 센다. 정지 회원은 집계할 때 `SUSPENDED` 상태이고 그날 말까지 정지된 회원이다.
+신규, 탈퇴, 누적, 정지 회원은 `MemberStatsQueryService`가 영업일 기준으로 계산한다. 활성 회원은 광고 서빙에서 그 영업일에 유효 노출을 받거나 스와이프한 회원과 그날 `event_log`에 노출과 스와이프가 아닌 이벤트를 남긴 회원을 합쳐 중복을 제거해 센다(#1498, #33). 정지 회원은 집계할 때 `SUSPENDED` 상태이고 그날 말까지 정지된 회원이다.
 
 ### 가게 지표
 
@@ -88,11 +88,11 @@ A-04 카테고리·지역별 분해와 A-08 점주별 상위 소진도 구현하
 
 ### 퍼널
 
-유효·무효 노출은 `AdservingStatsQueryService`, 발급·사용은 `CouponStatsQueryService.dailyCampaignStats`의 확정 건수를 사용한다. 찜은 analytics의 `event_log`에서 센다. 확정 업무 건수와 유실 가능한 행동 로그를 같은 신뢰도로 취급하지 않는다.
+유효·무효 노출은 `AdservingStatsQueryService`, 발급·사용은 `CouponStatsQueryService.dailyCampaignStats`의 확정 건수를 사용한다. 찜은 `AdservingStatsQueryService`의 캠페인별 `wishCount` 를 더한다(#33).
 
 A-03은 전용 `daily_funnel_analytics`에 영업일당 한 행으로 저장한다. `FunnelMetricsStep`이 `FunnelAnalyticsRepository`로 저장하고 `FunnelQueryService`가 조회한다. 이전의 캠페인 리포트 합산안은 채택하지 않는다. 캠페인을 확인할 수 없는 무효 노출도 플랫폼 합계에 들어가야 하고 캠페인 리포트 구현을 선행 조건으로 만들 필요가 없기 때문이다.
 
-이 단계는 노출을 광고 서빙 집계 조회에서, 발급·사용을 쿠폰 집계 조회에서 받는다. 찜은 원본의 광고 서빙 집계안과 달리 `event_log`의 `wish`를 센다. 광고 서빙의 `swipe_log`는 31일 보존이라 그 뒤 재집계하면 0으로 덮일 수 있기 때문이다. 이벤트 유실 때문에 찜 수가 확정 원본보다 적을 수 있으며 현재 찜 목록 개수와도 다르다.
+이 단계는 노출과 찜을 광고 서빙 집계 조회에서, 발급·사용을 쿠폰 집계 조회에서 받는다. 광고 서빙의 `swipe_log`가 재집계 한계와 같은 13개월을 보관해 지난 날짜를 다시 집계해도 찜 수가 0으로 덮이지 않는다(#33). 찜 수는 그날 피드 카드에서 찜한 건수라 현재 찜 목록 개수와 다르다.
 
 전용 테이블은 `V6__analytics_funnel.sql`이 만든다. 처음에는 V4 였지만 V5 가 먼저 병합되어 개발 DB 에 적용된 뒤라 V6 으로 옮겼다. V4 는 비워 둔다.
 
@@ -143,13 +143,13 @@ A-09와 A-10의 `from`, `to`는 필수이고 기간은 최대 31일이다. A-10�
 
 ## 8. 회원 사용 통계
 
-`daily_member_usage`는 영업일과 회원별 찜 수, 사용 수, 확정 할인액을 저장한다. 사용 수와 확정 할인액은 유실 가능한 퍼널 이벤트가 아니라 `CouponStatsQueryService`가 반환한 쿠폰 확정 기록으로 계산한다. 찜 수는 analytics의 `event_log`에서 계산한다.
+`daily_member_usage`는 영업일과 회원별 찜 수, 사용 수, 확정 할인액을 저장한다. 사용 수와 확정 할인액은 유실 가능한 퍼널 이벤트가 아니라 `CouponStatsQueryService`가 반환한 쿠폰 확정 기록으로 계산한다. 찜 수는 `AdservingStatsQueryService.memberWishCounts` 로 받는다(#33).
 
 A-12 설계는 회원의 모든 일별 행을 합산한다. `daily_member_usage`는 13개월 삭제 대상에서 제외하고 탈퇴 회원 행도 유지한다. 탈퇴 회원의 행은 지우지 않는다. 회원 도메인이 탈퇴 회원 ID 목록을 내주지 않고 요구사항에 삭제 규칙이 없으며, 탈퇴 회원은 로그인하지 못해 A-12를 볼 수 없다.
 
-`MemberUsageStep`(`@Order(700)`)이 `CouponStatsQueryService.dailyMemberStats`의 `usedCount`와 `discountAmount`, `event_log`의 그날 `wish` 행 수를 `member_id`로 합쳐 `daily_member_usage`에 회원마다 한 행을 쓴다. 사용도 찜도 없는 회원은 행이 없다. 다시 집계하면 그날 행을 지우고 넣는다.
+`MemberUsageStep`(`@Order(700)`)이 `CouponStatsQueryService.dailyMemberStats`의 `usedCount`와 `discountAmount`, `AdservingStatsQueryService.memberWishCounts`의 그날 찜 수를 `member_id`로 합쳐 `daily_member_usage`에 회원마다 한 행을 쓴다. 사용도 찜도 없는 회원은 행이 없다. 다시 집계하면 그날 행을 지우고 넣는다.
 
-A-12(`MemberUsageStatsQueryService`)는 본인의 `daily_member_usage` 전체 행을 날짜 범위 없이 합산하고 행이 없으면 세 값을 `0`으로 내린다. 자기 집계 표만 읽고 다른 도메인을 부르지 않는다. 가게 상세에서 한 찜은 `event_log`에 들어가지 않아 피드 카드의 찜만 센다.
+A-12(`MemberUsageStatsQueryService`)는 본인의 `daily_member_usage` 전체 행을 날짜 범위 없이 합산하고 행이 없으면 세 값을 `0`으로 내린다. 자기 집계 표만 읽고 다른 도메인을 부르지 않는다. 가게 상세에서 한 찜은 `swipe_log`에 들어가지 않아 피드 카드의 찜만 센다.
 
 ## 9. 캠페인 리포트
 
@@ -161,8 +161,8 @@ A-12(`MemberUsageStatsQueryService`)는 본인의 `daily_member_usage` 전체 �
 | 과금액, 정정액, 소진액 | `BillingStatsQueryService.ledgerSums`의 캠페인별 소진 합(판정의 `BILLED` 단가 합, 부호를 뒤집는다)과 양수 `ADJUST` 합. 소진액은 `SpendFormula`로 계산하고 음수를 허용한다 |
 | 과금 노출, 미과금 사유 넷 | `BillingStatsQueryService.billingCounts`(`BILLED`, `NOT_BILLED_BUDGET`, `NOT_BILLED_PAUSED`, `NOT_BILLED_NO_PLAN`, `NOT_BILLED_CLOSED`) |
 | 쿠폰 소진 뒤 노출, 무효 사유, 시간대, 슬롯 | `AdservingStatsQueryService.campaignStats` |
-| 찜 | analytics 자기 `event_log`의 그날 `wish` 행 수. 계약의 `wishCount`는 31일이 지나면 0이라 쓰지 않는다(퍼널과 같다) |
-| 패스 | analytics 자기 `event_log`의 그날 `pass` 행 수. 점주 캠페인 퍼널만 읽는다(#1499) |
+| 찜 | `AdservingStatsQueryService.campaignStats`의 `wishCount`(#33) |
+| 패스 | `AdservingStatsQueryService.campaignStats`의 `passCount`. 점주 캠페인 퍼널만 읽는다(#1499, #33) |
 | 발급, 사용 | `CouponStatsQueryService.dailyCampaignStats` |
 | 점주와 가게 | `CampaignQueryService.findAllById`로 읽어 행에 저장한다(#426). 조회는 이 값으로 소유를 확인한다 |
 

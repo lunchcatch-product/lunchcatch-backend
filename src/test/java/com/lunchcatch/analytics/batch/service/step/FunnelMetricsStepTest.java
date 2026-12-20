@@ -10,8 +10,6 @@ import com.lunchcatch.adserving.contract.AdservingStatsQueryService;
 import com.lunchcatch.adserving.contract.CampaignImpressionStats;
 import com.lunchcatch.analytics.batch.FunnelMetrics;
 import com.lunchcatch.analytics.batch.repository.FunnelAnalyticsRepository;
-import com.lunchcatch.analytics.event.EventType;
-import com.lunchcatch.analytics.event.repository.EventLogRepository;
 import com.lunchcatch.coupon.contract.CouponStatsQueryService;
 import com.lunchcatch.coupon.contract.DailyCampaignCouponStats;
 import java.time.Clock;
@@ -40,20 +38,18 @@ class FunnelMetricsStepTest {
     @Mock
     private CouponStatsQueryService coupons;
     @Mock
-    private EventLogRepository eventLog;
-    @Mock
     private FunnelAnalyticsRepository repository;
 
     private FunnelMetricsStep step() {
-        return new FunnelMetricsStep(new AggregationSources(null, adserving, coupons), eventLog, repository, CLOCK);
+        return new FunnelMetricsStep(new AggregationSources(null, adserving, coupons), repository, CLOCK);
     }
 
     private static CampaignImpressionStats impressions(long campaignId, long valid, long expired, long notOwner,
-            long wishFromContract) {
+            long wishes) {
         List<Long> hourlyCounts = new ArrayList<>(Collections.nCopies(24, 0L));
         hourlyCounts.set(10, valid);
         return new CampaignImpressionStats(campaignId, valid, 0, expired, notOwner, hourlyCounts, Map.of("ALLOCATION", (long) valid),
-                wishFromContract);
+                wishes, 0);
     }
 
     @Test
@@ -67,7 +63,6 @@ class FunnelMetricsStepTest {
                 impressions(1L, 1000, 7, 3, 0),
                 impressions(2L, 500, 0, 2, 0)));
         when(coupons.dailyCampaignStats(DAY)).thenReturn(List.of());
-        when(eventLog.countByType(DAY, EventType.WISH)).thenReturn(0L);
 
         FunnelMetrics metrics = step().collect(DAY);
 
@@ -76,10 +71,11 @@ class FunnelMetricsStepTest {
     }
 
     @Test
-    void 찜은_계약의_wishCount가_아니라_이벤트_로그의_wish_행_수다() {
-        when(adserving.campaignStats(DAY)).thenReturn(List.of(impressions(1L, 100, 0, 0, 999)));
+    void 찜은_캠페인별_wishCount를_더한다() {
+        when(adserving.campaignStats(DAY)).thenReturn(List.of(
+                impressions(1L, 100, 0, 0, 120),
+                impressions(2L, 0, 0, 0, 30)));
         when(coupons.dailyCampaignStats(DAY)).thenReturn(List.of());
-        when(eventLog.countByType(DAY, EventType.WISH)).thenReturn(150L);
 
         assertThat(step().collect(DAY).wishCount()).isEqualTo(150);
     }
@@ -90,7 +86,6 @@ class FunnelMetricsStepTest {
         when(coupons.dailyCampaignStats(DAY)).thenReturn(List.of(
                 new DailyCampaignCouponStats(1L, 10, 8, 5, 1),
                 new DailyCampaignCouponStats(2L, 4, 4, 3, 0)));
-        when(eventLog.countByType(DAY, EventType.WISH)).thenReturn(0L);
 
         FunnelMetrics metrics = step().collect(DAY);
 
@@ -102,7 +97,6 @@ class FunnelMetricsStepTest {
     void 그날_데이터가_하나도_없으면_모두_0이다() {
         when(adserving.campaignStats(DAY)).thenReturn(List.of());
         when(coupons.dailyCampaignStats(DAY)).thenReturn(List.of());
-        when(eventLog.countByType(DAY, EventType.WISH)).thenReturn(0L);
 
         assertThat(step().collect(DAY)).isEqualTo(new FunnelMetrics(0, 0, 0, 0, 0));
     }
@@ -111,7 +105,6 @@ class FunnelMetricsStepTest {
     void 모으기는_자기_표를_쓰지_않는다() {
         when(adserving.campaignStats(DAY)).thenReturn(List.of());
         when(coupons.dailyCampaignStats(DAY)).thenReturn(List.of());
-        when(eventLog.countByType(DAY, EventType.WISH)).thenReturn(0L);
 
         step().collect(DAY);
 

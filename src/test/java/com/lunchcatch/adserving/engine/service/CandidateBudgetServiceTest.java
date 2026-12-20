@@ -43,6 +43,7 @@ class CandidateBudgetServiceTest {
         when(adCandidateRepository.findCampaignIdsByBusinessDate(BUSINESS_DATE)).thenReturn(List.of(1L, 2L));
         when(budgetQueryService.getProgress(List.of(1L, 2L), BUSINESS_DATE))
                 .thenReturn(List.of(new BudgetProgress(1L, 24_000, 10, 500)));
+        when(adCandidateRepository.updateBudgets(eq(BUSINESS_DATE), any(), eq(NOW))).thenReturn(2);
 
         int updated = service.refresh(BUSINESS_DATE);
 
@@ -51,6 +52,19 @@ class CandidateBudgetServiceTest {
                 List.of(new CandidateBudget(1L, 24_000, 10), new CandidateBudget(2L, 0, 0)), NOW);
         // 서버마다 메모리의 당일 광고 후보를 다시 읽게 한다(#1042)
         verify(notifier).reloaded(BUSINESS_DATE);
+    }
+
+    // 10분마다 서버 전부가 후보 전체를 다시 읽지 않게 한다(#1547)
+    @Test
+    void 바뀐_행이_없으면_서버들에게_후보를_다시_읽게_하지_않는다() {
+        when(adCandidateRepository.findCampaignIdsByBusinessDate(BUSINESS_DATE)).thenReturn(List.of(1L));
+        when(budgetQueryService.getProgress(List.of(1L), BUSINESS_DATE))
+                .thenReturn(List.of(new BudgetProgress(1L, 24_000, 10, 500)));
+        when(adCandidateRepository.updateBudgets(eq(BUSINESS_DATE), any(), eq(NOW))).thenReturn(0);
+
+        service.refresh(BUSINESS_DATE);
+
+        verify(notifier, never()).reloaded(any());
     }
 
     @Test
@@ -74,6 +88,17 @@ class CandidateBudgetServiceTest {
         verify(adCandidateRepository).updateBudgets(eq(BUSINESS_DATE), budgets.capture(), eq(NOW));
         assertThat(budgets.getValue()).hasSize(many.size())
                 .last().isEqualTo(new CandidateBudget(last, 24_000, 10));
+    }
+
+    // 충전 재예약은 그 캠페인 하나만 고치고 서버들에게도 그 후보만 다시 읽게 한다(#1540)
+    @Test
+    void 재예약으로_늘어난_예약액은_그_후보_하나만_덮고_그_후보만_알린다() {
+        service.apply(BUSINESS_DATE, 7L, 30_000, 10);
+
+        verify(adCandidateRepository).updateBudgets(BUSINESS_DATE, List.of(new CandidateBudget(7L, 30_000, 10)), NOW);
+        verify(notifier).changed(BUSINESS_DATE, 7L);
+        verify(notifier, never()).reloaded(any());
+        verify(budgetQueryService, never()).getProgress(any(), any());
     }
 
     @Test

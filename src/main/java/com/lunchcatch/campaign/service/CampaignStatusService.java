@@ -9,6 +9,11 @@ import com.lunchcatch.campaign.contract.PauseReason;
 import com.lunchcatch.campaign.entity.ActorType;
 import com.lunchcatch.campaign.entity.Campaign;
 import com.lunchcatch.campaign.entity.CampaignStatusLog;
+import com.lunchcatch.campaign.poster.entity.ModerationResult;
+import com.lunchcatch.campaign.poster.entity.Poster;
+import com.lunchcatch.campaign.poster.entity.PosterModerationResult;
+import com.lunchcatch.campaign.poster.repository.PosterModerationResultRepository;
+import com.lunchcatch.campaign.poster.repository.PosterRepository;
 import com.lunchcatch.campaign.repository.CampaignRepository;
 import com.lunchcatch.campaign.repository.CampaignStatusLogRepository;
 import com.lunchcatch.campaign.repository.CampaignSummaryRow;
@@ -20,6 +25,7 @@ import com.lunchcatch.store.contract.StoreDiscountType;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -53,9 +59,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class CampaignStatusService {
 
     private static final String EXPIRED_BEFORE_START_REASON = "집행 시작 전에 집행 기간이 지남";
+    private static final String NO_POSTER_REASON = "포스터가 없어 집행을 시작하지 못하고 DRAFT 로 되돌림";
+    private static final String NO_REVIEW_REASON = "포스터의 검수 결과가 없어 집행을 시작하지 못하고 DRAFT 로 되돌림";
+    private static final String REVIEW_NOT_PASSED_REASON =
+            "포스터의 마지막 검수 결과가 PASS 가 아니어서 집행을 시작하지 못하고 DRAFT 로 되돌림";
 
     private final CampaignRepository campaignRepository;
     private final CampaignStatusLogRepository campaignStatusLogRepository;
+    private final PosterRepository posterRepository;
+    private final PosterModerationResultRepository posterModerationResultRepository;
     private final StoreCampaignSummaryUpdater storeCampaignSummaryUpdater;
     private final ApplicationEventPublisher events;
     private final Clock clock;
@@ -124,6 +136,47 @@ public class CampaignStatusService {
         }
         transitionToActive(campaignId, campaign);
         updateStoreSummary(campaign, businessDate);
+    }
+
+    /*
+     * 00:00 시작 배치(#102)가 SCHEDULED 캠페인을 켜기 전에 부른다. 행 잠금을 잡은 뒤 현재 포스터가 있고 그 포스터의 마지막
+     * 검수 결과가 PASS 인지 확인한다. 아니면 DRAFT 로 되돌리고 true 를 돌려준다. 호출하는 쪽은 true 면 기존 ACTIVE 를
+     * 종료하지 않고 켜지도 않는다. SCHEDULED 가 아니면(그 사이 취소됐거나 이미 켜졌으면) 아무것도 하지 않고 false 를 돌려줘
+     * 이어지는 activate 가 그 상태를 다룬다. 되돌렸다는 로그는 이 트랜잭션이 커밋된 뒤에 부르는 쪽이 남긴다.
+     *
+     * 포스터는 DRAFT 일 때만 고칠 수 있고 SCHEDULED 가 되려면 PASS 가 필요하다. 그래서 정상 흐름에서는 항상 통과하고, 템플릿
+     * 포스터와 검수 결과를 지운 마이그레이션(#78)처럼 데이터가 사라진 캠페인만 걸린다.
+     *
+     * 점주에게 알리는 방법은 임시로 정했다. 되돌린 사유를 SYSTEM 행위자의 상태 변경 로그에 남기고 점주의 캠페인이 DRAFT 로
+     * 보이게 한다. 점주에게 따로 전하는 알림은 공개 계약이 필요해 이 코드에 넣지 않았다.
+     */
+    @Transactional
+    public boolean revertToDraftIfUnreviewed(Long campaignId) {
+        Campaign campaign = findOrThrow(campaignId);
+        if (campaign.getStatus() != CampaignStatus.SCHEDULED) {
+            return false;
+        }
+        String reason = unreviewedReason(campaignId);
+        if (reason == null) {
+            return false;
+        }
+        campaign.cancel(LocalDateTime.now(clock));
+        log(campaignId, CampaignStatus.SCHEDULED, campaign.getStatus(), ActorType.SYSTEM, reason);
+        return true;
+    }
+
+    // 포스터가 있고 마지막 검수 결과가 PASS 면 null 이고, 아니면 되돌린 사유다.
+    private String unreviewedReason(Long campaignId) {
+        Optional<Poster> poster = posterRepository.findByCampaignId(campaignId);
+        if (poster.isEmpty()) {
+            return NO_POSTER_REASON;
+        }
+        Optional<PosterModerationResult> latest =
+                posterModerationResultRepository.findFirstByPosterIdOrderByIdDesc(poster.get().getId());
+        if (latest.isEmpty()) {
+            return NO_REVIEW_REASON;
+        }
+        return latest.get().getResult() == ModerationResult.PASS ? null : REVIEW_NOT_PASSED_REASON;
     }
 
     // 이미 ACTIVE 라 바꿀 것이 없으면 null 을 돌려준다.

@@ -1,5 +1,6 @@
 package com.lunchcatch.coupon.job;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -88,7 +89,7 @@ class CouponConsistencyJobTest {
         when(backoff.pause(2)).thenReturn(true);
         when(consistency.verify(DATE, 1)).thenThrow(new IllegalStateException("still failed"));
 
-        job.verifyCoupons();
+        assertThatThrownBy(job::verifyCoupons).isInstanceOf(IllegalStateException.class);
 
         verify(consistency, times(3)).verify(DATE, 1);
         verify(executions).failAttempt("COUPON_VERIFY", DATE, 1, "IllegalStateException: still failed");
@@ -102,7 +103,7 @@ class CouponConsistencyJobTest {
         when(backoff.pause(1)).thenReturn(true);
         when(consistency.verify(DATE, 1)).thenThrow(new IllegalStateException("failed"));
 
-        job.verifyCoupons();
+        assertThatThrownBy(job::verifyCoupons).isInstanceOf(IllegalStateException.class);
 
         verify(consistency).verify(DATE, 1);
         verify(executions, never()).succeedAttempt(anyString(), any(), eq(1), any());

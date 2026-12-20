@@ -3,8 +3,7 @@ package com.lunchcatch.global.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.lunchcatch.IntegrationTestSupport;
-import com.lunchcatch.campaign.template.TemplateHtmlSanitizer;
-import com.lunchcatch.campaign.template.TemplateSlotValidator;
+import com.lunchcatch.campaign.poster.PosterSlotValidator;
 import com.lunchcatch.global.config.DomainFlywayMigrator.BaseSettings;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -187,24 +186,12 @@ class BaseWorldIntegrationTest extends IntegrationTestSupport {
                 + "WHERE campaign_id >= 10000000 AND discount_target_type = 'MENU'", String.class))
                 .containsExactlyInAnyOrder("PERCENT", "AMOUNT");
 
-        // 선착순 쿠폰 전단지 10종은 게시되고 활성이며 앱의 템플릿 규칙(허용 태그, 슬롯 넷)을 지킨다 (#886)
-        assertThat(jdbc.queryForList("SELECT html_content FROM template WHERE template_id BETWEEN 10000001 AND 10000010 "
-                + "AND status = 'PUBLISHED' AND active = 1", String.class))
-                .hasSize(10)
-                .allSatisfy(html -> {
-                    assertThat(new TemplateHtmlSanitizer().sanitize(html).removedElements()).isEmpty();
-                    new TemplateSlotValidator().validate(html);
-                    // 생성기 지침: 슬롯 넷 말고 글자를 넣지 않고, 글꼴은 sans-serif 나 serif 기본값만 쓴다
-                    assertThat(html.replaceAll("<[^>]+>", "").replace("이벤트명", "").replace("할인 내용", "").replace("기간", ""))
-                            .isBlank();
-                    assertThat(html).doesNotContainPattern("font-family:(?!sans-serif|serif)");
-                });
-        // 포스터는 가게 업종의 스타일과 할인 대상(전체할인 홀수, 메뉴할인 짝수)으로 템플릿을 고른다
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM poster p JOIN campaign c ON c.campaign_id = p.campaign_id "
-                + "JOIN store s ON s.store_id = c.store_id WHERE p.campaign_id BETWEEN 10000001 AND 29999999 AND p.template_id <> 10000000 "
-                + "+ CASE s.category_code WHEN 'KOREAN' THEN 0 WHEN 'BUNSIK' THEN 0 WHEN 'CHINESE' THEN 2 WHEN 'ASIAN' THEN 2 "
-                + "WHEN 'JAPANESE' THEN 4 WHEN 'WESTERN' THEN 6 WHEN 'CAFE_DESSERT' THEN 6 ELSE 8 END "
-                + "+ IF(c.discount_target_type = 'MENU', 2, 1)", Long.class)).isZero();
+        // 포스터는 서버 레이아웃으로 만들어 슬롯 규칙(슬롯 넷)을 지키고 점주 앱의 텍스트 수정이 읽는 baseText 가 있다 (#66)
+        assertThat(jdbc.queryForList("SELECT html_content FROM poster WHERE campaign_id BETWEEN 10000001 AND 29999999",
+                String.class)).isNotEmpty().allSatisfy(html -> new PosterSlotValidator().validate(html));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM poster WHERE campaign_id BETWEEN 10000001 AND 29999999 "
+                + "AND (JSON_EXTRACT(slot_values, '$.eventName.baseText') IS NULL "
+                + "OR JSON_EXTRACT(slot_values, '$.discount.baseText') IS NULL)", Long.class)).isZero();
         // 기본 세계 가게와 메뉴는 "중식 001호점", "중식 메뉴 1" 같은 자리 이름이 아니라 실제 이름처럼 보이고 가게 이름은 겹치지 않는다
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM store WHERE store_id BETWEEN 10000001 AND 10000500 "
                 + "AND name LIKE '%호점'", Long.class)).isZero();
@@ -227,15 +214,11 @@ class BaseWorldIntegrationTest extends IntegrationTestSupport {
                 + "OR JSON_UNQUOTE(JSON_EXTRACT(slot_values, '$.period.value')) NOT LIKE '오늘 %')", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM poster WHERE campaign_id IN "
                 + "(20000101, 20000111, 20000112, 20000113, 20000301, 20000401, 20000501)", Long.class)).isEqualTo(7L);
-        // 팀원이 개발에서 만든 템플릿 19개와 버전 128개가 들어가고, 없는 관리자는 superadmin 으로 바뀐다 (#930)
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM template WHERE template_id NOT BETWEEN 10000001 AND 10000014", Long.class))
-                .isEqualTo(19L);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM template_version WHERE template_id NOT BETWEEN 10000001 AND 10000014",
-                Long.class)).isEqualTo(128L);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM template t LEFT JOIN admin a ON a.admin_id = t.last_modified_by "
-                + "WHERE t.last_modified_by IS NOT NULL AND a.admin_id IS NULL", Long.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT current_count FROM template_quota", Long.class))
-                .isEqualTo(jdbc.queryForObject("SELECT COUNT(*) FROM template", Long.class));
+        // 템플릿 표는 없고 포스터에 템플릿 열도 없다 (#66)
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() "
+                + "AND table_name IN ('template', 'template_version', 'template_quota')", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() "
+                + "AND table_name = 'poster' AND column_name = 'template_id'", Long.class)).isZero();
         // 피드 가게(진행 중 캠페인 1 ~ 180, 301 ~ 330 의 가게)는 모두 메뉴와 사진이 있다 (#941)
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM store s WHERE (s.store_id BETWEEN 10000001 AND 10000180 "
                 + "OR s.store_id BETWEEN 10000301 AND 10000330) AND NOT EXISTS (SELECT 1 FROM store_menu m JOIN store_menu_image i "
@@ -267,33 +250,5 @@ class BaseWorldIntegrationTest extends IntegrationTestSupport {
         // 할인 금액은 천 단위 쉼표를 찍는다 (2,000원)
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM poster WHERE campaign_id BETWEEN 10000001 AND 29999999 "
                 + "AND JSON_UNQUOTE(JSON_EXTRACT(slot_values, '$.discount.value')) REGEXP '[0-9]{4}원'", Long.class)).isZero();
-    }
-
-    /*
-     * 운영처럼 팀원 템플릿 번호(20000002)를 다른 템플릿과 버전이 이미 쓰는 DB 다 (#930).
-     * 그 행은 그대로 두고 팀원 템플릿과 버전은 번호에 100,000 을 더해 들어간다.
-     */
-    @Test
-    void 팀원_템플릿은_번호가_겹치면_옮겨_들어간다() {
-        new DomainFlywayMigrator(dataSource).afterPropertiesSet();
-        jdbc.update("INSERT INTO template (template_id, name, status, active, created_at, updated_at) "
-                + "VALUES (20000002, '운영에서 만든 템플릿', 'DRAFT', 0, '2026-10-01 10:00:00', '2026-10-01 10:00:00')");
-        jdbc.update("INSERT INTO template_version (template_version_id, template_id, version_number, request_prompt, request_id, "
-                + "html_content, message, created_at, updated_at) VALUES (20000002, 20000002, 1, 'p', 'prod-1', '<div></div>', 'm', "
-                + "'2026-10-01 10:00:00', '2026-10-01 10:00:00')");
-        Map<String, String> placeholders = Map.of("baseDate", "2026-10-28", "superadminPasswordHash", HASH,
-                "demoAdminPasswordHash", HASH, "demoOwnerPasswordHash", HASH, "scenarioPasswordHash", HASH,
-                "baseCdnBaseUrl", "https://cdn.example.com");
-        new DomainFlywayMigrator(dataSource, new BaseSettings(true, placeholders)).afterPropertiesSet();
-
-        assertThat(jdbc.queryForObject("SELECT name FROM template WHERE template_id = 20000002", String.class))
-                .isEqualTo("운영에서 만든 템플릿");
-        assertThat(jdbc.queryForObject("SELECT name FROM template WHERE template_id = 20100002", String.class))
-                .isEqualTo("새 템플릿1");
-        assertThat(jdbc.queryForObject("SELECT template_id FROM template_version WHERE template_version_id = 20100002", Long.class))
-                .isNotNull();
-        // 옮긴 템플릿의 버전은 옮긴 번호를 가리킨다
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM template_version WHERE template_id = 20100002", Long.class))
-                .isEqualTo(9L);
     }
 }

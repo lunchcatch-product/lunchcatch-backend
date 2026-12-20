@@ -113,11 +113,15 @@ class CouponBatchExecutionServiceTest {
         verify(operation).getAsInt();
     }
 
+    // 실패를 기록한 뒤 다시 던져야 공통 스케줄러 관측이 실패로 센다
     @Test
-    void 오류로_끝나면_점유한_세대로만_실패를_기록한다() {
+    void 오류로_끝나면_점유한_세대로만_실패를_기록하고_다시_던진다() {
         when(query.findByBusinessDate(DATE)).thenReturn(List.of(record(TASK.jobName(), 3)));
 
-        service.runClaimed(TASK, DATE, attemptNo -> { throw new IllegalStateException("failed"); });
+        assertThatThrownBy(() -> service.runClaimed(TASK, DATE, attemptNo -> { throw new IllegalStateException("failed"); }))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("event=COUPON_BATCH_FAILED job=" + TASK.jobName() + " businessDate=" + DATE)
+                .hasNoCause();
 
         verify(executions).failAttempt(TASK.jobName(), DATE, 3, "IllegalStateException: failed");
     }
@@ -126,7 +130,8 @@ class CouponBatchExecutionServiceTest {
     void 실행_세대를_못_읽으면_다른_세대의_상태를_닫지_않는다() {
         when(query.findByBusinessDate(DATE)).thenThrow(new IllegalStateException("query failed"));
 
-        service.runClaimed(TASK, DATE, attemptNo -> { throw new AssertionError("업무를 실행하면 안 된다"); });
+        assertThatThrownBy(() -> service.runClaimed(TASK, DATE, attemptNo -> { throw new AssertionError("업무를 실행하면 안 된다"); }))
+                .isInstanceOf(IllegalStateException.class);
 
         verifyNoInteractions(executions, backoff);
     }
@@ -138,7 +143,8 @@ class CouponBatchExecutionServiceTest {
         IllegalStateException recordFailure = new IllegalStateException("record failed");
         doThrow(recordFailure).when(executions).failAttempt(TASK.jobName(), DATE, 3, "IllegalStateException: failed");
 
-        service.runClaimed(TASK, DATE, attemptNo -> { throw failure; });
+        assertThatThrownBy(() -> service.runClaimed(TASK, DATE, attemptNo -> { throw failure; }))
+                .isInstanceOf(IllegalStateException.class);
 
         assertThat(failure.getSuppressed()).containsExactly(recordFailure);
     }
@@ -149,7 +155,9 @@ class CouponBatchExecutionServiceTest {
         var failure = new org.springframework.dao.DataIntegrityViolationException("secret-token",
                 new java.sql.SQLException("secret-value", "23000", 1062));
         try (var logs = new CouponLogCapture(CouponBatchExecutionService.class)) {
-            service.runClaimed(TASK, DATE, attempt -> { throw failure; });
+            assertThatThrownBy(() -> service.runClaimed(TASK, DATE, attempt -> { throw failure; }))
+                    .hasNoCause()
+                    .satisfies(thrown -> assertThat(thrown.getMessage()).doesNotContain("secret-token", "secret-value"));
 
             assertThat(logs.events).singleElement().satisfies(event -> {
                 assertThat(event.getFormattedMessage()).contains("event=COUPON_BATCH_FAILED",
@@ -168,7 +176,8 @@ class CouponBatchExecutionServiceTest {
                 new java.sql.SQLException("secret-database", "08006", 2013));
         doThrow(recordFailure).when(executions).failAttempt(TASK.jobName(), DATE, 3, "IllegalStateException: operation failed");
         try (var logs = new CouponLogCapture(CouponBatchExecutionService.class)) {
-            service.runClaimed(TASK, DATE, attempt -> { throw failure; });
+            assertThatThrownBy(() -> service.runClaimed(TASK, DATE, attempt -> { throw failure; }))
+                    .isInstanceOf(IllegalStateException.class);
 
             assertThat(logs.events).hasSize(2).allSatisfy(event -> {
                 assertThat(event.getFormattedMessage()).doesNotContain("secret-connection", "secret-database");

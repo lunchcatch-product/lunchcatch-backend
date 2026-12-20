@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.lunchcatch.billing.contract.RechargeReservedEvent;
 import com.lunchcatch.billing.deduction.repository.DeductionResultRepository;
 import com.lunchcatch.billing.repository.PointAccountRepository;
 import com.lunchcatch.billing.repository.PointLedgerRepository;
@@ -100,7 +101,10 @@ class RechargeReservationServiceTest {
         verify(accountRepository).lockByOwnerId(OWNER_ID);
         verify(ledgerRepository).insertRechargeReserveIfAbsent(OWNER_ID, PAYMENT_ID, 1L, DAY, -7000L, LocalDateTime.of(DAY, LocalTime.of(12, 0)));
         verify(eventPublisher).publishEvent(new RechargeReserveIncreased(1L, DAY, 10000L));
-        verify(fundingUpdater).applyFundingJudgement(
+        // 광고 서빙이 후보 예산을 먼저 고쳐야 재개된 후보가 새 예약액으로 나간다(#1540)
+        InOrder order = inOrder(eventPublisher, fundingUpdater);
+        order.verify(eventPublisher).publishEvent(new RechargeReservedEvent(1L, DAY, 10000L, 10L));
+        order.verify(fundingUpdater).applyFundingJudgement(
                 new FundingJudgement(1L, OWNER_ID, DAY, Judgement.RESUME, Cause.RECHARGE, 10000L, 10L, 10000L, 500L));
     }
 
@@ -118,6 +122,8 @@ class RechargeReservationServiceTest {
         service(LocalTime.of(12, 0)).reserve(new PointCharged(OWNER_ID, PAYMENT_ID, 200L));
 
         verify(eventPublisher).publishEvent(new RechargeReserveIncreased(1L, DAY, 300L));
+        // 재개하지 않아도 늘어난 예약액은 광고 서빙에 알린다
+        verify(eventPublisher).publishEvent(new RechargeReservedEvent(1L, DAY, 300L, 10000L));
         verifyNoInteractions(fundingUpdater);
     }
 

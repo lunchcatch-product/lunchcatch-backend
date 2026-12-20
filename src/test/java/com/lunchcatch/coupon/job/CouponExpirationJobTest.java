@@ -1,5 +1,6 @@
 package com.lunchcatch.coupon.job;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -104,10 +105,29 @@ class CouponExpirationJobTest {
         when(executions.claim("COUPON_EXPIRE", DATE)).thenReturn(true);
         when(expiration.expire(DATE, 1)).thenThrow(new IllegalStateException("expiration failed"));
 
-        job.expireCoupons();
+        assertThatThrownBy(job::expireCoupons).isInstanceOf(IllegalStateException.class);
 
         verify(executions).failAttempt(eq("COUPON_EXPIRE"), eq(DATE), eq(1), anyString());
         verify(executions, never()).succeedAttempt(anyString(), any(), eq(1), any());
+    }
+
+    // 앞 영업일이 실패해도 뒤 영업일을 처리하고 끝에 실패를 던진다
+    @Test
+    void 한_영업일이_실패해도_나머지_영업일을_처리한_뒤_실패를_던진다() {
+        LocalDate next = DATE.plusDays(1);
+        when(expiration.expiringDates()).thenReturn(List.of(DATE, next));
+        when(query.findByBusinessDate(DATE)).thenReturn(List.of(), List.of(record("RUNNING", 1)));
+        when(query.findByBusinessDate(next)).thenReturn(List.of(), List.of(new BatchExecutionRecord(2L, "COUPON_EXPIRE", next,
+                "RUNNING", next.atStartOfDay(), null, null, "batch-1", 0, null, 1)));
+        when(executions.claim("COUPON_EXPIRE", DATE)).thenReturn(true);
+        when(executions.claim("COUPON_EXPIRE", next)).thenReturn(true);
+        when(expiration.expire(DATE, 1)).thenThrow(new IllegalStateException("expiration failed"));
+        when(expiration.expire(next, 1)).thenReturn(2);
+
+        assertThatThrownBy(job::expireCoupons).isInstanceOf(IllegalStateException.class);
+
+        verify(executions).failAttempt(eq("COUPON_EXPIRE"), eq(DATE), eq(1), anyString());
+        verify(executions).succeedAttempt("COUPON_EXPIRE", next, 1, 2);
     }
 
     private BatchExecutionRecord record(String status, int attemptNo) {

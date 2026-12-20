@@ -1,6 +1,6 @@
 # 화면 없는 백엔드 시나리오
 
-범위: 화면이 부르지 않는 API, 웹훅, 배치, 인증과 토큰, 속도 제한. 시나리오 431개 (B-001 ~ B-431).
+범위: 화면이 부르지 않는 API, 웹훅, 배치, 인증과 토큰, 속도 제한. 시나리오 422개 (B-001 ~ B-431). B-238 ~ B-241, B-393 ~ B-397 은 템플릿을 지우며 비었다.
 
 기준 코드: lc-backend develop `9f4ab523`, lc-frontend `3f3e056` (2026-10-22). 개요와 갱신 방법은 [README](README.md)에 있다.
 
@@ -44,14 +44,6 @@
 | POST /v1/admin/refund-requests/{refundRequestId}:reject | admin | features/billing/ui/RefundDetails.tsx |
 | GET /v1/admin/sales | admin | features/dashboard/useDashboardMetrics.ts, features/billing/tabs/SalesOverviewTab.tsx |
 | GET /v1/admin/settlement-mismatches | admin | features/billing/tabs/SettlementMismatchesTab.tsx, features/dashboard/usePendingSettlementCount.ts |
-| POST /v1/admin/templates | admin | features/template/useTemplateEditor.ts |
-| GET /v1/admin/templates | admin | features/template/useTemplateManagementState.ts |
-| DELETE /v1/admin/templates/{templateId} | admin | features/template/useTemplateManagementState.ts |
-| GET /v1/admin/templates/{templateId} | admin | features/template/useTemplateEditor.ts |
-| PATCH /v1/admin/templates/{templateId}/active | admin | features/template/useTemplateManagementState.ts |
-| POST /v1/admin/templates/{templateId}/publish | admin | features/template/useTemplateEditor.ts |
-| POST /v1/admin/templates/{templateId}/versions | admin | features/template/useTemplateEditor.ts |
-| GET /v1/admin/templates/{templateId}/versions | admin | features/template/useTemplateEditor.ts |
 | GET /v1/auth/kakao/authorize | user | auth/kakaoLogin.ts, api/client.ts (세션 만료 시) |
 | POST /v1/auth/tokens | user | features/login/KakaoCallbackStep.tsx |
 | DELETE /v1/auth/tokens | user | features/mypage/SettingsScreen.tsx, features/login/KakaoCallbackStep.tsx, auth/AuthProvider.tsx |
@@ -87,7 +79,6 @@
 | GET /v1/owner/campaigns/{campaignId} | owner | features/campaign/form/CampaignFormProvider.tsx, detail/useCampaignDetail.ts |
 | GET /v1/owner/campaigns/{campaignId}/analytics/funnel | 없음 | - |
 | GET /v1/owner/campaigns/{campaignId}/coupons/summary | 없음 | - |
-| POST /v1/owner/campaigns/{campaignId}/poster | owner | features/campaign/form/CampaignFormLayout.tsx (savePosterStep) |
 | GET /v1/owner/campaigns/{campaignId}/poster | owner | features/campaign/form/steps/ReviewStep.tsx, detail/useCampaignDetail.ts |
 | POST /v1/owner/campaigns/{campaignId}/poster:prepareUpload | owner | features/campaign/form/steps/PosterStep.tsx |
 | POST /v1/owner/campaigns/{campaignId}:activate | owner | features/campaign/form/CampaignFormLayout.tsx |
@@ -125,7 +116,6 @@
 | POST /v1/owner/store:complete | owner | features/signup/SignupFlowLayout.tsx |
 | GET /v1/owner/stores/{storeId}/coupon-usages | 없음 | - |
 | GET /v1/owner/stores/{storeId}/coupon-usages/daily | 없음 | - |
-| GET /v1/owner/templates | owner | features/campaign/form/steps/PosterStep.tsx |
 | PUT /v1/owner/terms-agreements | owner | features/signup/signupSteps.ts |
 | POST /v1/owners | owner | features/signup/useSignupAccountForm.ts |
 | GET /v1/stores | user | features/explore/ExploreScreen.tsx |
@@ -293,7 +283,7 @@
 | B-134 | 계획 없는 대상 건너뜀 | 60 단계 | FundingJudgementService | - | 대상인데 D 계획 없음(예약 뒤 대상 됨) | BILLING_FUNDING_JUDGE_SKIPPED reason=NO_PLAN, 판정 없음 | D |
 | B-135 | PAUSED(OWNER) 판정 제외 | 60 단계 isJudged | FundingJudgementService | - | PAUSED(OWNER) | 판정 대상 아님, 점주 재개 때 별도 판단 | D |
 | B-136 | 판정 재실행 멱등 | 60 단계 재실행 | CampaignStatusService(*FromFunding) | - | 이미 판정 반영됨 | 같은 판정 재전송해도 결과 동일, 캠페인별 트랜잭션이라 앞 판정 유지 | 같은 D |
-| B-137 | 충전 직후 재개 | fixedDelay PT1M, 재예약 대기 행 선점 | RechargeReservationWorker -> RechargeReservationService.reserve | - | PAUSED(NO_POINTS), 기간 내, D 계획 있음, 충전 후 잔액, 재예약 대기 행 PENDING | RECHARGE_RESERVE 원장(delta), 계획 daily_budget 증가, newReserved >= unit_price 면 RESUME(cause=RECHARGE) -> ACTIVE, store_campaign_summary(D) ACTIVE, 대기 행 DONE. 가게가 요약을 거부하면 B-131 처럼 그 캠페인만 건너뛰고(예약은 남음) 같은 점주의 다른 캠페인은 켜며 대기 행 DONE | D 중 아무 때나(시각 제한 없음), 충전 뒤 1분 주기 |
+| B-137 | 충전 직후 재개 | fixedDelay PT1M, 재예약 대기 행 선점 | RechargeReservationWorker -> RechargeReservationService.reserve | - | PAUSED(NO_POINTS), 기간 내, D 계획 있음, 충전 후 잔액, 재예약 대기 행 PENDING | RECHARGE_RESERVE 원장(delta), 계획 daily_budget 증가, RechargeReservedEvent 로 그날 ad_candidate 의 reserved_amount, unit_price 를 바로 고치고 그 후보만 알림, newReserved >= unit_price 면 RESUME(cause=RECHARGE) -> ACTIVE, store_campaign_summary(D) ACTIVE, 대기 행 DONE. 가게가 요약을 거부하면 B-131 처럼 그 캠페인만 건너뛰고(예약은 남음) 같은 점주의 다른 캠페인은 켜며 대기 행 DONE | D 중 아무 때나(시각 제한 없음), 충전 뒤 1분 주기 |
 | B-138 | 충전했으나 여전히 부족 | 충전 커밋 후 | RechargeReservationService | - | newReserved < unit_price | 예약액만 늘리고 PAUSED(NO_POINTS) 유지 | D |
 | B-139 | 충전 시 계획 없음 | 충전 커밋 후 | RechargeReservationService | - | 00:00 예약 전 또는 계획 없는 캠페인 | 건너뜀, 다음 00:00 예약이 충전 잔액으로 배분 | D |
 | B-140 | 같은 대기 행 재처리 | 선점 만료 뒤 같은 행 재선점 | insertRechargeReserveIfAbsent | - | 같은 paymentId RECHARGE_RESERVE 존재 | 0건 삽입, 잔액 다시 빼지 않음 | D |
@@ -398,7 +388,7 @@
 | B-206 | 검증 EXPIRATION_STATUS | 같은 실행 | COUPON_VERIFY | EXPIRATION_STATUS | ISSUED 인데 usable_end_at <= 검사 시각, 또는 EXPIRED 인데 usable_end_at > 검사 시각 | ERROR 로그 | 02:00 |
 | B-207 | 검증 불일치 1,000건 초과 | 같은 실행 | COUPON_VERIFY | - | 불일치 1,000건 이상 | (유형, 대상 ID) 커서로 페이지를 이어 읽어 중복 없이 모두 출력, SUMMARY 로그, processed_count=불일치 수, 상태는 SUCCESS | 02:00 |
 | B-208 | 검증 일시 실패 후 자동 재시도 | 조회 중 예외 | COUPON_VERIFY | retry_count 1~2 | DB 오류 | 모든 RuntimeException 을 30초, 1분 뒤 최대 2회 재시도, 성공하면 SUCCESS | 02:00 이후 |
-| B-209 | 검증 재시도 소진 | 3회 연속 예외 | COUPON_VERIFY | FAILED | 계속 오류 | failAttempt 로 FAILED 후 알림, COUPON_BATCH_FAILED 로그, 예외는 밖으로 안 던짐. 다음 생존 신호에 batch_execution_failed{job_name=COUPON_VERIFY} = 1 | 02:00 이후 |
+| B-209 | 검증 재시도 소진 | 3회 연속 예외 | COUPON_VERIFY | FAILED | 계속 오류 | failAttempt 로 FAILED 후 알림, COUPON_BATCH_FAILED 로그, 작업과 영업일만 담은 예외를 다시 던져 SCHEDULER_FAILED 와 실패 지표로 남김. 다음 생존 신호에 batch_execution_failed{job_name=COUPON_VERIFY} = 1 | 02:00 이후 |
 
 ### 03:00
 
@@ -417,7 +407,7 @@
 | B-220 | 한 번에 100건 상한 | 같은 실행 | MEMBER_KAKAO_UNLINK_RETRY | - | 미해결 행 100건 초과 | created_at 오래된 순 100건만 처리, 나머지는 다음 날 | 03:00 |
 | B-221 | unlink 같은 날 재실행 | 같은 D 로 다시 cron | MEMBER_KAKAO_UNLINK_RETRY | ALREADY_CLAIMED 로그 | 행 존재 | 건너뜀 | 03:00 |
 | B-222 | unlink 후보 조회 실패 | loadPending 예외 | MEMBER_KAKAO_UNLINK_RETRY | FAILED | DB 오류 | FAILED 후 알림, 예외 재던짐, 자동 재시도 없음(수동 :retry) | 03:00 |
-| B-223 | 쿠폰 회차 준비 정상 | cron 0 0 3, claim(COUPON_PREPARE, D) | COUPON_PREPARE | - | campaign start_date <= D <= end_date, ACTIVE 또는 PAUSED(OWNER/NO_POINTS) | 캠페인마다 한 트랜잭션: 캠페인 FOR UPDATE, coupon_event(D) 생성, 재고 issue_quantity 개 AVAILABLE(sequence 1..N, UUID 코드) 생성, processed_count=생성 회차 수 | 매일 03:00 |
+| B-223 | 쿠폰 회차 준비 정상 | cron 0 */10 3-9, CAMPAIGN_START_SCHEDULED(D) SUCCESS 확인 뒤 claim(COUPON_PREPARE, D) | COUPON_PREPARE | - | campaign start_date <= D <= end_date, ACTIVE 또는 PAUSED(OWNER/NO_POINTS) | 캠페인마다 한 트랜잭션: 캠페인 FOR UPDATE, coupon_event(D) 생성, 재고 issue_quantity 개 AVAILABLE(sequence 1..N, UUID 코드) 생성, processed_count=생성 회차 수 | 매일 03:00 |
 | B-224 | 준비 회차 상태 ACTIVE / PAUSED | 같은 실행 | COUPON_PREPARE | - | 잠근 캠페인 ACTIVE / PAUSED | 회차 status ACTIVE / PAUSED, statusChangedAt=캠페인 값 | 03:00 |
 | B-225 | 준비 MENU 할인 스냅샷 | 같은 실행 | COUPON_PREPARE | - | discount_target_type=MENU, 메뉴가 같은 매장 | 메뉴명, 가격, 할인가 스냅샷 저장 | 03:00 |
 | B-226 | 준비 건너뜀(이미 회차 있음) | 재시도 또는 재실행 | COUPON_PREPARE | - | (campaign, D) 회차 존재 | 0 반환, 중복 생성 없음 | 03:00 |
@@ -426,6 +416,8 @@
 | B-229 | 준비 대상 없음 | 같은 실행 | COUPON_PREPARE | - | 기간 안 캠페인 없음 | SUCCESS processed_count=0 | 03:00 |
 | B-230 | 준비 데이터 오류 | 매장 없음, 메뉴 없음, 메뉴 매장 불일치, 스냅샷 검증 실패 | COUPON_PREPARE | IllegalStateException/IllegalArgumentException | 잘못된 캠페인 1건 | 그 캠페인 트랜잭션 롤백, 앞 회차는 커밋 유지, 30초/1분 뒤 전체 재시도 2회(완료 회차 건너뜀), 계속 실패하면 FAILED | 03:00 |
 | B-231 | 준비 후보 10,000건 초과 | 후보 조회 | COUPON_PREPARE | IllegalStateException | servable 캠페인 10,001건 이상 | 재시도 후 FAILED | 03:00 |
+| B-435 | 준비가 캠페인 시작을 기다림 | cron 0 */10 3-9, 09:00 전 | COUPON_PREPARE | COUPON_PREPARE_WAITING 로그 | CAMPAIGN_START_SCHEDULED(D) 가 SUCCESS 아님(묶음 실패, 늦은 시작) | claim 안 함, 회차 없음. 시작 단계가 성공한 뒤 첫 주기에 claim 하고 B-223 대로 준비 | 03:00 ~ 08:50 |
+| B-436 | 준비가 캠페인 시작 없이 돎 | 09:00 이후 첫 주기 | COUPON_PREPARE | COUPON_PREPARE_WITHOUT_CAMPAIGN_START 경고 로그 | CAMPAIGN_START_SCHEDULED(D) 가 여전히 SUCCESS 아님 | claim 뒤 B-223 대로 준비, 그때 ACTIVE/PAUSED 인 캠페인만 회차 생성. 뒤에 시작한 캠페인은 그날 회차 없음 | 09:00 이후 |
 | B-232 | 준비 세대 불일치 | 다른 서버가 이어받은 뒤 낡은 시도 | COUPON_PREPARE | attempt no longer current | owner 또는 attempt_no 변경 | assertCurrentAttempt 예외로 그 트랜잭션 롤백, 낡은 시도는 행을 닫지 못함 | 03:00 |
 
 ### 04:00
@@ -437,10 +429,6 @@
 | B-235 | 이벤트 로그 경계 | 같은 실행 | EVENT_LOG_RETENTION | - | occurred_at = 기준 시각 정확히 | 남음(strict <) | 04:00 |
 | B-236 | 이벤트 로그 중단 | 청크 대기 중 인터럽트 | EVENT_LOG_RETENTION | FAILED | 대량 행 | IllegalStateException -> FAILED, 지운 청크는 유지, 다음 실행이 이어서 삭제 | 04:00 |
 | B-237 | 이벤트 로그 같은 날 재실행 | 같은 D cron | EVENT_LOG_RETENTION | ALREADY_CLAIMED 로그 | 행 존재 | 건너뜀 | 04:00 |
-| B-238 | 템플릿 버전 하드 삭제 | cron 0 0 4, claim(CAMPAIGN_TEMPLATE_VERSION_PURGE, D) | CAMPAIGN_TEMPLATE_VERSION_PURGE | - | template_version deleted_at IS NOT NULL(게시 시 전체 소프트삭제, 21번째 버전 생성 시 newest-20 이하 소프트삭제) | 500행씩 커밋 삭제, 합계로 SUCCESS | 매일 04:00 |
-| B-239 | 템플릿 버전 대상 없음 | 같은 실행 | CAMPAIGN_TEMPLATE_VERSION_PURGE | - | 소프트삭제 버전 없음 | SUCCESS processed_count=0, 살아 있는 버전은 그대로 | 04:00 |
-| B-240 | 템플릿 버전 삭제 실패 | DB 오류 | CAMPAIGN_TEMPLATE_VERSION_PURGE | FAILED | 삭제 중 오류 | 앞 청크 유지, FAILED 후 알림, 예외 재던짐, 수동 :retry 로 남은 행만 삭제 | 04:00 |
-| B-241 | 템플릿 버전 같은 날 재실행 | 같은 D cron | CAMPAIGN_TEMPLATE_VERSION_PURGE | ALREADY_CLAIMED 로그 | 행 존재 | 건너뜀 | 04:00 |
 
 ### 쿠폰 시각 작업
 
@@ -461,7 +449,7 @@
 | B-254 | 만료 잠금 후 상태 변경 | 사용 확정과 경합 | COUPON_EXPIRE | - | 잠근 뒤 USED/REMOVED 이거나 종료 전 | 0, 변경 없음 | 5분마다 |
 | B-255 | 만료 RUNNING 행 | 같은 cron | COUPON_EXPIRE | - | 그 영업일 행 RUNNING | 건너뜀, 공통 이어받기에 맡김 | 5분마다 |
 | B-256 | 만료 FAILED 행 | 같은 cron | COUPON_EXPIRE | - | 그 영업일 행 FAILED | 자동 재점유 안 함, 수동 :retry 필요(그동안 그 날 쿠폰 ISSUED 유지) | 5분마다 |
-| B-257 | 쿠폰 작업 공통 재시도 | 스케줄러 경로 예외 | COUPON_PREPARE/QUEUE_PREPARE/OPEN/CLOSE/EXPIRE/VERIFY | retry_count, FAILED | 모든 RuntimeException | 같은 attempt 로 30초, 1분 대기 후 최대 2회, DB retry_count 상한 공유, 대기 중 임대 잃으면 중단, 소진 시 failAttempt, 예외 삼킴 | 각 시각 |
+| B-257 | 쿠폰 작업 공통 재시도 | 스케줄러 경로 예외 | COUPON_PREPARE/QUEUE_PREPARE/OPEN/CLOSE/EXPIRE/VERIFY | retry_count, FAILED | 모든 RuntimeException | 같은 attempt 로 30초, 1분 대기 후 최대 2회, DB retry_count 상한 공유, 대기 중 임대 잃으면 중단, 소진 시 failAttempt 뒤 메시지와 원인을 뺀 예외를 다시 던짐, 만료는 모든 영업일을 돈 뒤 던짐 | 각 시각 |
 | B-258 | 쿠폰 작업 같은 날 재실행 | 같은 D cron | COUPON_PREPARE/QUEUE_PREPARE/OPEN/CLOSE/VERIFY | - | 행 존재(SUCCESS/FAILED/남의 RUNNING) | claim false -> 아무것도 안 함 | 각 시각 |
 | B-259 | 쿠폰 작업 이어받기 | 2분 넘게 갱신 없는 RUNNING | COUPON_* | - | 남의 RUNNING 행 | takeOver(attempt_no+1) 후 runCounting -> 내부 재시도(모든 오류)와 실행기 재시도(일시 오류) 같은 상한 | 1분 스캔 |
 | B-422 | 발급 큐 미리 준비 | cron 0 55 10 (Asia/Seoul), claim(COUPON_QUEUE_PREPARE, D) | COUPON_QUEUE_PREPARE -> CouponQueuePreparationService.prepare | - | coupon_event(D) ACTIVE 또는 PAUSED, AVAILABLE + ISSUED 수 = issue_quantity, Valkey 큐 없음 | 회차 id 1,000건씩, 회차마다 트랜잭션: assertCurrentAttempt, 회차 잠금, AVAILABLE 순번과 ISSUED 수로 큐 생성(state READY, expiresAt=D 14:00+1h), processed_count=만든 회차 수. 11:00 첫 발급 요청이 복구를 기다리지 않음 | 10:55 |
@@ -487,15 +475,15 @@
 
 ### 후보 예산 갱신
 
-10분마다 도는 작업이고 batch_execution_log 를 쓰지 않는다.
+1시간마다 도는 작업이고 batch_execution_log 를 쓰지 않는다. 충전 재예약은 이벤트로 바로 반영되고(B-137) 이 작업은 이벤트 없이 바뀐 값을 메운다.
 
 | ID | 시나리오 | 단계/트리거 | API 또는 작업 | 오류 코드 | 필요한 데이터 상태 | 기대 결과 | 시각 조건 |
 |---|---|---|---|---|---|---|---|
-| B-427 | 후보 예산 10분 갱신 | cron 0 */10 * * * * (Asia/Seoul), 배치 서버만 | CandidateBudgetRefreshJob.refresh -> CandidateBudgetService.refresh(오늘) | - | ad_candidate(D), D 계획 있음, 장중 충전 재예약(B-137)으로 예약액 증가 | 후보 campaign_id 를 5,000건씩 BudgetQueryService.getProgress 로 읽어 reserved_amount, unit_price 를 500건씩 덮어씀, 늘어난 예약액이 피드 예산 규칙에 반영. batch_execution_log 미사용 | 10분마다 |
-| B-428 | 갱신할 후보 없음 | 같은 cron | CandidateBudgetService.refresh | - | ad_candidate(D) 0건(00:00 적재 전, 또는 묶음 실패) | 0 반환, 정산 호출 없음 | 10분마다 |
-| B-429 | 계획 없는 후보 | 같은 cron | CandidateBudgetService.refresh | - | 후보는 있으나 D budget_daily_plan 없음 | reserved_amount=0, unit_price=0 으로 덮어씀, 노출 상한에 걸려 피드에서 빠짐 | 10분마다 |
-| B-430 | 정산 조회 실패 | 같은 cron | CandidateBudgetService.refresh | ADSERVING_BUDGET_REFRESH_FAILED 로그 | getProgress 예외 | WARN(fallback=KEEP_PREVIOUS, campaignCount), adserving_budget_unavailable_total 증가, 기존 값 유지, 예외 안 올림, 다음 10분에 다시 시도 | 10분마다 |
-| B-431 | 두 서버 동시 갱신 | 두 배치 서버 같은 cron | CandidateBudgetRefreshJob | - | 스케줄러 켜진 서버 2대 | 점유 없이 둘 다 실행, 같은 값 덮어써 결과 같음 | 10분마다 |
+| B-427 | 후보 예산 1시간 갱신 | cron 0 0 * * * * (Asia/Seoul), 배치 서버만 | CandidateBudgetRefreshJob.refresh -> CandidateBudgetService.refresh(오늘) | - | ad_candidate(D), D 계획 있음, DB 를 직접 고쳐 예약액이 늘어남 | 후보 campaign_id 를 5,000건씩 BudgetQueryService.getProgress 로 읽어 reserved_amount, unit_price 를 500건씩 덮어씀, 늘어난 예약액이 피드 예산 규칙에 반영. 후보의 예약액보다 작은 값은 쓰지 않음(재예약보다 먼저 읽은 낡은 값). batch_execution_log 미사용 | 1시간마다 |
+| B-428 | 갱신할 후보 없음 | 같은 cron | CandidateBudgetService.refresh | - | ad_candidate(D) 0건(00:00 적재 전, 또는 묶음 실패) | 0 반환, 정산 호출 없음 | 1시간마다 |
+| B-429 | 계획 없는 후보 | 같은 cron | CandidateBudgetService.refresh | - | 후보는 있으나 D budget_daily_plan 없음 | reserved_amount=0, unit_price=0 으로 덮어씀, 노출 상한에 걸려 피드에서 빠짐 | 1시간마다 |
+| B-430 | 정산 조회 실패 | 같은 cron | CandidateBudgetService.refresh | ADSERVING_BUDGET_REFRESH_FAILED 로그 | getProgress 예외 | WARN(fallback=KEEP_PREVIOUS, campaignCount), adserving_budget_unavailable_total 증가, 기존 값 유지, 예외 안 올림, 다음 1시간 갱신에 다시 시도 | 1시간마다 |
+| B-431 | 두 서버 동시 갱신 | 두 배치 서버 같은 cron | CandidateBudgetRefreshJob | - | 스케줄러 켜진 서버 2대 | 점유 없이 둘 다 실행, 같은 값 덮어써 결과 같음 | 1시간마다 |
 
 ### 배치 공통(멱등/인계/재시도)
 
@@ -635,11 +623,6 @@
 | B-390 | 피드 제한 저장소 장애 | Redis 실패 | GET /v1/feed | 없음 | Redis 장애 | 통과, 우회 지표 증가 | 없음 |
 | B-391 | 캠페인 활성화 제한 초과 | 점주 1명이 1분 안 4번째 활성화 | POST /v1/owner/campaigns/{id}:activate | CAMPAIGN-011 | campaignActivationRateLimit:{ownerId} > 3 | 429, Retry-After 1 고정(남은 시간 아님). 점주 상태 검사보다 먼저 세므로 실패 요청도 셈 | 첫 요청 후 60초 창 |
 | B-392 | 캠페인 활성화 제한 저장소 장애 | Redis 실패 | POST /v1/owner/campaigns/{id}:activate | 없음 | Redis 장애 | 통과 | 없음 |
-| B-393 | 템플릿 생성 제한 초과 | 관리자 1명이 1분 안 4번째 생성 또는 수정 | POST /v1/admin/templates, POST /v1/admin/templates/{id}/versions | POSTER-014 | templateGenerationRateLimit:{adminId} > 3 (생성과 수정 합산) | 429, Retry-After 1 고정, 처리 중 표식 삭제 | 첫 요청 후 60초 창 |
-| B-394 | 같은 requestId 처리 중 재요청 | 첫 요청 LLM 호출 중 같은 requestId | 템플릿 생성, 수정 | POSTER-004 | templateGenerationInFlight:{requestId} 존재 | 503, 횟수 세지 않음 | 첫 요청 후 60초 안 |
-| B-395 | 제한에 걸린 requestId 재시도 | POSTER-014 받은 같은 requestId | 템플릿 생성, 수정 | POSTER-014 또는 없음 | 표식 삭제됨 | 다시 제한 판정, 창이 지나면 처리 | 창 경과 여부 |
-| B-396 | 문구 검증 거부도 셈 | POSTER-022~025 에 걸린 요청 | 템플릿 생성, 수정 | POSTER-022, 023, 024, 025 | 카운터 증가 | 거부되지만 분당 3회에 포함, 표식은 지움 | 창 안 |
-| B-397 | 템플릿 제한 저장소 장애 | Redis 실패 | 템플릿 생성, 수정 | 없음 | Redis 장애 | 표식 판정 실패는 첫 시도로 보고, 카운트 실패는 통과 | 없음 |
 | B-398 | 쿠폰 일일 발급 한도 | 하루 4번째 발급 | POST /v1/coupons | COUPON-007 | 오늘 발급 3장 (COUPON_DAILY_LIMIT 3) | 409 | 영업일 단위 |
 | B-399 | 쿠폰 발급 대기열 포화 | 대기열 2000 가득 또는 작업자 정지 | POST /v1/coupons | COUPON-008 | 작업자 2, 배치 500, 대기 10초 | 즉시 503, Retry-After 1 | 11:00~14:00 발급 시간 |
 | B-400 | 카카오 로그아웃, 연결 해제 서킷 | 최근 300초 3회 이상 전부 실패 | DELETE /v1/auth/tokens 후속, 탈퇴와 연결 해제 | 없음 | kakaoLogout, kakaoUnlink OPEN | 로그아웃은 응답 성공 유지하고 로그만, 30초 뒤 반개방 | OPEN 후 30초 |
@@ -734,31 +717,31 @@
 | OPS-004 | GET /v1/admin/batch-executions (기간 오류) | 가능 (화면 없음) |
 | OWNER-001 | POST /v1/owners (이메일 중복) | 가능 |
 | OWNER-002 | 점주 로그인/프로필/가게 등록 단계 API (상태가 단계와 맞지 않음) | 가능 |
-| POSTER-001 | 관리자 템플릿 생성/수정, 점주 포스터 저장 (슬롯 위반) | 가능 |
-| POSTER-002 | POST /v1/admin/templates/{id}/versions (구조 변경) | 가능 |
-| POSTER-003 | POST /v1/admin/templates (개수 상한 100) | 가능 |
-| POSTER-004 | 템플릿 생성/수정 (Bedrock 30초 초과, 동시 한도 대기 초과) | 가능 |
-| POSTER-005 | 템플릿 단건/수정/게시/활성/삭제, GET /v1/owner/templates, 포스터 저장 | 가능 |
-| POSTER-006 | 템플릿 수정/삭제 (게시됨) | 가능 |
-| POSTER-007 | POST /v1/admin/templates/{id}/publish (이미 게시) | 가능 |
-| POSTER-008 | POST /v1/admin/templates/{id}/publish (버전 없음) | 가능 |
-| POSTER-009 | PATCH /v1/admin/templates/{id}/active (미게시) | 가능 |
-| POSTER-010 | BedrockTemplateHtmlGenerator (출력 잘림) | 조건부 (bedrock.model-id 설정 시만, 없으면 Fake 생성기) |
-| POSTER-011 | BedrockTemplateHtmlGenerator (마지막 시도까지 금지 요소) | 조건부 (bedrock.model-id 설정 시만) |
-| POSTER-012 | BedrockTemplateHtmlGenerator (스로틀링) | 조건부 (bedrock.model-id 설정 시만) |
-| POSTER-013 | BedrockTemplateHtmlGenerator (가드레일 차단) | 조건부 (bedrock.model-id 설정 시만) |
-| POSTER-014 | 템플릿 생성/수정 (관리자별 속도 제한) | 가능 |
-| POSTER-015 | POST /v1/owner/campaigns/{id}/poster (미게시/비활성 템플릿) | 가능 |
-| POSTER-016 | 포스터 저장 (S3 객체 없음) | 가능 |
-| POSTER-017 | poster:prepareUpload, 포스터 저장 (형식) | 가능 |
-| POSTER-018 | poster:prepareUpload, 포스터 저장 (10MB 초과) | 가능 |
-| POSTER-019 | 포스터 저장 (다른 캠페인 객체 키) | 가능 |
+| POSTER-001 | 점주 포스터 텍스트 수정 (슬롯 위반) | 가능 |
+| POSTER-002 | 템플릿을 지우며 반환하지 않음. 번호는 다시 쓰지 않음 | 불가 |
+| POSTER-003 | 템플릿을 지우며 반환하지 않음. 번호는 다시 쓰지 않음 | 불가 |
+| POSTER-004 | 템플릿을 지우며 반환하지 않음. 번호는 다시 쓰지 않음 | 불가 |
+| POSTER-005 | 템플릿을 지우며 반환하지 않음. 번호는 다시 쓰지 않음 | 불가 |
+| POSTER-006 | 템플릿을 지우며 반환하지 않음. 번호는 다시 쓰지 않음 | 불가 |
+| POSTER-007 | 템플릿을 지우며 반환하지 않음. 번호는 다시 쓰지 않음 | 불가 |
+| POSTER-008 | 템플릿을 지우며 반환하지 않음. 번호는 다시 쓰지 않음 | 불가 |
+| POSTER-009 | 템플릿을 지우며 반환하지 않음. 번호는 다시 쓰지 않음 | 불가 |
+| POSTER-010 | 템플릿을 지우며 반환하지 않음. 번호는 다시 쓰지 않음 | 불가 |
+| POSTER-011 | 템플릿을 지우며 반환하지 않음. 번호는 다시 쓰지 않음 | 불가 |
+| POSTER-012 | 템플릿을 지우며 반환하지 않음. 번호는 다시 쓰지 않음 | 불가 |
+| POSTER-013 | 템플릿을 지우며 반환하지 않음. 번호는 다시 쓰지 않음 | 불가 |
+| POSTER-014 | 템플릿을 지우며 반환하지 않음. 번호는 다시 쓰지 않음 | 불가 |
+| POSTER-015 | 템플릿을 지우며 반환하지 않음. 번호는 다시 쓰지 않음 | 불가 |
+| POSTER-016 | 포스터 생성 요청 (S3 객체 없음) | 가능 |
+| POSTER-017 | poster:prepareUpload, 포스터 생성 요청 (형식) | 가능 |
+| POSTER-018 | poster:prepareUpload, 포스터 생성 요청 (10MB 초과) | 가능 |
+| POSTER-019 | 포스터 생성 요청 (다른 캠페인 객체 키) | 가능 |
 | POSTER-020 | 점주 포스터 조회, :activate (포스터 없음), 회원 포스터 조회 | 가능 |
 | POSTER-021 | GET /v1/campaigns/{id}/poster, 점주 포스터 조회 (조회 불가) | 가능 |
-| POSTER-022 | 템플릿 생성/수정 프롬프트 검사 | 가능 |
-| POSTER-023 | 템플릿 생성/수정 프롬프트 검사 | 가능 |
-| POSTER-024 | 템플릿 생성/수정 프롬프트 검사 | 가능 |
-| POSTER-025 | 템플릿 생성/수정 프롬프트 검사 | 가능 |
+| POSTER-022 | 포스터 생성 요청 문구 검사 | 가능 |
+| POSTER-023 | 포스터 생성 요청 문구 검사 | 가능 |
+| POSTER-024 | 포스터 생성 요청 문구 검사 | 가능 |
+| POSTER-025 | 포스터 생성 요청 문구 검사 | 가능 |
 | STORE-001 | 가게 등록 단계 저장 (version 충돌) | 가능 |
 | STORE-002 | 가게 등록 단계 저장, 약관, 이미지/메뉴 업로드 (단계 불일치) | 가능 |
 | STORE-003 | 가게 등록 단계 저장, 업로드, :complete (진행 상태 없음) | 가능 |

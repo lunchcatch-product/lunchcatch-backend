@@ -2,8 +2,6 @@ package com.lunchcatch.campaign;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import com.lunchcatch.campaign.contract.CampaignStatus;
 import com.lunchcatch.campaign.dto.CampaignActivateResponse;
@@ -11,18 +9,14 @@ import com.lunchcatch.campaign.exception.CampaignErrorCode;
 import com.lunchcatch.campaign.exception.CampaignException;
 import com.lunchcatch.campaign.poster.client.PosterImageInspection;
 import com.lunchcatch.campaign.poster.dto.PosterUpdateRequest;
-import com.lunchcatch.campaign.poster.repository.PosterRepository;
 import com.lunchcatch.campaign.poster.service.PosterEditService;
 import com.lunchcatch.campaign.poster.service.PosterUploadService;
 import com.lunchcatch.campaign.service.CampaignActivationService;
-import com.lunchcatch.campaign.template.repository.TemplateRepository;
 import com.lunchcatch.global.measure.MeasureSettings;
 import com.lunchcatch.global.measure.RaceRunner;
 import com.lunchcatch.global.measure.RaceRunner.Outcome;
 import com.lunchcatch.global.measure.ScenarioMeasure;
 import com.lunchcatch.global.measure.ScenarioMeasure.Condition;
-import com.lunchcatch.owner.contract.OwnerStatusQuery;
-import com.lunchcatch.store.contract.StoreQueryService;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
 import java.sql.SQLException;
@@ -40,11 +34,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
-import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
-import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
-import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 /*
  * 캠페인 활성화의 경쟁을 반복해서 잰다(#1090). 불변식과 시나리오의 정의는
@@ -55,8 +44,7 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
  * 검수 스텁(PosterImageInspector)은 부르는 순간 포스터의 커밋된 값을 읽어 두고 정해진 시간만큼 기다린 뒤 PASS 를
  * 돌려준다. 기다리는 시간은 실제 S3 와 Rekognition 의 응답 시간이 아니라 가정이다.
  *
- * 포스터 덮어쓰기는 S3 headObject 를 부르므로 진짜 PosterUploadService 빈을 쓰지 않는다. 가짜 S3Client 를 넣어 직접 만든
- * 인스턴스를 쓴다. 빈 오버라이드를 더하면 컨텍스트가 하나 늘어난다(#277).
+ * 회차마다 처음 포스터는 생성 처리가 저장할 때 쓰는 saveGeneratedPoster 로 만든다.
  */
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class CampaignActivationRaceIntegrationTest extends AbstractCampaignIntegrationTest {
@@ -68,34 +56,17 @@ class CampaignActivationRaceIntegrationTest extends AbstractCampaignIntegrationT
     @Autowired
     private PosterEditService posterEditService;
     @Autowired
-    private PosterRepository posterRepository;
-    @Autowired
-    private TemplateRepository templateRepository;
-    @Autowired
-    private StoreQueryService storeQueryService;
-    @Autowired
-    private OwnerStatusQuery ownerStatusQuery;
-    @Autowired
-    private TransactionTemplate transactionTemplate;
+    private PosterUploadService uploadService;
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired
     private DataSource dataSource;
 
     private CampaignRaceFixture fixture;
-    private Long templateId;
-    private PosterUploadService uploadService;
 
     @BeforeEach
     void setUp() {
-        fixture = new CampaignRaceFixture(jdbc, campaignRepository, templateRepository);
-        templateId = fixture.newPublishedActiveTemplate();
-        S3Client s3 = mock(S3Client.class);
-        when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(
-                HeadObjectResponse.builder().contentType("image/png").contentLength(1_000L).build());
-        uploadService = new PosterUploadService(
-                campaignRepository, templateRepository, posterRepository, storeQueryService, ownerStatusQuery,
-                mock(S3Presigner.class), s3, transactionTemplate, "https://cdn.example.com");
+        fixture = new CampaignRaceFixture(jdbc, campaignRepository);
     }
 
     @AfterEach
@@ -105,13 +76,17 @@ class CampaignActivationRaceIntegrationTest extends AbstractCampaignIntegrationT
     }
 
     @Test
-    void 활성화와_포스터_덮어쓰기가_겹쳐도_검수하지_않은_포스터로_SCHEDULED_가_되지_않는다() {
-        runPosterChangeScenario("activation-poster-overwrite", true);
-    }
-
-    @Test
     void 활성화와_포스터_텍스트_수정이_겹쳐도_검수하지_않은_포스터로_SCHEDULED_가_되지_않는다() {
-        runPosterChangeScenario("activation-poster-edit", false);
+        MeasureSettings settings = MeasureSettings.fromEnvironment();
+        ScenarioMeasure measure = new ScenarioMeasure("activation-poster-edit");
+        Random random = new Random(MeasureSettings.SEED);
+        for (long delay : settings.delaysMillis()) {
+            Condition condition = measure.condition("검수 스텁 지연 " + delay + "ms", "A1-1", "A1-2", "A1-3", "A1-4");
+            for (int i = 0; i < settings.rounds(); i++) {
+                posterEditRound(condition.startRound(), delay, random);
+            }
+        }
+        measure.finish();
     }
 
     @Test
@@ -128,38 +103,22 @@ class CampaignActivationRaceIntegrationTest extends AbstractCampaignIntegrationT
         measure.finish();
     }
 
-    private void runPosterChangeScenario(String scenario, boolean overwrite) {
-        MeasureSettings settings = MeasureSettings.fromEnvironment();
-        ScenarioMeasure measure = new ScenarioMeasure(scenario);
-        Random random = new Random(MeasureSettings.SEED);
-        for (long delay : settings.delaysMillis()) {
-            Condition condition = measure.condition("검수 스텁 지연 " + delay + "ms", "A1-1", "A1-2", "A1-3", "A1-4");
-            for (int i = 0; i < settings.rounds(); i++) {
-                posterChangeRound(condition.startRound(), delay, random, overwrite);
-            }
-        }
-        measure.finish();
-    }
-
-    private void posterChangeRound(Condition.Round round, long delay, Random random, boolean overwrite) {
+    private void posterEditRound(Condition.Round round, long delay, Random random) {
         CampaignRaceFixture.Draft draft = fixture.newActivatableDraft();
         Long ownerId = draft.ownerId();
         Long campaignId = draft.campaignId();
-        uploadService.createOrOverwritePoster(ownerId, campaignId, templateId, objectKey(campaignId, "initial"));
+        createPoster(campaignId);
         ModerationStub stub = stubModeration(campaignId, delay);
 
         Callable<Object> activate = () -> activationService.activate(ownerId, campaignId);
-        Callable<Object> change = overwrite
-                ? () -> uploadService.createOrOverwritePoster(
-                        ownerId, campaignId, templateId, objectKey(campaignId, "overwritten"))
-                : () -> posterEditService.update(ownerId, campaignId,
-                        new PosterUpdateRequest(new PosterUpdateRequest.EventName("수정 가게", null), null));
+        Callable<Object> change = () -> posterEditService.update(ownerId, campaignId,
+                new PosterUpdateRequest(new PosterUpdateRequest.EventName("수정 가게", null), null));
         List<Outcome<Object>> outcomes = RaceRunner.race(List.of(activate, change), delay, random);
 
         CampaignStatus status = campaignRepository.findById(campaignId).orElseThrow().getStatus();
         Outcome<Object> activation = outcomes.get(0);
         Outcome<Object> changing = outcomes.get(1);
-        round.check("A1-1", posterMatchesModeration(status, campaignId, stub, overwrite),
+        round.check("A1-1", posterMatchesModeration(status, campaignId, stub),
                 "status=" + status + " moderatedKey=" + stub.objectKey + " finalPoster="
                         + fixture.readPoster(campaignId));
         round.check("A1-2", !(status == CampaignStatus.DRAFT && respondedScheduled(activation)),
@@ -179,7 +138,7 @@ class CampaignActivationRaceIntegrationTest extends AbstractCampaignIntegrationT
         CampaignRaceFixture.Draft draft = fixture.newActivatableDraft();
         Long ownerId = draft.ownerId();
         Long campaignId = draft.campaignId();
-        uploadService.createOrOverwritePoster(ownerId, campaignId, templateId, objectKey(campaignId, "initial"));
+        createPoster(campaignId);
         ModerationStub stub = stubModeration(campaignId, delay);
 
         Callable<Object> activate = () -> activationService.activate(ownerId, campaignId);
@@ -209,15 +168,11 @@ class CampaignActivationRaceIntegrationTest extends AbstractCampaignIntegrationT
         round.sample("activeConnectionsMean", sampler.mean());
     }
 
-    private boolean posterMatchesModeration(
-            CampaignStatus status, Long campaignId, ModerationStub stub, boolean overwrite) {
+    private boolean posterMatchesModeration(CampaignStatus status, Long campaignId, ModerationStub stub) {
         if (status != CampaignStatus.SCHEDULED) {
             return true;
         }
         CampaignRaceFixture.PosterSnapshot finalPoster = fixture.readPoster(campaignId);
-        if (overwrite) {
-            return stub.objectKey != null && finalPoster.imageObjectKey().equals(stub.objectKey);
-        }
         return stub.snapshot != null && finalPoster.updatedAt().equals(stub.snapshot.updatedAt());
     }
 
@@ -251,8 +206,10 @@ class CampaignActivationRaceIntegrationTest extends AbstractCampaignIntegrationT
                         && e.getErrorCode() == CampaignErrorCode.CAMPAIGN_STATE_NOT_ALLOWED);
     }
 
-    private static String objectKey(Long campaignId, String name) {
-        return "campaigns/" + campaignId + "/poster/" + name + ".png";
+    private void createPoster(Long campaignId) {
+        uploadService.saveGeneratedPoster(campaignId,
+                new PosterUploadService.PosterTexts("가게", "전체 메뉴 10원 할인", "매일 12:00 ~ 13:30", null),
+                "campaigns/" + campaignId + "/poster/initial.png");
     }
 
     // 검수가 본 포스터와 부른 횟수를 담는다. 스텁이 채우고 회차가 끝난 뒤 읽는다.

@@ -66,6 +66,10 @@ public class AggregationSources {
         return read("campaignStats", businessDate, () -> adserving.campaignStats(businessDate));
     }
 
+    public List<Long> validImpressionMemberIds(LocalDate businessDate) {
+        return read("validImpressionMemberIds", businessDate, () -> adserving.validImpressionMemberIds(businessDate));
+    }
+
     public List<DailyCampaignCouponStats> dailyCampaignStats(LocalDate businessDate) {
         return read("dailyCampaignStats", businessDate, () -> coupons.dailyCampaignStats(businessDate));
     }

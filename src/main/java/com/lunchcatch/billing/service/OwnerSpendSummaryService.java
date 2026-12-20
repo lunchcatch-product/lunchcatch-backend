@@ -20,9 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
 /*
  * 점주의 캠페인별 일별 소진 집계다. 집계 테이블이 없어서 판정과 원장에서 직접 계산한다.
  *
- * 그래서 기간을 31일로 막는다. 소진은 판정의 BILLED 단가 합이고(#1287) 판정은 노출당 한 줄이다. 날짜를 DB 함수로 자르지 않으므로
- * 하루씩 기록 시각 범위로 묻고 캠페인별로 묶는다. 질의는 최대 31번이고 모두 인덱스 범위 조회다.
- * RESERVE 는 영업일 컬럼이 있어 기간 전체를 한 번에 묻는다.
+ * 그래서 기간을 31일로 막는다. 소진은 판정의 BILLED 단가 합이고(#1287) 판정은 노출당 한 줄이다.
+ * 소진과 RESERVE 모두 영업일로 세어 같은 행의 두 값이 같은 날의 예산을 가리킨다. 자정 뒤에 판정된 전날 노출은 전날에 든다.
+ * 둘 다 기간 전체를 한 번에 묻는다. 소진은 점주, 상태, 영업일이 앞인 인덱스 안에서 그 점주의 그 기간 행만 읽는다(#55).
  */
 @Service
 @RequiredArgsConstructor
@@ -39,13 +39,10 @@ public class OwnerSpendSummaryService {
         DateRange range = DateRange.of(from, to, MAX_DAYS);
         Map<Key, Totals> totals = new HashMap<>();
 
-        for (LocalDate day : range.dates()) {
-            List<CampaignBilledRow> billed = deductionRepository.sumBilledByCampaignRecordedBetween(
-                    ownerId, day.atStartOfDay(), day.plusDays(1).atStartOfDay(), campaignId);
-            for (CampaignBilledRow row : billed) {
-                totals.computeIfAbsent(key(groupBy, day, row.campaignId()), k -> new Totals())
-                        .addSpent(row.amount(), row.count());
-            }
+        for (CampaignBilledRow row : deductionRepository.sumBilledByCampaignAndBusinessDate(
+                ownerId, range.from(), range.to(), campaignId)) {
+            totals.computeIfAbsent(key(groupBy, row.businessDate(), row.campaignId()), k -> new Totals())
+                    .addSpent(row.amount(), row.count());
         }
         for (ReserveSumRow row : pointLedgerRepository.sumReservedByBusinessDate(
                 ownerId, range.from(), range.to(), campaignId)) {
