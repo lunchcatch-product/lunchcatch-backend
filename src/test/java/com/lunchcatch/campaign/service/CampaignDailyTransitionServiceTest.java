@@ -20,6 +20,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.lunchcatch.campaign.entity.ActorType;
 import com.lunchcatch.campaign.entity.Campaign;
 import com.lunchcatch.campaign.repository.CampaignRepository;
+import com.lunchcatch.ops.scheduler.PartialStepFailureException;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +31,8 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 @ExtendWith(MockitoExtension.class)
 class CampaignDailyTransitionServiceTest {
@@ -93,6 +96,33 @@ class CampaignDailyTransitionServiceTest {
         verify(campaignStatusService).applyPendingDailyBudget(2L);
     }
 
+    /*
+     * 예산 변경은 일부만 실패해도 묶음을 멈춘다(#1544).
+     * 이어가면 점주가 낮춘 예산이 적용되지 않은 채 예전의 큰 예산으로 예약되고 과금된다.
+     */
+    @Test
+    @DisplayName("예산 적용의 실패는 묶음을 멈추되, 일시적 오류면 자동으로 다시 돌도록 원인을 남긴다(#1544)")
+    void 예산_적용의_실패는_묶음을_멈추고_원인을_남긴다() {
+        when(campaignRepository.findIdsWithPendingDailyBudget()).thenReturn(List.of(1L));
+        when(campaignStatusService.applyPendingDailyBudget(1L)).thenThrow(new CannotAcquireLockException("lock wait"));
+
+        assertThatThrownBy(() -> service.applyPendingDailyBudgets(BUSINESS_DATE))
+                .isExactlyInstanceOf(IllegalStateException.class)
+                .hasCauseInstanceOf(CannotAcquireLockException.class);
+    }
+
+    @Test
+    @DisplayName("DB 연결을 잃으면 남은 캠페인을 시도하지 않고 그 예외로 단계를 실패시킨다(#1544)")
+    void 연결을_잃으면_남은_캠페인을_시도하지_않는다() {
+        when(campaignRepository.findIdsToEnd(BUSINESS_DATE)).thenReturn(List.of(1L, 2L));
+        CannotCreateTransactionException disconnected = new CannotCreateTransactionException("연결이 끊겼다");
+        doThrow(disconnected).when(campaignStatusService).end(1L, ActorType.SYSTEM, BUSINESS_DATE);
+
+        assertThatThrownBy(() -> service.endExpired(BUSINESS_DATE)).isSameAs(disconnected);
+
+        verify(campaignStatusService, never()).end(2L, ActorType.SYSTEM, BUSINESS_DATE);
+    }
+
     @Test
     @DisplayName("집행 기간이 끝난 캠페인을 SYSTEM 행위자로 하나씩 종료한다")
     void 집행_기간이_끝난_캠페인을_종료한다() {
@@ -134,7 +164,7 @@ class CampaignDailyTransitionServiceTest {
                 .when(campaignStatusService).endExpiredScheduled(6L, BUSINESS_DATE);
 
         assertThatThrownBy(() -> service.endExpired(BUSINESS_DATE))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(PartialStepFailureException.class)
                 .hasMessageContaining("END_EXPIRED").hasMessageContaining("failedCount=1");
 
         verify(campaignStatusService).endExpiredScheduled(7L, BUSINESS_DATE);
@@ -158,7 +188,7 @@ class CampaignDailyTransitionServiceTest {
                 .when(campaignStatusService).end(1L, ActorType.SYSTEM, BUSINESS_DATE);
 
         assertThatThrownBy(() -> service.endExpired(BUSINESS_DATE))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(PartialStepFailureException.class)
                 .hasMessageContaining("END_EXPIRED").hasMessageContaining("failedCount=1");
 
         verify(campaignStatusService).end(2L, ActorType.SYSTEM, BUSINESS_DATE);
@@ -230,7 +260,7 @@ class CampaignDailyTransitionServiceTest {
         logger.addAppender(logs);
 
         try {
-            assertThatThrownBy(() -> service.startScheduled(BUSINESS_DATE)).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> service.startScheduled(BUSINESS_DATE)).isInstanceOf(PartialStepFailureException.class);
         } finally {
             logger.detachAppender(logs);
         }
@@ -274,7 +304,7 @@ class CampaignDailyTransitionServiceTest {
                 .when(campaignStatusService).revertToDraftIfUnreviewed(10L);
 
         assertThatThrownBy(() -> service.startScheduled(BUSINESS_DATE))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(PartialStepFailureException.class)
                 .hasMessageContaining("START_SCHEDULED").hasMessageContaining("failedCount=1");
 
         verify(campaignStatusService, never()).activate(eq(10L), any());
@@ -321,7 +351,7 @@ class CampaignDailyTransitionServiceTest {
                 .when(campaignStatusService).activate(10L, BUSINESS_DATE);
 
         assertThatThrownBy(() -> service.startScheduled(BUSINESS_DATE))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(PartialStepFailureException.class)
                 .hasMessageContaining("START_SCHEDULED").hasMessageContaining("failedCount=1");
 
         verify(campaignStatusService).activate(11L, BUSINESS_DATE);
@@ -335,7 +365,7 @@ class CampaignDailyTransitionServiceTest {
                 .when(campaignStatusService).end(1L, ActorType.SYSTEM, BUSINESS_DATE);
 
         assertThatThrownBy(() -> service.endExpired(BUSINESS_DATE))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(PartialStepFailureException.class)
                 .hasMessageContaining("END_EXPIRED").hasMessageContaining("failedCount=1");
 
         verify(campaignStatusService).end(2L, ActorType.SYSTEM, BUSINESS_DATE);
@@ -352,7 +382,7 @@ class CampaignDailyTransitionServiceTest {
                 .when(campaignStatusService).activate(10L, BUSINESS_DATE);
 
         assertThatThrownBy(() -> service.startScheduled(BUSINESS_DATE))
-                .isInstanceOf(IllegalStateException.class)
+                .isInstanceOf(PartialStepFailureException.class)
                 .hasMessageContaining("START_SCHEDULED").hasMessageContaining("failedCount=1");
 
         verify(campaignStatusService).activate(11L, BUSINESS_DATE);
