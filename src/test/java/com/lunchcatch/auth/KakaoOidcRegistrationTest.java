@@ -2,6 +2,8 @@ package com.lunchcatch.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.lunchcatch.global.config.HttpClientLatencyHistogramHandler;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientAutoConfiguration;
@@ -11,6 +13,7 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.reactive.function.client.WebClient;
 
 /*
  * 카카오 등록 정보가 application.yml 의 값으로만 만들어지는지 본다.
@@ -48,14 +51,16 @@ class KakaoOidcRegistrationTest {
     }
 
     @Test
-    void 토큰_검증기는_설정에_적은_서명_키_주소와_발급자로_만들어진다() {
-        runner.run(context -> {
-            KakaoOidcConfig config = new KakaoOidcConfig();
-            ReflectionTestUtils.setField(config, "kakaoIssuerUri", context.getEnvironment().getProperty("kakao.issuer"));
-
-            JwtDecoder decoder = config.kakaoJwtDecoder(context.getBean(ClientRegistrationRepository.class));
-
-            assertThat(decoder).isNotNull();
-        });
+    void 토큰_검증기_빈은_설정의_발급자를_주입받아_외부_조회_없이_만들어진다() {
+        runner.withBean(WebClient.Builder.class, WebClient::builder)
+                .withBean(HttpClientLatencyHistogramHandler.class,
+                        () -> new HttpClientLatencyHistogramHandler(new SimpleMeterRegistry()))
+                .withUserConfiguration(KakaoOidcConfig.class)
+                .run(context -> {
+                    assertThat(context).hasSingleBean(JwtDecoder.class);
+                    // 스프링이 @Value 로 넣은 값이다. 키가 바뀌거나 값이 달라지면 여기서 드러난다
+                    assertThat(ReflectionTestUtils.getField(context.getBean(KakaoOidcConfig.class), "kakaoIssuerUri"))
+                            .isEqualTo("https://kauth.kakao.com");
+                });
     }
 }
