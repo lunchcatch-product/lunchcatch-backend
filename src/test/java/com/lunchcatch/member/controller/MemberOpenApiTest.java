@@ -28,6 +28,7 @@ import org.springdoc.core.properties.SpringDocConfigProperties;
 import org.springdoc.webmvc.core.configuration.SpringDocWebMvcConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientAutoConfiguration;
 import org.springframework.boot.security.oauth2.client.autoconfigure.servlet.OAuth2ClientWebSecurityAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -36,7 +37,9 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-@WebMvcTest(excludeAutoConfiguration = OAuth2ClientWebSecurityAutoConfiguration.class, properties = {
+// OAuth2ClientAutoConfiguration 도 뺀다. 넣어 두면 application.yml 의 카카오 issuer-uri 로 컨텍스트를 띄울 때 OIDC 설정 문서를 외부에서 받아 오고, 그 호출이 시간 초과면 이 테스트가 모두 실패한다
+@WebMvcTest(excludeAutoConfiguration = {OAuth2ClientAutoConfiguration.class,
+        OAuth2ClientWebSecurityAutoConfiguration.class}, properties = {
         "spring.profiles.active=test",
         "springdoc.api-docs.path=/v3/api-docs",
         "springdoc.packages-to-scan=com.lunchcatch.member.controller"
