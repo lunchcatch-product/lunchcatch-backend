@@ -6,7 +6,7 @@
 | 근거 | 기준 |
 |---|---|
 | 요구사항 | 명세서 기능 FR-027, FR-064~FR-068, FR-071~FR-073, FR-089, FR-093~FR-094, FR-096~FR-097. 비즈니스 규칙의 공정성 절 |
-| 저장 구조 | `db/migration/adserving/` 의 `V1`, `V2`: `ad_candidate`, `serve_log`, `impression_log`, `swipe_log`, `wishlist`, `feed_filter`, `feed_filter_category`, `feed_visit_daily`. 공통 DDL 규약은 같은 폴더의 `migration.md` |
+| 저장 구조 | `db/migration/adserving/` 의 `V1` ~ `V20`: `ad_candidate`, `serve_log`, `impression_log`, `swipe_log`, `wishlist`, `feed_filter`, `feed_filter_category`, `feed_visit_daily`. 공통 DDL 규약은 `src/main/resources/db/migration/migration.md` |
 | 설계 | `../../architecture/런치캐치_도메인_구조와_의존성_설계.md` 1.3, 2.2, 2.4 |
 
 ## 목록과 요구사항 ID
