@@ -152,9 +152,14 @@ spring:
             authorization-grant-type: authorization_code
             redirect-uri: "${KAKAO_REDIRECT_URI:http://localhost:5173/oauth/callback}"
             scope: openid,profile_nickname,profile_image
+        # issuer-uri 를 두지 않는다. 두면 스프링이 컨텍스트를 띄울 때 카카오의 OIDC 설정 문서를 외부에서 받아 와
+        # 응답이 늦거나 막히면 서버가 뜨지 못한다. 그래서 주소를 직접 적고, 카카오가 주소를 바꾸면 여기를 고친다(#164).
+        # 서명 키는 로그인 때 처음 받아 온다. 검증에 쓰는 발급자는 아래 kakao.issuer 가 갖는다
         provider:
           kakao:
-            issuer-uri: https://kauth.kakao.com
+            authorization-uri: https://kauth.kakao.com/oauth/authorize
+            token-uri: https://kauth.kakao.com/oauth/token
+            jwk-set-uri: https://kauth.kakao.com/.well-known/jwks.json
             user-info-uri: https://kapi.kakao.com/v1/oidc/userinfo
             user-name-attribute: sub
 
@@ -371,6 +376,7 @@ jwt:
     secure: "${JWT_COOKIE_SECURE:false}"
 
 kakao:
+  issuer: https://kauth.kakao.com
   app-id: "${KAKAO_APP_ID}"
   admin-key: "${KAKAO_ADMIN_KEY}"
 
