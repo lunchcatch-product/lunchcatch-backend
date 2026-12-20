@@ -28,9 +28,9 @@ import org.springframework.web.reactive.function.client.WebClient;
 //
 // client-id/token-uri/jwks-uri 같은 값은 여기서 새로 안 적고 ClientRegistrationRepository
 // (application.yml의 spring.security.oauth2.client.* 설정을 스프링이 이미 파싱해둔 것)에서
-// 그대로 가져다 쓴다 — 중복 설정을 피하기 위함이다. issuer-uri만 줘도 스프링이 기동 시 카카오의
-// OIDC discovery 문서(/.well-known/openid-configuration)를 읽어 token-uri/jwks-uri를
-// 자동으로 채워 넣는다.
+// 그대로 가져다 쓴다 — 중복 설정을 피하기 위함이다. 그 주소들은 application.yml에 직접 적는다.
+// issuer-uri를 주면 스프링이 기동 시 카카오의 OIDC discovery 문서를 외부에서 읽어, 응답이 늦으면
+// 서버가 뜨지 못한다. 그래서 두지 않는다(#164).
 @Configuration
 public class KakaoOidcConfig {
 
@@ -38,10 +38,8 @@ public class KakaoOidcConfig {
     static final String KAKAO_AUTH_HOST = "kauth.kakao.com";
     static final String KAKAO_API_HOST = "kapi.kakao.com";
 
-    // ClientRegistration.ProviderDetails에도 issuer-uri를 꺼내는 방법이 있지만, application.yml에
-    // 이미 우리가 적어둔 값(spring.security.oauth2.client.provider.kakao.issuer-uri)을 그대로
-    // 주입받는 편이 API 버전에 덜 민감하다.
-    @Value("${spring.security.oauth2.client.provider.kakao.issuer-uri}")
+    // id_token의 iss를 비교할 발급자다. issuer-uri를 두지 않으므로 application.yml의 kakao.issuer를 읽는다.
+    @Value("${kakao.issuer}")
     private String kakaoIssuerUri;
 
     @Bean
