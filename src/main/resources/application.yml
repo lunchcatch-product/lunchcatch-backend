@@ -242,7 +242,7 @@ lunchcatch:
         "[coupon.issue]": 1s
         "[coupon.issue-recovery]": 1s
         "[coupon.sold-out-notification]": 6s
-      # 실행 한 번이 끝나야 하는 시간이다. 아래 job 에 따로 적지 않은 작업에 쓴다
+      # 실행 한 번이 끝나야 하는 시간이다. 아래 job 에 따로 적지 않은 작업(하루 한 번이나 1시간마다 돈다)이 10분을 넘기면 이상 신호로 본다
       job-default: 10m
       # 키는 작업 타이머의 scheduler 꼬리표다. 값은 그 도메인 설계서 10장의 마감을 시작에서 잰 시간으로 옮긴다
       job:
