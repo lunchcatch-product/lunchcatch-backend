@@ -260,15 +260,21 @@ tasks.named('jar') {
  * 환경에 이미 AWS 자격이나 프로필이 있으면 덮지 않고, S3_ENDPOINT 를 로컬이 아닌 주소로 돌려 실제 AWS 를 부를 때도 주지 않는다.
  * local 프로필일 때만 준다. 프로필을 지정하지 않으면 local 이다. 다른 프로필로 띄우면 S3_ENDPOINT 가 비어 있어도 실제 AWS 를 부르므로
  * 개발 PC 의 ~/.aws 자격을 가짜 값이 덮지 않게 한다.
+ * 프로필은 스프링이 읽는 순서대로 --args 의 --spring.profiles.active, -D 시스템 속성, SPRING_PROFILES_ACTIVE 환경 변수에서 고른다.
+ * --args 는 실행 직전에야 채워지므로 doFirst 에서 판정한다.
  */
 tasks.named('bootRun') {
-    def s3Endpoint = System.getenv('S3_ENDPOINT') ?: ''
-    def activeProfiles = (System.getenv('SPRING_PROFILES_ACTIVE') ?: 'local').split(',')*.trim()
-    def isLocalProfile = activeProfiles.contains('local')
-    def isLocalS3 = s3Endpoint.isEmpty() || s3Endpoint.startsWith('http://127.0.0.1') || s3Endpoint.startsWith('http://localhost')
-    if (isLocalProfile && isLocalS3 && !System.getenv('AWS_ACCESS_KEY_ID') && !System.getenv('AWS_PROFILE')) {
-        environment 'AWS_ACCESS_KEY_ID', 'local'
-        environment 'AWS_SECRET_ACCESS_KEY', 'local'
+    doFirst {
+        def profileFromArgs = args.findResult { it.startsWith('--spring.profiles.active=') ? it.substring('--spring.profiles.active='.length()) : null }
+        def profileFromProperty = jvmArgs.findResult { it.startsWith('-Dspring.profiles.active=') ? it.substring('-Dspring.profiles.active='.length()) : null }
+        def profileSpec = profileFromArgs ?: profileFromProperty ?: System.getenv('SPRING_PROFILES_ACTIVE') ?: 'local'
+        def isLocalProfile = profileSpec.split(',')*.trim().contains('local')
+        def s3Endpoint = System.getenv('S3_ENDPOINT') ?: ''
+        def isLocalS3 = s3Endpoint.isEmpty() || s3Endpoint.startsWith('http://127.0.0.1') || s3Endpoint.startsWith('http://localhost')
+        if (isLocalProfile && isLocalS3 && !System.getenv('AWS_ACCESS_KEY_ID') && !System.getenv('AWS_PROFILE')) {
+            environment 'AWS_ACCESS_KEY_ID', 'local'
+            environment 'AWS_SECRET_ACCESS_KEY', 'local'
+        }
     }
 }
 
