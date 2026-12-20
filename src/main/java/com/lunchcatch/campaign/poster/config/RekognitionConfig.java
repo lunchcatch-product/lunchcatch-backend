@@ -4,6 +4,7 @@ import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.http.apache5.Apache5HttpClient;
 import software.amazon.awssdk.regions.Region;
@@ -25,6 +26,7 @@ public class RekognitionConfig {
     private static final Duration CONNECTION_TIMEOUT = Duration.ofSeconds(1);
 
     @Bean
+    @Profile("!local")
     public RekognitionClient rekognitionClient(@Value("${s3.region}") String region) {
         return RekognitionClient.builder()
                 .region(Region.of(region))
