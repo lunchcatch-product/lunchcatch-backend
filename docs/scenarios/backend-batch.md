@@ -182,8 +182,8 @@
 | B-229 | 준비 대상 없음 | 같은 실행 | COUPON_PREPARE | - | 기간 안 캠페인 없음 | SUCCESS processed_count=0 | 03:00 |
 | B-230 | 준비 데이터 오류 | 매장 없음, 메뉴 없음, 메뉴 매장 불일치, 스냅샷 검증 실패 | COUPON_PREPARE | IllegalStateException/IllegalArgumentException | 잘못된 캠페인 1건 | 그 캠페인 트랜잭션 롤백, 앞 회차는 커밋 유지, 30초/1분 뒤 전체 재시도 2회(완료 회차 건너뜀), 계속 실패하면 FAILED | 03:00 |
 | B-231 | 준비 후보 10,000건 초과 | 후보 조회 | COUPON_PREPARE | IllegalStateException | servable 캠페인 10,001건 이상 | 재시도 후 FAILED | 03:00 |
-| B-435 | 준비가 캠페인 시작을 기다림 | cron 0 */10 3-9, 09:00 전 | COUPON_PREPARE | COUPON_PREPARE_WAITING 로그 | CAMPAIGN_START_SCHEDULED(D) 가 SUCCESS 아님(묶음 실패, 늦은 시작) | claim 안 함, 회차 없음. 시작 단계가 성공한 뒤 첫 주기에 claim 하고 B-223 대로 준비 | 03:00 ~ 08:50 |
-| B-436 | 준비가 캠페인 시작 없이 돎 | 09:00 이후 첫 주기 | COUPON_PREPARE | COUPON_PREPARE_WITHOUT_CAMPAIGN_START 경고 로그 | CAMPAIGN_START_SCHEDULED(D) 가 여전히 SUCCESS 아님 | claim 뒤 B-223 대로 준비, 그때 ACTIVE/PAUSED 인 캠페인만 회차 생성. 뒤에 시작한 캠페인은 그날 회차 없음 | 09:00 이후 |
+| B-438 | 준비가 캠페인 시작을 기다림 | cron 0 */10 3-9, 09:00 전 | COUPON_PREPARE | COUPON_PREPARE_WAITING 로그 | CAMPAIGN_START_SCHEDULED(D) 가 SUCCESS 아님(묶음 실패, 늦은 시작) | claim 안 함, 회차 없음. 시작 단계가 성공한 뒤 첫 주기에 claim 하고 B-223 대로 준비 | 03:00 ~ 08:50 |
+| B-439 | 준비가 캠페인 시작 없이 돎 | 09:00 이후 첫 주기 | COUPON_PREPARE | COUPON_PREPARE_WITHOUT_CAMPAIGN_START 경고 로그 | CAMPAIGN_START_SCHEDULED(D) 가 여전히 SUCCESS 아님 | claim 뒤 B-223 대로 준비, 그때 ACTIVE/PAUSED 인 캠페인만 회차 생성. 뒤에 시작한 캠페인은 그날 회차 없음 | 09:00 이후 |
 | B-232 | 준비 세대 불일치 | 다른 서버가 이어받은 뒤 낡은 시도 | COUPON_PREPARE | attempt no longer current | owner 또는 attempt_no 변경 | assertCurrentAttempt 예외로 그 트랜잭션 롤백, 낡은 시도는 행을 닫지 못함 | 03:00 |
 
 ## 04:00

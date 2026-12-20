@@ -88,7 +88,7 @@
   손대지 않는다
 - **점주 상태(`ACTIVE`)는 `#244`와 같은 방식(`OwnerStatusQuery`)으로 확인한다.** 이
   엔드포인트에도 같은 이유(도메인 경계)가 적용된다
-- **`ACTIVE`에서 바꾼 하루 예산은 다음 영업일 00:00부터 적용된다(V51 45행, 102행
+- **`ACTIVE`에서 바꾼 하루 예산은 다음 영업일 00:00부터 적용된다(명세서 FR-042, FR-099
   스케줄러).** 바뀐 값은 `Campaign.pendingDailyBudget`에 두고, 00:00 `CampaignPendingBudgetJob`
   (`@Order(35)`)이 ACTIVE 이고 예약 값이 있는 캠페인마다 행 잠금 아래에서 상태를 다시 확인한 뒤
   `dailyBudget`으로 옮기고 예약 값을 비운다. `pause()`는 `pendingDailyBudget`을 지우지 않으므로
@@ -97,10 +97,10 @@
   전 값)을 돌려주고 `pendingDailyBudget`은 노출하지 않는다. 예약 값 컬럼은 양수만 허용하는
   `chk_campaign_pending_daily_budget` CHECK 를 갖는다(`V13__campaign_pending_daily_budget.sql`)
 - **`pendingDailyBudget`은 `pause()`에서 지우지 않고 `end()`에서만 지운다.** 중단은 "끝"이 아니라
-  "잠깐 멈춤"이라 그 사이 재개되면(NO_POINTS 충전 재개 등, V51 51·49행) 점주가 걸어 둔 예약 값이 남아
+  "잠깐 멈춤"이라 그 사이 재개되면(NO_POINTS 충전 재개 등, 명세서 FR-048, FR-046) 점주가 걸어 둔 예약 값이 남아
   있어야 한다. `end()`는 되돌릴 수 없는 종료라 더 쓸 일이 없는 값을 지운다(`Campaign`의 `pause`/`end`
   블록 주석 참고)
-- **"추천 하루 예산"과 "예상 노출 범위"(V51 45행 H45)는 이 API의 범위 밖이다.** 광고
+- **"추천 하루 예산"과 "예상 노출 범위"(명세서 FR-042 의 세부 사항)는 이 API의 범위 밖이다.** 광고
   서빙이 매일 00:00 배치로 집계해 넘기는 값이 있어야 계산할 수 있어, 저장·검증만 하는 이
   API와는 다른 기능이다
 - **본인 소유 확인은 `campaignRepository.findByIdForUpdate(campaignId)`(비관 잠금)로
@@ -118,7 +118,7 @@
   않으면 `CAMPAIGN-006`(업무 규칙)이다. `ACTIVE`에서 `startDate`/`endDate` 중 하나라도 오면 값이
   같아도 `CAMPAIGN-006`이고, `DRAFT`도 `ACTIVE`도 아닌 상태(`SCHEDULED`/`PAUSED`/`ENDED`)에서
   예산·기간 필드가 오면 역시 `CAMPAIGN-006`이다. 집행 기간 필드를 `ACTIVE`에서 조용히 무시하지 않고
-  거부하는 것은 V51 45행이 "집행 기간은 활성화 이후 바꿀 수 없다"고 규정하기 때문이며, 의도치 않은
+  거부하는 것은 명세서 FR-042 가 "집행 기간은 활성화 이후 바꿀 수 없다"고 규정하기 때문이며, 의도치 않은
   변경 시도를 프론트가 바로 알 수 있게 한다(`#312`)
 - **최소 하루 예산은 요구사항명세서 [H27]의 1,000포인트를 그대로 쓴다.**
   `ops.contract.PlatformSettingQueryService.getMinDailyBudget()`을 새로 추가해

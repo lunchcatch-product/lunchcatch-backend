@@ -20,7 +20,7 @@ LunchCatch 의 구현 코드가 실제로 하는 일을 시나리오로 모두 �
 | [user.md](user.md) | 사용자 앱 (`apps/user`) | 289 (U-001 ~ U-289) |
 | [owner.md](owner.md) | 점주 앱 (`apps/owner`) | 258 (O-001 ~ O-266) |
 | [admin.md](admin.md) | 관리자 앱 (`apps/admin`) | 219 (A-001 ~ A-266) |
-| [backend.md](backend.md) | 화면 없는 백엔드의 엔드포인트 호출 대조, 오류 코드 대조, 아래 네 문서의 목록 | 422 (B-001 ~ B-431) |
+| [backend.md](backend.md) | 화면 없는 백엔드의 엔드포인트 호출 대조, 오류 코드 대조, 아래 네 문서의 목록 | 427 (B-001 ~ B-439) |
 | [backend-api.md](backend-api.md) | 화면이 부르지 않는 API, 웹훅 | 99 |
 | [backend-batch.md](backend-batch.md) | 시각마다 도는 배치, 쿠폰 시각 작업, 주기로 도는 워커, 배치 공통 | 226 |
 | [backend-auth.md](backend-auth.md) | 인증, 토큰, 역할 | 85 |
@@ -28,7 +28,7 @@ LunchCatch 의 구현 코드가 실제로 하는 일을 시나리오로 모두 �
 | [defects.md](defects.md) | 시나리오를 뽑으며 찾은 결함 | |
 | [demo.md](demo.md) | 2026-10-28 시연 핵심 시나리오와 고칠 결함 | 29 장면 |
 | [data.md](data.md) | 시나리오의 "필요한 데이터 상태" 를 묶은 데이터 묶음 257개 (기본 세계, 실행으로 만듦, 확인 전용) | |
-| [data-map.md](data-map.md) | 시나리오마다 쓰는 데이터 묶음 | 1,188 |
+| [data-map.md](data-map.md) | 시나리오마다 쓰는 데이터 묶음 | 1,193 |
 
 시나리오를 로컬에서 실제로 돌려 보려면 QA 에이전트를 쓴다. 준비와 부르는 법은 [QA 실행](../workflow/QA_실행.md) 에 있다.
 

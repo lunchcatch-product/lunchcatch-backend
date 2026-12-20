@@ -226,7 +226,7 @@ public class CampaignCouponConditionService {
 
     /*
      * 엔티티의 requireUsableTime은 end > start만 본다. 11:30~15:00 범위, 30분 단위,
-     * 최소 1시간 간격은 플랫폼이 정한 값(V51 43행)이라 서비스가 직접 검사한다
+     * 최소 1시간 간격은 플랫폼이 정한 값(명세서 FR-040)이라 서비스가 직접 검사한다
      * (campaign-api-design.md "usableTime 검증은 서비스 레이어에 둔다").
      */
     private void validateUsableTime(LocalTime usableStartTime, LocalTime usableEndTime) {
