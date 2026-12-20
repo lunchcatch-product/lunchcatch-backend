@@ -26,7 +26,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 
 /*
- * 포스터 이미지의 크기와 이미지 속 글자를 잰다(명세서 57행, #535).
+ * 포스터 이미지의 크기와 이미지 속 글자를 잰다(명세서 FR-054, #535).
  * 외부 호출이 실패하거나 시간을 넘기면 예외를 올리지 않고 TOOL_FAILURE 로 돌려준다. 명세서가
  * 검수 도구 장애를 FAIL 로 정해서, 검수 서비스가 그 결과를 그대로 FAIL 사유로 옮기면 된다.
  *

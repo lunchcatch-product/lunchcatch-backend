@@ -311,7 +311,7 @@ coupon:
     image-size: "${COUPON_QR_IMAGE_SIZE:300}"
 
 campaign:
-  # 포스터 자동 검수 기준이다(명세서 29행 기본값, #535). 29행의 기준 관리가 생기면 DB 로 옮긴다.
+  # 포스터 자동 검수 기준이다(명세서 FR-026 기본값, #535). FR-026 의 기준 관리가 생기면 DB 로 옮긴다.
   moderation:
     max-text-ratio: "${CAMPAIGN_MODERATION_MAX_TEXT_RATIO:0.5}"
     min-image-width: "${CAMPAIGN_MODERATION_MIN_IMAGE_WIDTH:200}"

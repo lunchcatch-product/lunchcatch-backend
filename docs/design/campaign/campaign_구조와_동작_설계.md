@@ -282,7 +282,7 @@ sequenceDiagram
 
 ## 10. 배치
 
-00:00 묶음에 캠페인이 맡는 단계 넷을 `ops.scheduler.DailyJob`으로 등록한다(`#569`, `#838`, `#840`, 요구사항명세서 102행). 순서 값은 102행 단계 번호 × 10 이고 정산 단계(40~)보다 앞이다. 앞 단계가 실패하면 뒤 단계(정산)는 돌지 않는다. 종료(10)와 시작(20)은 캠페인 일부만 실패했으면 뒤 단계를 이어간다(`#1544`).
+00:00 묶음에 캠페인이 맡는 단계 넷을 `ops.scheduler.DailyJob`으로 등록한다([lc#569](https://github.com/lunch-catch/lc-backend/issues/569), [lc#838](https://github.com/lunch-catch/lc-backend/issues/838), [lc#840](https://github.com/lunch-catch/lc-backend/issues/840), 요구사항명세서 FR-099). 순서 값은 FR-099 단계 번호 × 10 이고 정산 단계(40~)보다 앞이다. 앞 단계가 실패하면 뒤 단계(정산)는 돌지 않는다. 종료(10)와 시작(20)은 캠페인 일부만 실패했으면 뒤 단계를 이어간다([lc#1544](https://github.com/lunch-catch/lc-backend/issues/1544)).
 
 | 순서 | 클래스 | 작업 이름 | 하는 일 |
 |---|---|---|---|

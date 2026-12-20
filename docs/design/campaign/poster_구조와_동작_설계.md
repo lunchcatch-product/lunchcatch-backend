@@ -24,9 +24,9 @@
 
 | 적을 것 | 내용 |
 |---|---|
-| 맡는 기능과 근거 | 포스터 자동 검수(명세서 57행, `#535`). 캠페인 ID 로 포스터를 검사해 `PASS`/`FAIL` 과 사유를 돌려주고 `poster_moderation_result` 에 남긴다 |
+| 맡는 기능과 근거 | 포스터 자동 검수(명세서 FR-054, [lc#535](https://github.com/lunch-catch/lc-backend/issues/535)). 캠페인 ID 로 포스터를 검사해 `PASS`/`FAIL` 과 사유를 돌려주고 `poster_moderation_result` 에 남긴다 |
 | 맡는 기능과 근거 | 포스터 생성 처리(FR-051, #44, #46). 생성 요청을 저장하고, 요청을 받은 API 서버가 커밋 뒤에 Codex CLI 로 배경 이미지를 만들어 포스터를 저장한다. 끝나지 않은 채 남은 요청은 배치 서버의 정리 작업이 실패로 끝낸다. 채택되지 않은 생성 이미지는 보관 기간이 지난 뒤 04:00 정리 작업이 S3 에서 지운다. 생성 건수와 시간, 재시도는 지표로 낸다 |
-| 맡지 않는 것과 그 소유 | 검수를 부르고 캠페인을 `DRAFT` 에서 `SCHEDULED` 로 바꾸는 일은 캠페인 활성화(47행)가 한다. 포스터 생성 요청과 조회 API 는 [`poster-api-design.md`](./poster-api-design.md) 가 가진다. 검수 기준을 바꾸는 관리(29행)는 범위 밖이다 |
+| 맡지 않는 것과 그 소유 | 검수를 부르고 캠페인을 `DRAFT` 에서 `SCHEDULED` 로 바꾸는 일은 캠페인 활성화(FR-044)가 한다. 포스터 생성 요청과 조회 API 는 [`poster-api-design.md`](./poster-api-design.md) 가 가진다. 검수 기준을 바꾸는 관리(FR-026)는 범위 밖이다 |
 
 이 문서는 검수, 생성 처리, 포스터와 생성 요청의 저장 구조를 다룬다. API 하나하나의 처리 순서와 그렇게 정한
 이유는 `poster-api-design.md`가 갖는다.
@@ -115,20 +115,20 @@ campaign/poster/
 |---|---|
 | DB 제약과 코드 검사 | `chk_poster_moderation_result`(FAIL 이면 사유 필수)를 `PosterModerationResult.fail()` 이 한 번 더 검사한다 |
 | 사유 형식 | `ModerationFailReason` 이름을 쉼표로 이어 `reason`(200자)에 넣는다. 예: `FORBIDDEN_EXPRESSION,TEXT_RATIO_EXCEEDED`. 코드 5개를 모두 이어도 200자를 넘지 않는다. 화면 문구는 코드를 받는 캠페인 활성화가 붙인다 |
-| 기준값 | 숫자 기준(텍스트 비율 0.5, 최소 가로·세로 200px)은 `application.yml` 의 `campaign.moderation.*` 에 두고 환경 변수로 바꾼다. 금지 표현은 `src/main/resources/campaign/moderation/forbidden-expressions.txt` 에 둔다. 29행의 기준 관리가 생기면 둘 다 DB 로 옮긴다 |
+| 기준값 | 숫자 기준(텍스트 비율 0.5, 최소 가로·세로 200px)은 `application.yml` 의 `campaign.moderation.*` 에 두고 환경 변수로 바꾼다. 금지 표현은 `src/main/resources/campaign/moderation/forbidden-expressions.txt` 에 둔다. FR-026 의 기준 관리가 생기면 둘 다 DB 로 옮긴다 |
 | 생성 요청 표 | `poster_generation` 은 `campaign_id`, `request_id`(64자), `status`, `food_image_keys`와 `venue_image_keys`(JSON 배열), `prompt`, `error_code`, `result_image_key`(255자, NULL 허용), `started_at`, `finished_at`, `created_at`, `updated_at` 을 갖는다. 유일 제약 `uk_poster_generation_request (campaign_id, request_id)`, 정리 작업이 오래된 끝나지 않은 요청을 찾는 `(status, created_at)` 인덱스, 캠페인의 끝나지 않은 요청을 찾는 `(campaign_id, status)` 인덱스를 둔다. `result_image_key` 는 성공한 요청이 만든 이미지의 S3 키이고, 포스터를 저장하는 같은 트랜잭션에서 남긴다. 실패한 요청과 이 열이 생기기 전의 요청은 NULL 이다. 보관 기간이 지나 정리 작업이 그 객체를 지우면 이 열도 NULL 로 비운다 |
 | 생성 이미지 | Codex 가 만든 PNG 를 `campaigns/{campaignId}/poster/generated/{generationId}-{시도 번호}.png` 에 그대로 저장하고, 포스터의 `image_object_key` 에 그 키를 넣는다. 사진을 끼우던 칸의 키가 생성 이미지의 키로 바뀌므로 검수와 조회는 그대로다. 생성 이미지의 키는 점주가 올린 사진으로 받지 않는다(`POSTER-019`). 포스터가 가리키지 않는 생성 이미지는 그 요청을 처리한 서버가 처리를 끝낼 때 바로 지운다. 글자가 나와 다시 만든 앞 시도와 실패로 끝난 요청의 이미지다. 저장 트랜잭션이 예외로 끝나면 커밋됐는지 알 수 없어 그 이미지는 지우지 않는다. 다시 생성해 포스터의 이미지가 바뀌어도 이전 생성 이미지는 그때 지우지 않는다. 그 이미지는 채택되지 않은 이미지가 되어 보관 기간(7일)을 둔 뒤 "10. 배치" 의 정리 작업이 지운다. 크기 상한은 아직 정하지 않았다 |
 | 템플릿 표 | 템플릿을 만들고 고르는 코드와 `template`, `template_version`, `template_quota` 표, `poster.template_id` 가 없다. campaign V20 이 템플릿으로 만든 옛 포스터와 그 검수 결과를 지우고 표와 열을 지운다. 그 캠페인은 포스터를 잃어 점주가 다시 생성해야 한다. 옛 포스터를 가리는 코드도 없어 다시 생성할 때와 쿠폰 조건이 바뀔 때 모든 포스터를 같은 경로로 다룬다. 이미 적용된 반복 마이그레이션 `R__team_templates.sql` 과 `R__templates_posters.sql` 은 지우거나 이름을 바꾸면 Flyway 검증이 막혀 이름은 그대로 두고 템플릿을 넣던 내용을 뺐다. 이력이 없는 DB 는 기본 세계 `V1` 이 템플릿 표를 읽어 돌 수 없어 건너뛰고 기준선에서 시작한다(#66 에서 임시로 정함) |
 
 ## 4. 판정 규칙
 
-| 기준(29행) | 판정 | 사유 코드 |
+| 기준(FR-026) | 판정 | 사유 코드 |
 |---|---|---|
 | 금지 표현 | 포스터 `title`, `slot_values` 의 텍스트 값, 이미지 속 글자(DetectText 의 `LINE`)에서 찾는다. 이미지 슬롯의 URL 과 HTML 태그, 속성은 보지 않는다 | `FORBIDDEN_EXPRESSION` |
 | 해상도 | 가로나 세로가 200px 보다 작으면 FAIL 이다 | `RESOLUTION_TOO_LOW` |
 | 텍스트 비율 | 글자 줄 상자의 면적 비율 합이 0.5 를 넘으면 FAIL 이다. 상자가 겹쳐 1 을 넘으면 1 로 자른다 | `TEXT_RATIO_EXCEEDED` |
 | 이미지 형식 | 이미지를 디코딩하지 못하면 FAIL 이다. Rekognition 은 부르지 않는다 | `IMAGE_UNREADABLE` |
-| 검수 도구 장애 | S3 읽기나 Rekognition 이 실패하거나 시간을 넘기면 FAIL 이다(57행) | `MODERATION_TOOL_FAILURE` |
+| 검수 도구 장애 | S3 읽기나 Rekognition 이 실패하거나 시간을 넘기면 FAIL 이다(FR-054) | `MODERATION_TOOL_FAILURE` |
 
 걸린 사유는 하나에서 멈추지 않고 모두 모은다. 점주가 한 번 고칠 때 전부 고칠 수 있게 하려는 것이다.
 
@@ -138,14 +138,14 @@ campaign/poster/
 
 ### 따로 검사하지 않는 것
 
-- **제목 길이(29행의 카드 제목 20자)**: 포스터 `title` 은 서버가 가게 이름으로 만들고 점주가 고칠 수 없다. 검사하면 점주가 고칠 방법이 없는 FAIL 이 생겨서 뺐다.
+- **제목 길이(FR-026 의 카드 제목 20자)**: 포스터 `title` 은 서버가 가게 이름으로 만들고 점주가 고칠 수 없다. 검사하면 점주가 고칠 방법이 없는 FAIL 이 생겨서 뺐다.
 - **전후 비교 이미지**: 서버 레이아웃의 `image` 슬롯은 하나다. 이미지 모델이 그 한 장 안에 전후 비교를 그릴 수는 있고 서버가 막지 못한다. 생성 지시에서 비교 구도를 쓰지 않게 한다.
 
 ## 5. 모듈 연결
 
 | 입구 | 부르는 쪽 |
 |---|---|
-| `PosterModerationService.moderate(campaignId)` | 캠페인 활성화(47행, `CampaignActivationService`) |
+| `PosterModerationService.moderate(campaignId)` | 캠페인 활성화(FR-044, `CampaignActivationService`) |
 | `PosterGenerationProcessor.dispatch(generationId)` | `PosterGenerationService`. 생성 요청을 커밋한 뒤 같은 서버에서 부른다 |
 | `PosterGenerationService.failUnfinished()` | `PosterGenerationCleanupJob`. 배치 서버의 스케줄러가 부른다 |
 | `PosterImageRetentionService.purge()` | `PosterImageRetentionJob`. 배치 서버의 스케줄러가 04:00 에 부르고, 멈춘 실행을 이어받은 서버와 관리자 수동 재실행도 부른다 |
@@ -284,7 +284,7 @@ API 요금이 들고, ChatGPT 로그인은 구독 플랜의 사용 한도 안에
 
 ## 9. 실패 처리
 
-외부 호출 실패와 타임아웃은 예외로 올리지 않고 `MODERATION_TOOL_FAILURE` 로 FAIL 한다(57행).
+외부 호출 실패와 타임아웃은 예외로 올리지 않고 `MODERATION_TOOL_FAILURE` 로 FAIL 한다(FR-054).
 기본 처리와 다른 이유는 [`campaign_장애_처리_설계.md`](./campaign_장애_처리_설계.md) 에 있다.
 포스터가 없으면 `POSTER-020` 을 그대로 올린다.
 

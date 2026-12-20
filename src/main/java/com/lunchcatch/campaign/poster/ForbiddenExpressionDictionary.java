@@ -13,7 +13,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
 /*
- * 포스터 자동 검수의 금지 표현 사전이다(명세서 29행, 57행, #535).
+ * 포스터 자동 검수의 금지 표현 사전이다(명세서 FR-026, FR-054, #535).
  * 서버가 뜰 때 리소스 파일을 UTF-8 로 한 번 읽는다. 파일이 없거나 비어 있으면 서버가 뜨지 않게 한다.
  * 금지 표현 없이 검수가 조용히 전부 통과하는 것을 막기 위해서다.
  *

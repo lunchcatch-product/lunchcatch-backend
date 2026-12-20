@@ -13,7 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /*
- * 00:00 묶음에서 진행 중인 캠페인의 가게 요약을 새 영업일 몫으로 만든다(#838, 요구사항명세서 102행).
+ * 00:00 묶음에서 진행 중인 캠페인의 가게 요약을 새 영업일 몫으로 만든다(#838, 요구사항명세서 FR-099).
  * 가게 요약은 영업일마다 한 행이라 하루 넘게 진행하는 캠페인은 날이 바뀌면 요약이 없어 가게 목록과 상세에서 사라진다.
  *
  * id 순으로 500건씩 읽어 청크마다 자기 트랜잭션에서 updateAll 로 저장한다(store 계약이 호출자의 쓰기 트랜잭션을

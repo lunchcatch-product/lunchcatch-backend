@@ -25,7 +25,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /*
- * 포스터 자동 검수다(명세서 57행, #535). 캠페인 활성화(47행)가 부르고, 결과로 캠페인 상태를 바꾸는
+ * 포스터 자동 검수다(명세서 FR-054, #535). 캠페인 활성화(FR-044)가 부르고, 결과로 캠페인 상태를 바꾸는
  * 일은 부르는 쪽이 한다. 설계와 그 근거는 docs/design/campaign/poster_구조와_동작_설계.md 에 있다.
  *
  * 트랜잭션을 걸지 않는다. 포스터 조회와 결과 저장은 저장소 호출마다 짧은 트랜잭션으로 끝나고,
