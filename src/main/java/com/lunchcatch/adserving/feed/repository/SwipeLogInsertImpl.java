@@ -9,7 +9,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-// 중복 저장을 PK 로 거부하되 예외로 깨지지 않도록 INSERT IGNORE 로 쓴다. JPA 의 persist 는 같은 키에서 제약 위반을 던진다.
+// 중복 저장을 uk_swipe_log_serve_member 로 거부하되 예외로 깨지지 않도록 INSERT IGNORE 로 쓴다. JPA 의 persist 는 같은 키에서 제약 위반을 던진다.
 @RequiredArgsConstructor
 class SwipeLogInsertImpl implements SwipeLogInsert {
 
@@ -25,7 +25,7 @@ class SwipeLogInsertImpl implements SwipeLogInsert {
     @Override
     public boolean insertIgnore(SwipeLog log) {
         Timestamp now = Timestamp.valueOf(LocalDateTime.now(clock));
-        return jdbcTemplate.update(INSERT, bytes(log.getId().getServeId()), log.getId().getMemberId(),
+        return jdbcTemplate.update(INSERT, bytes(log.getServeId()), log.getMemberId(),
                 log.getBusinessDate(), log.getCampaignId(), log.getCategoryCode(), log.getAction().name(),
                 Timestamp.valueOf(log.getOccurredAt()), now, now) == 1;
     }

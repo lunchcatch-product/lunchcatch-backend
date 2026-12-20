@@ -15,7 +15,7 @@ import com.lunchcatch.adserving.feed.repository.ServeRecordRepository;
 import com.lunchcatch.adserving.impression.dto.ImpressionRequest;
 import com.lunchcatch.adserving.impression.dto.ImpressionResponse;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
-import com.lunchcatch.adserving.impression.entity.ImpressionLogId;
+import com.lunchcatch.adserving.impression.entity.ImpressionKey;
 import com.lunchcatch.adserving.impression.entity.ImpressionValidity;
 import com.lunchcatch.adserving.impression.entity.InvalidReason;
 import com.lunchcatch.global.config.ClockConfig;
@@ -102,7 +102,7 @@ class ImpressionServiceTest {
             ImpressionResponse response = service.record(OTHER_MEMBER, request(999L));
 
             assertThat(response).isEqualTo(new ImpressionResponse(ImpressionValidity.INVALID, InvalidReason.NOT_OWNER));
-            assertThat(saved().getId()).isEqualTo(ImpressionLogId.of(SERVE_ID, OTHER_MEMBER));
+            assertThat(saved().key()).isEqualTo(new ImpressionKey(SERVE_ID, OTHER_MEMBER));
             // 불일치는 유효 노출에서만 센다
             assertThat(queued().campaignMismatch()).isFalse();
         }

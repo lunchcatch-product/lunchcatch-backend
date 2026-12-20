@@ -1,7 +1,7 @@
 # adserving 구조와 동작 설계
 
 광고 서빙 도메인의 구조와 동작을 적는다. 엔드포인트마다의 처리와 성능 목표는
-[`feed-api-design.md`](./feed-api-design.md) 가 갖는다. 지금은 `GET /v1/feed` 의 후보 선별(#236), 배정 규칙(#307), serve 기록과 서빙 로그(#315), `POST /v1/impressions`(#323), `POST /v1/swipes`(#379), `GET /v1/feed-filter`(#405), `PUT /v1/feed-filter`(#411), 분석으로 가는 퍼널 이벤트(#349), 쿠폰에 공개한 `WishlistQueryService` 와 `CandidateStateUpdater`(#163), 분석이 부르는 집계 조회(#350)까지 훑었다.
+[`feed-api-design.md`](./feed-api-design.md) 가 갖는다. 지금은 `GET /v1/feed` 의 후보 선별(#236), 배정 규칙(#307), serve 기록과 서빙 로그(#315), `POST /v1/impressions`(#323), `POST /v1/swipes`(#379), `GET /v1/feed-filter`(#405), `PUT /v1/feed-filter`(#411), 쿠폰에 공개한 `WishlistQueryService` 와 `CandidateStateUpdater`(#163), 분석이 부르는 집계 조회(#350)까지 훑었다.
 나머지 엔드포인트는 그 이슈가 이 문서를 채운다.
 
 ## 1. 범위
@@ -63,6 +63,8 @@ adserving/
 │   ├── AdservingStatsQueryService.java   분석의 집계 조회(#350)
 │   ├── CampaignImpressionStats.java
 │   ├── MemberInvalidImpressionCount.java
+│   ├── MemberWishCount.java       한 영업일에 회원 하나가 피드 카드에서 찜한 건수. 가게 상세에서 한 찜은 들어가지 않는다
+│   ├── SwipeAction.java
 │   └── CampaignMemberConcentration.java
 ├── engine/
 │   ├── AllocationOrder.java      배분 슬롯의 순서. 진행률 순과 신규 우선 노출 보정
@@ -101,6 +103,7 @@ adserving/
 │   └── repository/AdCandidateRepository.java
 ├── exclusion/
 │   └── repository/ExclusionRepository.java  Valkey. 스와이프와 가게 상세 찜, 찜 삭제가 쓰고 피드가 읽는다. 광고 서빙의 Valkey 저장소가 함께 쓰는 캐시 우회 지표 이름(`BYPASS_METRIC`)도 갖는다(#654)
+├── id/UuidV7.java                              UUIDv7(RFC 9562)을 만든다. 앞 48비트가 밀리초 시각이라 BINARY(16) 키로 저장하면 시간 순으로 쌓인다
 └── feed/
     ├── StoreAudienceCounter.java                    가게별 반경 안 대상 인원 세기. 계층 밖의 순수 계산
     ├── job/StoreAudienceJob.java                    00:00 묶음 90. 대상 인원을 세어 캠페인에 넘긴다
@@ -135,6 +138,10 @@ impression/
     ├── service/ImpressionService.java
     ├── service/ImpressionWriteBuffer.java           노출 저장 큐와 작업자. 응답 뒤 묶어 저장한다
     ├── service/QueuedImpression.java                판정을 마치고 저장을 기다리는 노출 1건
+    ├── service/ImpressionDispatchService.java       커밋된 유효 노출을 모아 정산에 넘긴다. 노출 요청은 정산을 부르지 않는다
+    ├── job/ImpressionDispatchJob.java               커밋된 유효 노출을 주기(기본 1초)마다 정산에 넘긴다. Valkey 점유로 배치 서버 한 대만 넘긴다
+    ├── repository/ImpressionDispatchRepository.java 정산에 넘길 유효 노출을 찾고 넘긴 결과를 노출 행에 적는다
+    ├── repository/DispatchLeaseRepository.java      노출 릴레이를 배치 서버 한 대만 돌리게 하는 Valkey 점유
     ├── service/AdservingStatsQueryServiceImpl.java  집계 조회 구현. 찜은 feed 의 SwipeLogRepository 로 센다
     ├── repository/ImpressionLogRepository.java      읽기는 JPA, 쓰기는 묶음 INSERT IGNORE, 집계는 네이티브 쿼리
     ├── job/LogRetentionJob.java                     매일 02:00. 묶음 밖 작업(StandaloneJob)으로 보관 기간이 지난 행을 지운다
@@ -149,7 +156,7 @@ impression/
 - `wishlist` 의 찜 목록 조회는 `engine` 의 당일 광고 후보에서 표시 값을 읽는다. 반대 방향은 없다.
 - 당일 이력은 스와이프와 가게 상세 찜, 찜 삭제가 함께 쓰고 피드가 읽어 `feed` 와 `wishlist` 밖의 `exclusion` 에 둔다. `wishlist` 가 `feed` 를 부르지 않게 하려는 것이다(#420). 오래 사는 찜 목록이 그날 단위의 피드에 기대지 않는다.
 - 당일 광고 후보가 아니라는 판정(`ADSERVING-004`)은 스와이프와 가게 상세 찜이 함께 써서 `engine` 의 `CandidateErrorCode` 가 갖는다(#420).
-- 입구는 HTTP 요청 여덟(`GET /v1/feed`, `POST /v1/impressions`, `POST /v1/swipes`, `GET`, `PUT /v1/feed-filter`, `GET`, `POST /v1/wishlist`, `DELETE /v1/wishlist/{campaignId}`)이다. 다른 도메인의 호출은 쿠폰이 부르는 `WishlistQueryService` 와 `CandidateStateUpdater` 둘(#163)과 analytics 가 부르는 `AdservingStatsQueryService`(#350)다. 이벤트는 캠페인의 상태 변경(#565)과 종료(#553) 둘이고, 스케줄은 00:00 묶음의 후보 적재(#582), 끝난 찜 정리(#553), 가게별 대상 인원 집계(#592) 셋과 02:00 보관 기간 삭제(#610)다.
+- 입구는 HTTP 요청 여덟(`GET /v1/feed`, `POST /v1/impressions`, `POST /v1/swipes`, `GET`, `PUT /v1/feed-filter`, `GET`, `POST /v1/wishlist`, `DELETE /v1/wishlist/{campaignId}`)이다. 다른 도메인의 호출은 쿠폰이 부르는 `WishlistQueryService` 와 `CandidateStateUpdater` 둘(#163)과 analytics 가 부르는 `AdservingStatsQueryService`(#350)다. 이벤트는 캠페인의 상태 변경(#565)과 종료(#553), 정산의 충전 재예약(`RechargeReservedListener`, #1540) 셋이고, 스케줄은 00:00 묶음의 후보 적재(#582), 끝난 찜 정리(#553), 가게별 대상 인원 집계(#592) 셋과 02:00 보관 기간 삭제(#610), 1시간마다의 후보 예산 갱신(`CandidateBudgetRefreshJob`, #837, #1540), 1초마다의 노출 릴레이(`ImpressionDispatchJob`)다.
 - 집계 조회의 구현은 노출을 주로 세서 `impression` 에 둔다. 찜은 `feed` 의 `swipe_log` 에서 센다.
 
 ### 규칙을 두는 곳
@@ -173,7 +180,7 @@ impression/
 | 같은 카드를 다시 넘길 때의 처리, 찜과 스와이프 기록과 당일 이력을 쓰는 순서 | `SwipeService` |
 | 필터를 저장하지 않은 회원의 기본값(전체 업종, 거리순) | `FeedFilterService`. 피드는 같은 기본값을 `FeedService` 에서 따로 정한다. 한 곳으로 모으지 않은 것은 #411 에서 임시로 정했다 |
 | 필터를 통째로 바꾸는 순서, 같은 업종이 두 번 올 때의 처리 | `FeedFilterService` |
-| 현재 유효한 찜의 기준(행이 있으면 유효) | `WishlistService` 의 `WishlistQueryService` 구현. 단건과 목록이 같은 기준을 쓴다(#163) |
+| 현재 유효한 찜의 기준(행이 있고 캠페인이 끝나지 않았으면 유효) | `WishlistService` 의 `WishlistQueryService` 구현. 단건과 목록이 같은 기준을 쓴다(#163) |
 | 소진을 다시 통보받을 때와 후보가 없을 때의 처리 | `CandidateStateUpdaterImpl` |
 | 서빙 가능 여부를 후보 상태로 바꾸는 규칙, 늦은 통보만 반영하는 규칙, 후보가 없을 때의 처리 | `CandidateStatusService` 와 `AdCandidateRepository.changeState` |
 | 고를 수 있는 업종 코드와 정렬 값 | `FeedFilterSaveRequest` 의 애노테이션. 업종 코드는 store 가 소유하고 `contract` 로 공개하지 않아 `store.category_code` 의 CHECK 와 같은 목록을 따로 둔다(#411 에서 임시로 정했다) |
@@ -186,26 +193,27 @@ impression/
 
 | 적을 것 | 결정 |
 |---|---|
-| 후보 조회 | 그날 후보 전체를 PK 의 앞 열(`business_date`)로 읽어 서버 메모리(`CandidateCache`)에 둔다. 요청마다 최대 탐색 반경(5000m)을 덮는 사각 범위와 상태(`SERVABLE`), 소진(`sold_out_at IS NULL`)으로 메모리에서 거른다. 나머지는 `FeedAssembler` 가 거른다. DB 를 위치로 읽지 않아 위치 인덱스를 두지 않는다(#73) |
+| 행의 식별자와 한 행의 기준 | 모든 테이블의 PK 는 `BIGINT AUTO_INCREMENT` 대리 키(`{테이블}_id`)이고 엔티티는 `BaseTimeEntity` 를 상속한다. 무엇이 한 행인지(같은 요청이 두 번 와도 한 행만 남기는 키)는 UNIQUE 가 갖는다. 업무 규칙이 바뀌어 한 행의 기준이 달라지면 UNIQUE 만 바꾸고 PK 와 엔티티의 식별자는 그대로 둔다. PK 가 시간순으로 붙어 무효 노출의 serve ID 가 행 본문을 흩지 않는다. 대신 노출, 서빙 로그, 스와이프는 행마다 UNIQUE 하나를 더 고친다(#156). 노출의 중복 키는 엔티티 밖의 `ImpressionKey` 로 들고 다닌다. `INSERT IGNORE` 가 새 PK 를 돌려주지 않아 묶음 저장이 새로 들어간 노출을 이 키로 가른다 |
+| 후보 조회 | 그날 후보 전체를 `uk_ad_candidate_date_campaign` 의 앞 열(`business_date`)로 읽어 서버 메모리(`CandidateCache`)에 둔다. 요청마다 최대 탐색 반경(5000m)을 덮는 사각 범위와 상태(`SERVABLE`), 소진(`sold_out_at IS NULL`)으로 메모리에서 거른다. 나머지는 `FeedAssembler` 가 거른다. DB 를 위치로 읽지 않아 위치 인덱스를 두지 않는다(#73) |
 | 업종 선호도 | `idx_swipe_member_date` 로 최근 30일의 찜을 업종별로 센다. 센 값은 영업일과 회원마다 Valkey 에 1일 동안 두고 피드는 그 캐시를 읽는다(#1042). DB 는 회원의 그날 첫 피드, 찜 스와이프 뒤의 첫 피드, Valkey 를 읽지 못한 때만 읽는다 |
-| 찜 목록 | `uk_wishlist_member_campaign`(`member_id`, `campaign_id`)의 앞 열로 회원의 찜을 읽고 `created_at`, `wishlist_id` 내림차순으로 정렬한다. 표시 값은 당일 광고 후보를 PK(`business_date`, `campaign_id`)의 IN 으로 한 번 더 읽어 붙인다. 후보 행이 있으면 상태와 소진은 보지 않는다(#416) |
-| 필터 업종 | `feed_filter_category` 를 PK(`member_id`, `category_code`)로 읽고 업종 코드 오름차순으로 돌려준다(#405). 순서 컬럼이 없어 고른 순서는 남지 않는다 |
+| 찜 목록 | `uk_wishlist_member_campaign`(`member_id`, `campaign_id`)의 앞 열로 회원의 찜을 읽고 `created_at`, `wishlist_id` 내림차순으로 정렬한다. 표시 값은 당일 광고 후보를 `uk_ad_candidate_date_campaign`(`business_date`, `campaign_id`)의 IN 으로 한 번 더 읽어 붙인다. 후보 행이 있으면 상태와 소진은 보지 않는다(#416) |
+| 필터 업종 | `feed_filter_category` 를 `uk_feed_filter_category_member_category`(`member_id`, `category_code`)로 읽고 업종 코드 오름차순으로 돌려준다(#405). 순서 컬럼이 없어 고른 순서는 남지 않는다 |
 | 필터 저장 | `feed_filter` 는 `INSERT ... ON DUPLICATE KEY UPDATE` 로 정렬을 넣거나 바꾸고, `feed_filter_category` 는 그 회원의 행을 지우고 다시 넣는다. 같은 업종이 두 번 오면 하나만 넣는다(#411 에서 임시로 정했다) |
 | 다른 도메인 데이터의 사본 | `ad_candidate` 는 00:00 의 캠페인과 가게 사본이다. 그날 안에서는 캠페인과 쿠폰의 통보로만 바뀐다. 정산의 그날 예약액과 단가(`reserved_amount`, `unit_price`, V5)는 5장의 시점에 덮는다. 둘 다 NULL 이면 아직 읽지 못한 것이고 0 이면 그날 계획이 없다(#837) |
 | 슬롯 이름표 | `serve_log`, `impression_log` 의 `slot_type` 은 닫힌 목록이 아니라 엔진이 붙인 이름표다(V6). CHECK 는 모양(대문자로 시작하고 대문자, 숫자, 밑줄)만 막는다. serve 기록이 콜론으로 값을 이어 이름표에 콜론이 들어가면 안 된다. 자리(`slot_position`)는 1 이상만 막고 상한은 피드 크기를 따른다 |
 | 배정 근거 | `serve_log` 가 카드마다 배정 때의 진행률(`progress_rate`, 신규 우선 보정 전, 예산을 읽지 못했으면 NULL), 관련성 점수(`relevance_score`), 엔진 버전(`engine_version`)을 남긴다(V7). 판정과 과금에는 쓰지 않고 배정 진단(FR-027)과 규칙 변경의 효과 비교에 쓴다. 엔진 버전은 `FeedAssembler.ENGINE_VERSION` 이고 배정 규칙을 바꾸는 PR 이 올린다. 열은 테이블을 복사하지 않고(INSTANT) 더했다 |
 | 쿠폰의 찜 조회 | `uk_wishlist_member_campaign`(`member_id`, `campaign_id`)으로 단건은 있는지만 보고, 목록은 앞 열로 그 회원의 `campaign_id` 만 읽는다. 캠페인별 회원 일괄 조회는 같은 키로 입력한 회원(500명까지)의 행만 읽는다(#578). 셋 다 `campaign_ended_at IS NULL` 인 행만 유효로 본다. 순서는 정하지 않는다(#163, #553) |
 | 끝난 캠페인의 찜 | 종료 표시는 `idx_wishlist_campaign` 으로 그 캠페인의 행 중 `campaign_ended_at` 이 비어 있는 것만 채운다. 정리는 `idx_wishlist_campaign_ended` 로 기준 시각 전에 끝난 행을 지운다(#553). 종료 이벤트 뒤에 들어온 찜은 찜 요청이 넣은 뒤 캠페인을 읽어 같은 표시를 부른다(#780) |
-| 소진 반영 | `ad_candidate` 의 PK(`business_date`, `campaign_id`)로 `sold_out_at IS NULL` 인 행만 바꾼다. 받은 소진 시각을 그대로 쓰고 부른 시각은 `updated_at` 에만 쓴다. 0행이면 PK 로 후보가 있는지 한 번 더 본다(#163) |
+| 소진 반영 | `ad_candidate` 의 `uk_ad_candidate_date_campaign`(`business_date`, `campaign_id`)로 `sold_out_at IS NULL` 인 행만 바꾼다. 받은 소진 시각을 그대로 쓰고 부른 시각은 `updated_at` 에만 쓴다. 0행이면 같은 키로 후보가 있는지 한 번 더 본다(#163) |
 | 집계를 세는 방식 | 그날 유효 노출 수는 `impression_log` 를 세지 않고 카운터를 읽는다. 틀리면 `impression_log` 에서 다시 센다. 분석의 집계 조회는 카운터를 읽지 않고 아래 "집계 조회의 귀속" 대로 원본을 센다 |
 | 집계 조회 | 노출은 `idx_imp_date_reason` 의 앞 열로 그날 행만 읽어 캠페인별로 한 번 훑는다. 판정, 사유, 슬롯을 같은 행들에서 세어 축끼리의 합이 맞는다. 시간대는 24칸이라 캠페인과 시로 묶는 쿼리를 따로 두고, 한 읽기 전용 트랜잭션에서 불러 같은 스냅샷을 본다(#498). 회원별 무효 노출은 그 인덱스의 두 열을 탄다. 유효 노출을 받은 회원 ID 는 `validity` 대신 `invalid_reason IS NULL` 로 걸러 같은 인덱스만 읽고 끝난다. 찜과 패스는 `idx_swipe_date`로 그날 `WISH`와 `PASS`를 각각 센다. 두 테이블을 조인하지 않고 서비스가 캠페인 ID 로 합친다 |
-| DB 제약으로 막을 것과 코드로 막을 것 | 같은 카드가 `serve_log` 에 두 번 들어가는 것은 PK(`serve_id`)와 `INSERT IGNORE` 로, 같은 날 두 번째 접속 위치는 PK(`business_date`, `member_id`)와 `INSERT IGNORE` 로 막는다. 같은 노출의 두 번째 저장은 `impression_log` 의 PK(`serve_id`, `member_id`)와 `INSERT IGNORE` 로, 같은 카드의 두 번째 스와이프는 `swipe_log` 의 같은 PK 로, 같은 캠페인의 두 번째 찜은 `uk_wishlist_member_campaign` 으로 막는다. 노출은 묶음을 넣은 뒤 같은 트랜잭션에서 그 키들의 `created_at` 을 읽어 그 노출을 받은 시각과 같은 행을 처음 저장으로 가른다. 배치 INSERT 가 행마다의 결과를 돌려주지 않아서다. 요청은 저장된 노출을 미리 읽지 않고(#1044) 같은 노출의 두 번째 저장은 PK 가 막는다 |
+| DB 제약으로 막을 것과 코드로 막을 것 | 같은 카드가 `serve_log` 에 두 번 들어가는 것은 `uk_serve_log_serve`(`serve_id`)와 `INSERT IGNORE` 로, 같은 날 두 번째 접속 위치는 `uk_feed_visit_daily_date_member`(`business_date`, `member_id`)와 `INSERT IGNORE` 로 막는다. 같은 노출의 두 번째 저장은 `uk_impression_log_serve_member`(`serve_id`, `member_id`)와 `INSERT IGNORE` 로, 같은 카드의 두 번째 스와이프는 `uk_swipe_log_serve_member` 로, 같은 캠페인의 두 번째 찜은 `uk_wishlist_member_campaign` 으로 막는다. 노출은 묶음을 넣은 뒤 같은 트랜잭션에서 그 키들의 `created_at` 을 읽어 그 노출을 받은 시각과 같은 행을 처음 저장으로 가른다. 배치 INSERT 가 행마다의 결과를 돌려주지 않아서다. 요청은 저장된 노출을 미리 읽지 않고(#1044) 같은 노출의 두 번째 저장은 UNIQUE 가 막는다 |
 | 이력 | 해당 없음. 당일 광고 후보의 `sold_out_at` 은 한 번만 채워지고 다시 바뀌지 않는다. `serve_log`, `feed_visit_daily`, `impression_log`, `swipe_log` 는 쌓기만 하고 고치지 않는다. `wishlist` 는 지울 때 행을 지우고, 캠페인이 끝나면 `campaign_ended_at` 을 한 번만 채운 뒤 3일 뒤 지운다 |
 
 ### MySQL 인덱스
 
 [인덱스 설계 가이드 8장](../인덱스_설계_가이드.md#8-설계서에-적는-표)의 형식으로 기본 키와 유일 제약을 포함한다.
-인덱스 목록은 [마이그레이션](../../../src/main/resources/db/migration/adserving/)의 V1 ~ V13을 기준으로 한다.
+인덱스 목록은 [마이그레이션](../../../src/main/resources/db/migration/adserving/)의 V1 ~ V20을 기준으로 한다.
 아래 쿼리는 각 인덱스로 읽도록 설계한 쿼리다. 운영 규모에서 실행 계획과 실제 크기를 측정한 결과는 아니다.
 
 크기는 다음 가정으로 계산한다. GB와 MB는 각각 10억 바이트와 100만 바이트다.
@@ -218,24 +226,31 @@ impression/
 
 | 테이블 | 인덱스와 열 | 사용하는 쿼리 | 인덱스 항목의 삽입 위치 | 보관 기간의 인덱스 크기 | 제거할 조건 |
 |---|---|---|---|---|---|
-| `ad_candidate` | `PRIMARY (business_date, campaign_id)` | `findByIdBusinessDate`로 캐시가 없거나 읽을 때 5초가 지났으면 그날 후보를 읽는다. 찜 조회와 상태·소진 통보는 날짜와 캠페인으로 읽거나 갱신한다. 하루 한 번 지난 후보를 지운다 | 순차 삽입. 새 영업일 범위 안에서는 캠페인 순서에 따라 분산된다 | 약 `8C × R × 2 B`. 후보 1만 개/일이면 `0.16R MB` | 제거하지 않는다. 날짜별 후보의 유일성과 갱신 대상을 보장한다 |
-| `feed_filter` | `PRIMARY (member_id)` | 필터 조회마다 `findById`로 읽는다. 피드는 필터 캐시가 없거나 읽지 못하면 조회한다. 저장마다 upsert로 같은 회원의 행을 갱신한다 | 분산 삽입 | 약 `F × R × 2 B`. 100만 행이면 `2R MB` | 제거하지 않는다. 회원별 필터 한 행을 보장한다 |
-| `feed_filter_category` | `PRIMARY (member_id, category_code)` | 필터 조회와 피드의 필터 캐시 미스마다 `findCategoryCodes`로 읽는다. 저장마다 `deleteAllByMemberId`로 지운 뒤 다시 넣는다 | 분산 삽입 | 약 `K × R × 2 B`. 100만 행이면 `2R MB` | 제거하지 않는다. 회원별 업종 중복을 막고 부모 필터를 참조하는 FK의 앞 열을 제공한다 |
-| `feed_visit_daily` | `PRIMARY (business_date, member_id)` | 하루 한 번 `forEachPointBetween`으로 D-7 ~ D-1의 위치를 읽어 대상 인원을 센다. 02:00에 지난 행을 1,000행씩 지운다. 첫 접속 중복은 INSERT IGNORE로 막는다 | 순차 삽입. 당일 범위 안에서는 회원별로 분산된다 | 약 `90,632 × R × 2 B`, 즉 `0.181R MB` | 제거하지 않는다. 회원의 영업일별 첫 위치 한 행을 보장한다 |
-| `impression_log` | `PRIMARY (serve_id, member_id)` | 노출 저장 묶음마다 키 목록의 `created_at`을 읽어 처음 저장한 행을 가른다. 릴레이는 처리한 키를 갱신한다 | 분산 삽입. 정상 UUIDv7도 지연 도착하며 무효 요청의 serve ID는 서버가 발급한 값이 아닐 수 있다 | 약 `223,747,750 × R × 2 B`, 즉 `0.447R GB` | 제거하지 않는다. 같은 회원의 같은 노출이 두 번 저장되는 것을 막는다 |
-| `impression_log` | `idx_imp_date_reason (business_date, invalid_reason)` | 일별 분석 호출마다 캠페인·시간·슬롯·회원별 노출을 센다. 유효 회원 목록도 날짜와 NULL 사유로 읽는다. 02:00에 지난 행을 1,000행씩 지운다 | 순차 삽입. 당일 범위 안에서는 사유와 serve ID에 따라 분산된다 | 항목 약 33B, 여유 2배로 약 14.8GB | 날짜별 집계와 유효 회원 조회가 원본을 읽지 않고 보관 기간 삭제도 다른 키 범위로 바뀌면 제거한다 |
-| `impression_log` | `idx_imp_dispatch (dispatched_at, created_at)` | 릴레이가 실행될 때 `findPending`으로 미발행 노출을 받은 순서대로 읽는다. 기본 실행 간격은 앞 실행 종료 뒤 1초다. `countPending`은 실행 중 간격을 두고 밀린 수를 센다 | 순차 삽입이 두 곳이다. 넘길 노출은 맨 앞의 NULL 범위에 `created_at` 순으로 넣고, 발행하면 지금 시각으로 키를 옮겨 인덱스 끝에 붙인다. 넘길 필요가 없는 노출은 받은 시각으로 인덱스 끝에 붙는다 | 항목 최대 약 45B, 여유 2배로 약 20.1GB. 발행이 끝난 행도 인덱스에 남는다 | 정산에 넘길 노출을 별도 저장소에서 읽고 밀린 수의 집계도 옮기면 제거한다 |
-| `serve_log` | `PRIMARY (serve_id)` | 읽는 쿼리는 없다. 저장 묶음마다 INSERT IGNORE의 중복 판정에 쓴다 | 순차 삽입(UUIDv7). 비동기 묶음의 도착 순서는 일부 뒤바뀔 수 있다 | 약 `223,747,750 × R × 1.5 B`, 즉 `0.336R GB` | 제거하지 않는다. 같은 카드의 중복 저장을 막는다 |
-| `serve_log` | `idx_serve_date (business_date)` | 02:00에 `deleteBusinessDateBefore`로 보관 기간이 지난 행을 1,000행씩 지운다 | 순차 삽입 | 항목 약 24B, 약 8.1GB | 삭제 쿼리가 영업일 경계를 보장하는 serve ID 범위로 바뀌면 제거한다 |
-| `swipe_log` | `PRIMARY (serve_id, member_id)` | 스와이프마다 `existsById`로 같은 카드를 이미 받았는지 먼저 읽는다. `INSERT IGNORE`의 중복 판정에도 쓴다 | 분산 삽입. 카드 발급 순서와 스와이프 순서가 다르다 | 약 `223,747,750 × R × 2 B`, 즉 `0.447R GB` | 제거하지 않는다. 회원이 같은 카드를 두 번 넘겨도 한 행만 남긴다 |
-| `swipe_log` | `idx_swipe_date (business_date)` | 일별 분석 호출마다 `countWishesByCampaign`과 `countPassesByCampaign`으로 캠페인별 찜·패스를 센다. `countWishesByMember`로 회원별 찜을 세고 `findSwipedMemberIds`로 중복 없는 스와이프 회원 ID를 읽는다. 02:00에 지난 행을 1,000행씩 지운다 | 순차 삽입. 같은 날에는 serve ID 순서에 따라 분산된다 | 항목 약 32B, 여유 2배로 약 14.3GB | 캠페인별 찜·패스와 회원별 찜·스와이프 회원 조회가 원본을 읽지 않고 보관 기간 삭제도 다른 키 범위로 바뀌면 제거한다 |
-| `swipe_log` | `idx_swipe_member_date (member_id, business_date)` | 회원의 30일 찜 캐시가 없거나 읽지 못하면 `countWishesByCategory`로 D-29 ~ D의 WISH를 업종별로 센다. 찜 스와이프 뒤에는 캐시를 지운다 | 분산 삽입 | 항목 약 32B, 여유 2배로 약 14.3GB | 30일 업종 선호도를 사전 집계하고 캐시를 잃어도 이 조회 없이 복구하면 제거한다 |
-| `wishlist` | `PRIMARY (wishlist_id)` | 단독으로 읽는 쿼리는 없다. 찜 삭제 등 행 변경 시 PK로 행을 식별한다 | 순차 삽입(AUTO_INCREMENT) | 약 `W × R × 1.5 B`. 100만 행이면 `1.5R MB` | 제거하지 않는다. 찜 행의 식별자다 |
+| `ad_candidate` | `PRIMARY (ad_candidate_id)` | 단독으로 읽는 쿼리는 없다. 보조 인덱스가 행을 찾아갈 때 쓴다 | 순차 삽입(AUTO_INCREMENT) | 약 `8C × R × 1.5 B`. 후보 1만 개/일이면 `0.12R MB` | 제거하지 않는다. 후보 행의 식별자다 |
+| `ad_candidate` | `uk_ad_candidate_date_campaign (business_date, campaign_id)` | `findByBusinessDate`로 캐시가 없거나 읽을 때 5초가 지났으면 그날 후보를 읽는다. 찜 조회와 상태·소진 통보는 날짜와 캠페인으로 읽거나 갱신한다. 하루 한 번 지난 후보를 지운다. 적재의 `ON DUPLICATE KEY UPDATE` 도 이 키로 걸린다 | 순차 삽입. 새 영업일 범위 안에서는 캠페인 순서에 따라 분산된다 | 항목 약 24B, 약 `8C × 48 B`. 후보 1만 개/일이면 약 3.8MB | 제거하지 않는다. 날짜별 후보의 유일성과 갱신 대상을 보장한다 |
+| `feed_filter` | `PRIMARY (feed_filter_id)` | 단독으로 읽는 쿼리는 없다 | 순차 삽입(AUTO_INCREMENT) | 약 `F × R × 1.5 B`. 100만 행이면 `1.5R MB` | 제거하지 않는다. 필터 행의 식별자다 |
+| `feed_filter` | `uk_feed_filter_member (member_id)` | 필터 조회마다 `findByMemberId`로 읽는다. 피드는 필터 캐시가 없거나 읽지 못하면 조회한다. 저장마다 upsert로 같은 회원의 행을 갱신한다. `feed_filter_category` 의 FK 가 가리킨다 | 분산 삽입 | 항목 약 21B, 약 `F × 42 B`. 100만 행이면 약 42MB | 제거하지 않는다. 회원별 필터 한 행을 보장하고 FK 의 대상이다 |
+| `feed_filter_category` | `PRIMARY (feed_filter_category_id)` | 단독으로 읽는 쿼리는 없다 | 순차 삽입(AUTO_INCREMENT) | 약 `K × R × 1.5 B`. 100만 행이면 `1.5R MB` | 제거하지 않는다. 업종 행의 식별자다 |
+| `feed_filter_category` | `uk_feed_filter_category_member_category (member_id, category_code)` | 필터 조회와 피드의 필터 캐시 미스마다 `findCategoryCodes`로 읽는다. 저장마다 `deleteAllByMemberId`로 지운 뒤 다시 넣는다 | 분산 삽입 | 항목 약 `21 + L` B(`L` 은 업종 코드의 평균 길이), 약 `K × (21 + L) × 2 B` | 제거하지 않는다. 회원별 업종 중복을 막고 부모 필터를 참조하는 FK의 앞 열을 제공한다 |
+| `feed_visit_daily` | `PRIMARY (feed_visit_daily_id)` | 단독으로 읽는 쿼리는 없다 | 순차 삽입(AUTO_INCREMENT) | 약 `90,632 × R × 1.5 B`, 즉 `0.136R MB` | 제거하지 않는다. 접속 위치 행의 식별자다 |
+| `feed_visit_daily` | `uk_feed_visit_daily_date_member (business_date, member_id)` | 하루 한 번 `forEachPointBetween`으로 D-7 ~ D-1의 범위를 읽고 위치는 행에서 읽어 대상 인원을 센다. 02:00에 지난 행을 1,000행씩 지운다. 첫 접속 중복은 INSERT IGNORE로 막는다 | 순차 삽입. 당일 범위 안에서는 회원별로 분산된다 | 항목 약 24B, 약 `90,632 × 48 B`, 즉 약 4.4MB | 제거하지 않는다. 회원의 영업일별 첫 위치 한 행을 보장한다 |
+| `impression_log` | `PRIMARY (impression_log_id)` | 릴레이가 `findPending` 으로 읽은 PK 로 넘긴 표시와 실패 표시를 갱신한다 | 순차 삽입(AUTO_INCREMENT). 무효 요청의 serve ID 도 행 본문을 흩지 않는다 | 약 `223,747,750 × R × 1.5 B`, 즉 `0.336R GB` | 제거하지 않는다. 노출 행의 식별자다 |
+| `impression_log` | `uk_impression_log_serve_member (serve_id, member_id)` | 노출 저장 묶음마다 키 목록의 `created_at`을 읽어 처음 저장한 행을 가른다. `INSERT IGNORE` 의 중복 판정에 쓴다 | 분산 삽입. 정상 UUIDv7도 지연 도착하며 무효 요청의 serve ID는 서버가 발급한 값이 아닐 수 있다 | 항목 약 37B, 여유 2배로 약 16.6GB | 제거하지 않는다. 같은 회원의 같은 노출이 두 번 저장되는 것을 막는다 |
+| `impression_log` | `idx_imp_date_reason (business_date, invalid_reason, member_id)` | 일별 분석 호출마다 캠페인·시간·슬롯·회원별 노출을 센다. 유효 회원 목록은 날짜와 NULL 사유로 이 인덱스만 읽는다. 02:00에 지난 행을 1,000행씩 지운다 | 순차 삽입. 당일 범위 안에서는 사유와 회원에 따라 분산된다 | 항목 약 25B, 여유 2배로 약 11.2GB | 날짜별 집계와 유효 회원 조회가 원본을 읽지 않고 보관 기간 삭제도 다른 키 범위로 바뀌면 제거한다 |
+| `impression_log` | `idx_imp_dispatch (dispatched_at, created_at)` | 릴레이가 실행될 때 `findPending`으로 미발행 노출을 받은 순서대로 읽는다. 기본 실행 간격은 앞 실행 종료 뒤 1초다. `countPending`은 실행 중 간격을 두고 밀린 수를 센다 | 순차 삽입이 두 곳이다. 넘길 노출은 맨 앞의 NULL 범위에 `created_at` 순으로 넣고, 발행하면 지금 시각으로 키를 옮겨 인덱스 끝에 붙인다. 넘길 필요가 없는 노출은 받은 시각으로 인덱스 끝에 붙는다 | 항목 최대 약 29B, 여유 2배로 약 13.0GB. 발행이 끝난 행도 인덱스에 남는다 | 정산에 넘길 노출을 별도 저장소에서 읽고 밀린 수의 집계도 옮기면 제거한다 |
+| `serve_log` | `PRIMARY (serve_log_id)` | 단독으로 읽는 쿼리는 없다 | 순차 삽입(AUTO_INCREMENT) | 약 `223,747,750 × R × 1.5 B`, 즉 `0.336R GB` | 제거하지 않는다. 서빙 로그 행의 식별자다 |
+| `serve_log` | `uk_serve_log_serve (serve_id)` | 읽는 쿼리는 없다. 저장 묶음마다 INSERT IGNORE의 중복 판정에 쓴다 | 순차 삽입(UUIDv7). 비동기 묶음의 도착 순서는 일부 뒤바뀔 수 있다 | 항목 약 29B, 여유 1.5배로 약 9.7GB | 제거하지 않는다. 같은 카드의 중복 저장을 막는다 |
+| `serve_log` | `idx_serve_date (business_date)` | 02:00에 `deleteBusinessDateBefore`로 보관 기간이 지난 행을 1,000행씩 지운다 | 순차 삽입 | 항목 약 16B, 약 5.4GB | 삭제 쿼리가 영업일 경계를 보장하는 PK 범위로 바뀌면 제거한다 |
+| `swipe_log` | `PRIMARY (swipe_log_id)` | 단독으로 읽는 쿼리는 없다 | 순차 삽입(AUTO_INCREMENT) | 약 `223,747,750 × R × 1.5 B`, 즉 `0.336R GB` | 제거하지 않는다. 스와이프 행의 식별자다 |
+| `swipe_log` | `uk_swipe_log_serve_member (serve_id, member_id)` | 스와이프마다 `existsByServeIdAndMemberId`로 같은 카드를 이미 받았는지 먼저 읽는다. `INSERT IGNORE`의 중복 판정에도 쓴다 | 분산 삽입. 카드 발급 순서와 스와이프 순서가 다르다 | 항목 약 37B, 여유 2배로 약 16.6GB | 제거하지 않는다. 회원이 같은 카드를 두 번 넘겨도 한 행만 남긴다 |
+| `swipe_log` | `idx_swipe_date (business_date, member_id)` | 일별 분석 호출마다 `countWishesByCampaign`과 `countPassesByCampaign`으로 캠페인별 찜·패스를 센다. `countWishesByMember`로 회원별 찜을 세고 `findSwipedMemberIds`로 중복 없는 스와이프 회원 ID를 이 인덱스만 읽어 얻는다. 02:00에 지난 행을 1,000행씩 지운다 | 순차 삽입. 같은 날에는 회원에 따라 분산된다 | 항목 약 24B, 여유 2배로 약 10.7GB | 캠페인별 찜·패스와 회원별 찜·스와이프 회원 조회가 원본을 읽지 않고 보관 기간 삭제도 다른 키 범위로 바뀌면 제거한다 |
+| `swipe_log` | `idx_swipe_member_date (member_id, business_date)` | 회원의 30일 찜 캐시가 없거나 읽지 못하면 `countWishesByCategory`로 D-29 ~ D의 WISH를 업종별로 센다. 찜 스와이프 뒤에는 캐시를 지운다 | 분산 삽입 | 항목 약 24B, 여유 2배로 약 10.7GB | 30일 업종 선호도를 사전 집계하고 캐시를 잃어도 이 조회 없이 복구하면 제거한다 |
+| `wishlist` | `PRIMARY (wishlist_id)` | 단독으로 읽거나 지우는 쿼리는 없다. 보조 인덱스가 행을 찾아갈 때 쓴다 | 순차 삽입(AUTO_INCREMENT) | 약 `W × R × 1.5 B`. 100만 행이면 `1.5R MB` | 제거하지 않는다. 찜 행의 식별자다 |
 | `wishlist` | `idx_wishlist_campaign (campaign_id)` | 캠페인 종료 통보와 찜 저장 뒤 종료 확인 때 `markCampaignEnded`로 해당 캠페인의 행을 갱신한다 | 분산 삽입 | 항목 약 21B, 약 `W × 42 B`. 100만 행이면 약 42MB | 캠페인 종료 표시를 행마다 쓰지 않는 구조로 바뀌면 제거한다 |
 | `wishlist` | `idx_wishlist_campaign_ended (campaign_ended_at)` | 하루 한 번 `deleteByCampaignEndedAtBefore`로 기준 시각 전에 끝난 찜을 지운다 | 분산 삽입. 처음에는 NULL이고 종료 통보 때 시각 범위로 키를 옮긴다 | 항목 최대 약 21B, 약 `W × 42 B`. 100만 행이면 약 42MB. 종료 전 행도 포함한다 | 끝난 찜 삭제가 다른 키 범위로 바뀌면 제거한다 |
 | `wishlist` | `uk_wishlist_member_campaign (member_id, campaign_id)` | 찜 목록·추가·삭제 요청과 쿠폰의 찜 조회 호출마다 회원과 캠페인으로 읽거나 지운다. 일괄 조회는 회원 500명까지 받는다. 목록의 시각 내림차순은 따로 정렬한다 | 분산 삽입 | 항목 약 29B, 약 `W × 58 B`. 100만 행이면 약 58MB | 제거하지 않는다. 회원이 같은 캠페인을 두 번 찜하지 못하게 한다 |
 
-`idx_swipe_member_date`는 최근 30일만 읽어도 보관한 13개월 전체의 항목을 유지한다. `idx_swipe_date`의 스와이프 회원 ID 조회는 PK에 포함된 `member_id`를 사용해 인덱스만으로 읽도록 설계했다. 찜·패스 집계는 `action`과 집계할 열이 필요해 행 본문도 읽는다.
+`idx_swipe_member_date`는 최근 30일만 읽어도 보관한 13개월 전체의 항목을 유지한다. `idx_swipe_date`의 스와이프 회원 ID 조회는 인덱스에 넣은 `member_id`로 인덱스만 읽도록 설계했다. PK 가 `swipe_log_id` 로 바뀌어 보조 인덱스가 `member_id` 를 담지 않게 되어 열로 더했다(#156). `idx_imp_date_reason` 의 `member_id` 도 같은 까닭이다. 찜·패스 집계는 `action`과 집계할 열이 필요해 행 본문도 읽는다.
 
 날짜가 앞 열이어도 같은 날의 뒤 열이 흩어지면 당일 범위 안에서 분산된다. 위 추정은 그 인덱스에 여유 2배를 적용했다.
 PK의 `R`과 `C`, `F`, `K`, `W`는 부하 시험 데이터나 운영 통계로 채운다. 실제 인덱스 크기는 가이드 5장의 `mysql.innodb_index_stats` 조회로 측정한다.
@@ -254,6 +269,7 @@ PK의 `R`과 `C`, `F`, `K`, `W`는 부하 시험 데이터나 운영 통계로 �
 | 당일 광고 후보 변경 알림 | `adserving:candidate:changed` pub/sub 채널. 메시지는 `영업일:campaignId`, 그날 전체는 `영업일:*` | 저장하지 않는다. 받는 쪽이 그 순간 붙어 있지 않으면 사라진다 | `ad_candidate`. 놓친 알림은 서버 메모리가 5초 안에 다시 읽어 메운다 | 보내는 쪽 `CandidateChangeNotifier`, 받는 쪽 `CandidateChangeSubscriber` |
 | 그날 유효 노출 수 | `adserving:validImpressions:{영업일}` 해시. 필드 `campaignId`, 값 건수. 영업일은 노출을 받은 날이다(#498). 정산이 차감하는 영업일과 같아 노출 상한과 그날 예약액이 같은 날을 본다 | 올릴 때마다 이틀. 올리기와 만료를 `feed_impression_count_increment.lua` 한 번으로 보낸다(#783) | `impression_log` 의 유효 노출 | `ImpressionCountRepository`. 올리는 쪽은 `ImpressionWriteBuffer` 다 |
 | serve 기록 | `adserving:serve:{serveId}` 문자열. 회원:캠페인:가게:슬롯:자리:내려준 시각(ms) | 30분. 노출 인정 시간이고 정산은 이 값을 따로 두지 않아 과금을 인정하는 범위가 된다(#497, #498) | 없다. `serve_log` 는 판정에 쓰지 않는다. 잃으면 그동안의 노출이 무효다 | `ServeRecordRepository`, `ImpressionService` |
+| 노출 릴레이 점유 | `adserving:impression-dispatch:lease` 문자열. 값은 서버 프로세스마다 만든 UUID. 비어 있을 때만 쓴다(`SET NX`) | 30초(`ImpressionDispatchService.LEASE_TTL`). 묶음이 가득 차 다음 묶음을 넘길 때마다 내 점유일 때만 연장하고(`renew`) 회차가 끝나면 푼다 | 없다. 잃으면 두 서버가 함께 넘길 수 있으나 정산이 serveId 로 멱등이라 과금은 한 번이다 | `DispatchLeaseRepository`. 쓰는 쪽은 노출 릴레이(`ImpressionDispatchService`)다 |
 
 필터 캐시와 30일 찜 캐시의 히트와 미스는 `adserving_feed_cache_total` 이 센다. `cache`(`feed_filter`, `feed_wishes`)와 `result`(`hit`, `miss`)로 나눈다.
 미스는 DB 조회로 이어진다. Valkey 가 실패해 읽지 못한 것은 미스에 넣지 않고 `adserving_cache_bypass_total` 이 센다.
@@ -282,8 +298,8 @@ B 를 고른다. 이것도 "원본은 MySQL" 규칙에서 벗어난다. 잃을 �
 
 | 선택지 | 장점 | 단점 |
 |---|---|---|
-| A. 요청마다 `impression_log` 를 `GROUP BY` 로 센다 | 원본이라 정확하다 | 피드 목표 TPS(`feed-api-design.md` 성능 목표)에서 후보 수백 개의 집계가 매번 돈다 |
-| B. Valkey 카운터를 읽는다 | 요청마다 `HMGET` 한 번이다 | 원본과 어긋날 수 있다. 올리는 쪽(노출 API)이 아직 없다 |
+| A. 요청마다 `impression_log` 를 `GROUP BY` 로 센다 | 원본이라 정확하다 | 피드 목표 TPS([시스템 설계](../시스템_설계.md) 5장)에서 후보 수백 개의 집계가 매번 돈다 |
+| B. Valkey 카운터를 읽는다 | 요청마다 `HMGET` 한 번이다 | 원본과 어긋날 수 있다 |
 
 B 를 고른다. 노출 저장 큐(`ImpressionWriteBuffer`)가 묶음을 커밋한 뒤, 그 묶음에서 새로 들어간 유효 노출만 올린다(7장).
 
@@ -301,7 +317,7 @@ B 를 고른다. 응답 전에 피드 1회의 카드를 파이프라인 한 번�
 | 값 | 기준 |
 |---|---|
 | 영업일 | `impression_log.business_date`(노출을 받은 날). 정산의 차감 영업일과 같다(5장). 자정을 넘겨 받은 노출은 다음 영업일로 센다 |
-| 유효 노출 | `validity = 'VALID'`. 쿠폰 소진 뒤 노출(`sold_out`)을 포함한다. 그래서 정산의 `BILLED + NOT_BILLED_BUDGET + NOT_BILLED_PAUSED + NOT_BILLED_NO_PLAN` 에 소진 뒤 노출을 더한 값과 같다 |
+| 유효 노출 | `validity = 'VALID'`. 쿠폰 소진 뒤 노출(`sold_out`)을 포함한다. 그래서 정산의 `BILLED + NOT_BILLED_BUDGET + NOT_BILLED_PAUSED + NOT_BILLED_NO_PLAN + NOT_BILLED_CLOSED` 에 소진 뒤 노출을 더한 값과 같다 |
 | 무효 노출 | `invalid_reason` 의 두 값. `EXPIRED_OR_UNKNOWN` 의 캠페인은 요청이 보낸 값이라 없는 캠페인 ID 일 수 있다 |
 | 시간대 | 받은 시각(`created_at`)의 시(0~23)를 그대로 센다. 내려준 시각이 저장되지 않아서다(#350 에서 정했다). 서빙 시간대가 없어져 10시와 12시에 붙이던 규칙을 지웠다(#498) |
 | 슬롯 | 유효 노출의 `slot_type` 이름표별로 센다. 이름표 목록을 알지 않아 엔진이 새 이름표를 붙여도 쿼리와 계약을 바꾸지 않는다. 유효 노출은 serve 기록이 있어 비지 않는다 |
@@ -427,7 +443,7 @@ flowchart LR
             FC[FeedController] --> FS[FeedService]
             FS --> RL[("FeedRateLimitRepository<br/>Valkey")]
             FS --> SF[("ServeFrequencyRepository<br/>Valkey")]
-            FS --> IC[("ImpressionCountRepository<br/>Valkey")]
+            FS --> FST[("FeedStateRepository<br/>Valkey 파이프라인 한 번")]
             FS --> SR[("ServeRecordRepository<br/>Valkey")]
             FS --> SW[(SwipeLogRepository)]
             FS --> FF[(FeedFilterRepository)]
@@ -475,10 +491,9 @@ flowchart LR
         end
 
         FS --> CC
-        FS --> DE
         FS --> FA
         IMS --> SR
-        IMW --> IC
+        IMW --> IC[("ImpressionCountRepository<br/>Valkey")]
         IMS --> CC
         SWS --> WR
         SWS --> AR
@@ -497,7 +512,7 @@ flowchart LR
 ```
 
 - `feed` 와 `impression` 과 `wishlist` 에서 `engine` 으로, `feed` 와 `wishlist` 에서 `exclusion` 으로, `impression` 에서 `feed` 로, `feed` 에서 `wishlist` 로만 화살표가 간다. 반대 방향은 없다
-- 다른 도메인의 호출로 들어오는 입구는 쿠폰의 두 `contract` 다. 찜 조회는 `WishlistService` 가, 소진 반영은 `engine` 의 `CandidateStateUpdaterImpl` 이 받는다(#163). 이벤트로 들어오는 입구는 캠페인의 상태 변경(`engine`)과 종료(`wishlist`) 둘이고, 스케줄로 들어오는 입구는 후보 적재(`engine`), 끝난 찜 정리(`wishlist`), 대상 인원 집계(`feed`), 보관 기간 삭제(`impression`) 넷이다
+- 다른 도메인의 호출로 들어오는 입구는 쿠폰의 두 `contract` 다. 찜 조회는 `WishlistService` 가, 소진 반영은 `engine` 의 `CandidateStateUpdaterImpl` 이 받는다(#163). 이벤트로 들어오는 입구는 캠페인의 상태 변경(`engine`)과 종료(`wishlist`), 정산의 충전 재예약(`engine`) 셋이고, 스케줄로 들어오는 입구는 후보 적재(`engine`), 후보 예산 갱신(`engine`), 끝난 찜 정리(`wishlist`), 대상 인원 집계(`feed`), 보관 기간 삭제(`impression`), 노출 릴레이(`impression`) 여섯이다
 
 ### 상태 변경
 
@@ -514,7 +529,7 @@ flowchart LR
 
 ### 주요 흐름
 
-피드 조회, 노출 수집, 스와이프 셋이다. 필터 조회는 PK 로 두 번 읽고 끝나고, 필터 저장은 한 트랜잭션에서 넣거나 바꾸고 지우고 다시 넣어 끝나 흐름 그림을 두지 않는다. 다른 도메인 호출은 같은 프로세스 안의 호출이다.
+피드 조회, 노출 수집, 스와이프 셋이다. 필터 조회는 회원 UNIQUE 로 두 번 읽고 끝나고, 필터 저장은 한 트랜잭션에서 넣거나 바꾸고 지우고 다시 넣어 끝나 흐름 그림을 두지 않는다. 다른 도메인 호출은 같은 프로세스 안의 호출이다.
 
 **피드 조회.** 트랜잭션은 없고 DB 읽기가 각자 끝난다.
 
@@ -522,20 +537,21 @@ flowchart LR
 sequenceDiagram
     participant C as FeedController
     participant S as FeedService
-    participant M as MemberQueryService
+    participant M as MemberInfoCache
+    participant K as CandidateCache
     participant V as Valkey
     participant DB as MySQL
     participant W as ServeLogBuffer
     C->>S: getFeed(memberId, 위치)
-    S->>M: 1. findById [트랜잭션 밖]
+    S->>M: 1. 회원 [서버 메모리. 없거나 30초가 지났으면 MemberQueryService.findById]
     Note over S: 온보딩 전 403, 위치 없음 422
     S->>V: 2. 요청 시각 넣기(Lua)
     Note over S: 6회 넘음 429 + Retry-After
-    S->>DB: 3. 그날 SERVABLE 후보(사각 범위) [읽기]
-    S->>V: 4. 하루 횟수, 세션, 당일 이력
-    S->>DB: 5. 필터, 30일 찜 [읽기]
-    Note over S: 6. 후보의 예약액과 단가로 계획 소진액 계산(정산을 부르지 않는다)
-    S->>V: 7. 유효 노출 수
+    S->>K: 3. 그날 SERVABLE 후보(사각 범위) [서버 메모리. 5초가 지났으면 DB 에서 다시 읽기]
+    S->>V: 4. 하루 횟수, 세션, 당일 이력, 유효 노출 수, 필터, 30일 찜 [FeedStateRepository.read, 파이프라인 하나]
+    S->>DB: 5. 필터, 30일 찜 [4 에 캐시가 없을 때만 읽기]
+    S->>V: 6. 5 에서 읽은 필터와 30일 찜을 캐시에 쓰기
+    Note over S: 7. 후보의 예약액과 단가로 계획 소진액 계산(정산을 부르지 않는다)
     Note over S: FeedAssembler 로 10장
     S->>V: 8. 내려준 캠페인 올리기(Lua)
     S->>V: 9. serve 기록 쓰기(파이프라인)
@@ -546,9 +562,10 @@ sequenceDiagram
 
 | 실패 지점 | 남는 상태 | 다시 요청하면 |
 |---|---|---|
-| 1, 3, 5 | 아무것도 남지 않는다. `500` 이다. 2 를 지났으면 요청 횟수에는 들어갔다 | 새로 처리한다 |
-| 2, 4, 7 | Valkey 가 멈추면 그 규칙만 빼고 계속한다. 남는 것이 없다 | 새로 처리한다 |
-| 6 | 실패하지 않는다. 예약액이 빈 후보가 있으면 예산 규칙 없이 계속한다(9장) | 새로 처리한다 |
+| 1, 3, 5 | 아무것도 남지 않는다. `500` 이다. 1 은 서버 메모리에 없는 회원만, 5 는 캐시가 없을 때만 DB 를 읽는다. 3 은 다시 읽다 실패하면 이전 후보를 쓰고 그날 후보를 처음 읽을 때만 실패한다. 2 를 지났으면 요청 횟수에는 들어갔다 | 새로 처리한다 |
+| 2, 4 | Valkey 가 멈추면 그 규칙만 빼고 계속한다. 4 는 다섯 모두 우회값을 쓰고 필터와 30일 찜은 DB 에서 읽는다. 남는 것이 없다 | 새로 처리한다 |
+| 6 | 캐시를 쓰지 못해도 계속한다. 남는 것이 없다 | 다시 DB 에서 읽는다 |
+| 7 | 실패하지 않는다. 예약액이 빈 후보가 있으면 예산 규칙 없이 계속한다(9장) | 새로 처리한다 |
 | 8 | 내려준 횟수가 오르지 않아 다음 요청에서 같은 카드가 더 나올 수 있다 | 새 카드가 나간다 |
 | 9 | 응답은 나가지만 그 카드의 노출이 무효다 | 새 serveId 로 새 기록이 남는다 |
 | 10 | 대기열이 차면 그 피드의 서빙 로그와 접속 위치가 빠진다 | 새 피드는 새로 넣는다 |
@@ -671,7 +688,7 @@ sequenceDiagram
 | 피드 조회 | 없다. DB 읽기가 각자 끝난다 | Valkey 호출, 서빙 로그와 접속 위치 쓰기 |
 | 노출 수집 | 없다. 요청은 읽기만 한다 | serve 기록 읽기, 큐에 넣기 |
 | 노출 묶음 저장 | 묶음의 `impression_log` 저장, 새로 들어간 행 가리기 | 커밋 뒤의 유효 노출 수 카운터, 정산 차감(릴레이) |
-| 노출 릴레이 | 결과 적기(넘긴 시각, 시도 횟수) | Valkey 점유, 넘길 노출 읽기, `deductAll`(점주마다 정산의 트랜잭션) | 없음. 실행 한 번이 아니라 가장 오래 기다린 미발행 건의 대기 시간으로 본다(11장) |
+| 노출 릴레이 | 결과 적기(넘긴 시각, 시도 횟수) | Valkey 점유, 넘길 노출 읽기, `deductAll`(점주마다 정산의 트랜잭션) |
 | 스와이프 | 없다. 찜과 스와이프 기록이 각자 커밋된다 | 당일 이력(Valkey) |
 | 필터 조회 | 없다. 읽기 둘이 각자 끝난다 | 없음 |
 | 가게 상세 찜 | 없다. 찜 넣기가 혼자 커밋된다 | 당일 이력(Valkey) |
@@ -697,7 +714,7 @@ sequenceDiagram
 | C. 같은 트랜잭션에 적고 폴러가 집어 올린다 | 빠지지 않는다 | 피드 조회에 쓰기 트랜잭션이 생겨 A 의 지연이 그대로 남는다 |
 
 B 를 고른다. 서빙 로그는 판정과 과금에 쓰이지 않고 유실을 1% 미만까지 허용한다(`feed-api-design.md` 유실 목표).
-대기열은 서버마다 피드 5,000건이다. 피드 목표(초당 100건)가 서버 한 대에 모두 와도 50초 분량이다. 한 번에 피드 50건씩 JDBC 배치 INSERT 로 쓴다.
+대기열은 서버마다 피드 5,000건이다. 피드 목표의 상한(초당 50건, [시스템 설계](../시스템_설계.md) 5.1)이 서버 한 대에 모두 와도 100초 분량이다. 한 번에 피드 50건씩 JDBC 배치 INSERT 로 쓴다.
 차면 기다리지 않고 버린다. 두 값은 근거 없는 값(C)이라 부하 시험에서 바꾼다.
 종료할 때는 웹 서버가 요청을 다 받은 뒤(`SmartLifecycle` 단계 0) 멈추고 남은 것을 비운다. 작업 스레드를 interrupt 하지 않는다. 쓰던 묶음이 커넥션을 기다리다 실패하면 대기열에서 이미 빠져 비우기에도 없기 때문이다. 작업 스레드는 대기(200ms)가 끝나면 쓰던 묶음을 마치고 나온다(#783).
 
@@ -767,7 +784,7 @@ C 를 고른다. 이미 넘긴 카드는 찜을 쓰기 전에 먼저 걸러, 먼
 | 같은 노출이 다시 옴 | (serveId, 사용자) 가 멱등 키다. 요청은 저장된 노출을 확인하지 않고 늘 다시 판정해 큐에 넣는다(#1044). 묶음 저장은 `INSERT IGNORE` 로 한 건만 넣고, 넣은 뒤 같은 트랜잭션에서 `created_at` 이 그 노출을 받은 시각과 같은 행만 새로 들어간 것으로 가린다. 같은 묶음에 같은 키가 둘이면 처음 것만 센다. 카운터는 새로 들어간 노출에서만 한 번 오른다. 정산도 같은 serveId 의 두 번째 차감을 첫 판정으로 돌려준다 |
 | 같은 카드를 다시 넘김 | (serveId, 사용자) 가 멱등 키다. 먼저 읽어 있으면 `applied: false` 다. 동시에 두 건이 오면 `INSERT IGNORE` 가 한 건만 넣고 늦은 쪽은 `applied: false` 로 당일 이력에 다시 넣지 않는다. 찜은 같은 캠페인에 한 건뿐이라 둘이 함께 넣어도 하나만 남는다. WISH 와 PASS 가 함께 와 기록 넣기에서 진 WISH 는 자기가 새로 넣은 찜을 지운다. 그대로 두면 패스한 카드가 찜에 남는다(#783). 찜을 넣은 뒤 같은 사용자의 찜 삭제가 먼저 커밋되면 찜 id 없이 이어 간다 |
 | 같은 캠페인을 가게 상세에서 다시 찜함 | (사용자, 캠페인) 이 멱등 키다(`uk_wishlist_member_campaign`). 동시에 두 건이 오면 `INSERT IGNORE` 가 한 건만 넣어 한쪽은 `201`, 다른 쪽은 `200` 이다. 두 요청 모두 당일 이력에 넣지만 집합이라 하나다. 둘 다 같은 행을 다시 읽어 처음 찜한 시각을 돌려준다. 넣은 뒤 같은 사용자의 찜 삭제가 먼저 커밋돼 읽을 행이 없으면 넣은 값과 지금 시각으로 답한다. 찜하고 지운 순서대로 끝난 것이라 `500` 으로 답하지 않는다(#783) |
-| 같은 회원의 필터 저장이 동시에 옴 | 먼저 도는 `INSERT ... ON DUPLICATE KEY UPDATE` 가 그 회원의 `feed_filter` 행을 잠가, 뒤의 요청은 앞의 커밋까지 기다린 뒤 업종을 지우고 넣는다. 처음 저장이 둘 와도 PK 충돌 없이 한쪽이 넣고 다른 쪽이 바꾼다. 늦게 커밋한 쪽의 필터가 남는다 |
+| 같은 회원의 필터 저장이 동시에 옴 | 먼저 도는 `INSERT ... ON DUPLICATE KEY UPDATE` 가 그 회원의 `feed_filter` 행을 잠가, 뒤의 요청은 앞의 커밋까지 기다린 뒤 업종을 지우고 넣는다. 처음 저장이 둘 와도 `uk_feed_filter_member` 충돌 없이 한쪽이 넣고 다른 쪽이 바꾼다. 늦게 커밋한 쪽의 필터가 남는다 |
 | 같은 필터 저장이 다시 옴 | 통째로 바꾸므로 멱등 키 없이 결과가 같다 |
 | 같은 소진 통보가 다시 옴 | `sold_out_at IS NULL` 인 행만 바꿔 처음 소진 시각이 남는다. 동시에 두 통보가 오면 행 잠금으로 한쪽만 바꾸고 다른 쪽은 0행이다. 쿠폰이 재고 소진 거절 때마다 다시 부르는 복구가 이것에 기댄다 |
 | 같은 피드 요청이 다시 옴 | 멱등 키가 없다. 다시 오면 요청 횟수와 내려준 횟수에 한 번 더 들어가고 새 serveId 로 새 카드가 나간다. `serve_log` 와 `feed_visit_daily` 는 `INSERT IGNORE` 라 같은 키가 두 번 써져도 한 행이다 |
@@ -785,7 +802,7 @@ C 를 고른다. 이미 넘긴 카드는 찜을 쓰기 전에 먼저 걸러, 먼
 
 | 흐름 | 불리하게 남는 경우 | 누구에게 | 막는 방법 |
 |---|---|---|---|
-| 예산을 아직 읽지 못한 피드 | 00:00 적재 때 정산이 멈췄으면 후보의 예약액이 빈다. 그 피드는 진행률 1.2 초과와 노출 상한 제외가 빠져 예산을 넘긴 캠페인도 나간다. 낮에 멈추면 마지막으로 읽은 값을 그대로 쓴다 | 공정성(다른 점주) | 차감은 정산이 따로 막아 점주가 더 내지 않는다. 10분 갱신이 다시 채운다. `adserving_budget_unavailable_total` 로 센다(#837) |
+| 예산을 아직 읽지 못한 피드 | 00:00 적재 때 정산이 멈췄으면 후보의 예약액이 빈다. 그 피드는 진행률 1.2 초과와 노출 상한 제외가 빠져 예산을 넘긴 캠페인도 나간다. 낮에 멈추면 마지막으로 읽은 값을 그대로 쓴다 | 공정성(다른 점주) | 차감은 정산이 따로 막아 점주가 더 내지 않는다. 1시간 갱신이 다시 채운다. `adserving_budget_unavailable_total` 로 센다(#837) |
 | 노출 수 카운터가 멈춘 동안의 피드 | 0 으로 보고 상한을 넘겨 내보낸다 | 플랫폼 | 넘긴 노출은 과금되지 않는다. `adserving_cache_bypass_total` 로 센다 |
 | serve 기록을 쓰지 못한 피드 | 그 카드의 노출이 무효라 과금되지 않는다 | 플랫폼 | `adserving_cache_bypass_total`(`use=serve_record`) 로 센다 |
 | serve 기록을 읽지 못한 노출 | 유효 노출이 `EXPIRED_OR_UNKNOWN` 으로 저장돼 과금되지 않는다. 다시 보내도 저장된 행은 처음 판정으로 남는다 | 플랫폼 | `adserving_cache_bypass_total`(`use=serve_record`) 로 센다 |
@@ -810,7 +827,7 @@ C 를 고른다. 이미 넘긴 카드는 찜을 쓰기 전에 먼저 걸러, 먼
 |---|---|---|---|---|
 | `ADSERVING_CANDIDATE_LOAD` | 00:00 묶음 75 | 그날 서빙 대상 캠페인(`findServableOn`)과 가게를 읽어 당일 광고 후보를 넣는다. ACTIVE 는 `SERVABLE`, 예약이 있는 PAUSED 는 `PAUSED` 다. 7일 지난 영업일의 행을 지운다. 커밋 뒤 캠페인을 다시 읽어 적재 중의 상태 전이를 반영한다(#582). 끝으로 그날 예약액과 단가를 정산에서 읽어 둔다. 읽지 못해도 단계는 성공이다(#837) | 행이 늘지 않고 소진 시각을 덮지 않으며 상태는 늦을 때만 바꾼다 | 00:00 묶음의 마감을 따른다(`런치캐치_배치_운영.md`) |
 | 후보 예산 갱신 | 1시간마다, 묶음 밖. `batch_execution_log` 로 점유하지 않는다 | 당일 광고 후보 전부의 예약액과 단가를 정산에서 읽어 덮는다. 충전 재예약은 이벤트로 이미 반영되고 이 작업은 이벤트 없이 바뀐 값을 메운다(#837, #1540) | 같은 값을 덮어 결과가 같다. 배치 서버 두 대가 함께 돌아도 된다 | 10분 안 |
-| 노출 릴레이 | 1초마다(`fixedDelay`), 묶음 밖. Valkey 점유로 배치 서버 한 대만 넘긴다 | 커밋된 유효 노출을 정산에 넘기고 넘긴 시각을 적는다. 정상 실행 로그는 DEBUG 다(`@QuietSchedulerLog`) | 정산이 serveId 로 멱등이라 같은 노출을 다시 넘겨도 처음 판정을 돌려준다 | 없음. 실행 한 번이 아니라 가장 오래 기다린 미발행 건의 대기 시간으로 본다(11장) |
+| 노출 릴레이 | 1초마다(`fixedDelay`), 묶음 밖. Valkey 점유로 배치 서버 한 대만 넘긴다 | 커밋된 유효 노출을 정산에 넘기고 넘긴 시각을 적는다. 정상 실행 로그는 DEBUG 다(`@QuietSchedulerLog`) | 정산이 serveId 로 멱등이라 같은 노출을 다시 넘겨도 처음 판정을 돌려준다 | 없음. 실행 한 번이 아니라 발행 지연 p99 와 가장 오래 기다린 미발행 건의 대기 시간으로 본다(11장) |
 | `ADSERVING_ENDED_WISHLIST_CLEANUP` | 00:00 묶음 80 | 영업일 D 에 D-3 00:00 전에 끝난 캠페인의 찜을 지운다. 끝난 날을 빼고 3일 동안 보이게 하려는 것이다(#548) | 지울 행이 없어 결과가 같다 | 00:00 묶음의 마감을 따른다 |
 | `ADSERVING_LOG_RETENTION` | 매일 02:00, 묶음 밖(`StandaloneJob`) | 영업일 D 에 `feed_visit_daily` 는 D-7 앞(8일, LR-001), `swipe_log` 와 `serve_log` 와 `impression_log` 는 D 의 13개월 전 같은 날 앞의 영업일을 1,000행씩 지운다(#610, #34) | 지울 행이 없어 결과가 같다 | 마감 없음. 늦거나 하루 걸러도 다음 날 몰아서 지운다 |
 | `ADSERVING_STORE_AUDIENCE` | 00:00 묶음 90 | 그날 서빙 대상 캠페인(`findServableOn`)의 가게마다 최근 7일(D-7 ~ D-1) 접속 회원을 점주 반경 500/1000/2000/3000 m x 성별(`MALE`, `FEMALE`, `ALL`) x 연령대 칸으로 세어 캠페인에 넘긴다(FR-099 (10), FR-042, #592) | 덮어쓰기라 결과가 같다 | 00:00 묶음의 마감을 따른다 |
@@ -830,18 +847,18 @@ C 를 고른다. 이미 넘긴 카드는 찜을 쓰기 전에 먼저 걸러, 먼
 
 ## 11. 성능
 
-**밀린 양의 기준.** 응답 뒤에 일을 넘기는 곳은 가장 오래 기다린 것의 대기 시간으로 본다. 앱이 공통 지표(`BacklogMetrics`)로 내보내고, 기준은 `application.yml` 의 기준 설정(`relay-default`, `worker-default` 와 이름별 `relay`, `worker`)이 갖는다(#1173 에서 정했다).
+**밀린 양의 기준.** 응답 뒤에 일을 넘기는 곳은 가장 오래 기다린 것의 대기 시간으로 본다. 릴레이는 발행 지연 p99 가 품질 목표이고, 같은 값으로 가장 오래 기다린 건의 대기도 거른다. 앱이 공통 지표(`BacklogMetrics`)로 내보내고, 기준은 `application.yml` 의 기준 설정(`relay-default`, `worker-default` 와 이름별 `relay`, `worker`)이 갖는다(#1173 에서 정했다).
 
 | 곳 | 공통 지표의 이름 | 기준 | 이유 |
 |---|---|---|---|
-| 노출 릴레이 | `relay="adserving.impression"` | 가장 오래 기다린 미발행 건의 대기 5초 | 품질 문서 데이터 무결성의 아웃박스 발행 지연이다. 시도 상한(10회)에 닿아 더는 넘기지 않는 행도 넣는다. 못 넘긴 노출은 과금이 빠진 것이라 기준 초과로 드러나야 한다 |
-| 노출 저장 워커 | `worker="adserving.impression-write"` | 가장 오래 기다린 노출의 대기 5초 | 버퍼 용량이 약 10초 분량이라 5초면 절반에 이른 것이다. 판정은 대기 시간으로 한다. 용량은 공통 지표 `async_worker_queue_capacity` 로 함께 내, 대기열 길이 ÷ 용량으로 찬 정도를 본다(#1212) |
+| 노출 릴레이 | `relay="adserving.impression"` | 발행 지연 p99 5초. 같은 값으로 가장 오래 기다린 미발행 건의 대기도 거른다 | 품질 문서 데이터 무결성의 아웃박스 발행 지연이다. 시도 상한(10회)에 닿아 더는 넘기지 않는 행(`dispatch_abandoned_at` 이 찬 행)은 넣지 않고 `outbox.relay.abandoned` 가 따로 센다. 못 넘긴 노출은 과금이 빠진 것이라 그 지표로 드러나야 한다 |
+| 노출 저장 워커 | `worker="adserving.impression-write"` | 가장 오래 기다린 노출의 대기 5초 | 버퍼 용량이 부하 시험 상한(초당 480건)의 약 21초 분량이라 5초면 4분의 1에 이른 것이다. 판정은 대기 시간으로 한다. 용량은 공통 지표 `async_worker_queue_capacity` 로 함께 내, 대기열 길이 ÷ 용량으로 찬 정도를 본다(#1212) |
 | 서빙 기록 워커 | `worker="adserving.serve-log-write"` | 가장 오래 기다린 피드의 대기 5초 | 위와 같다 |
 
 | 적을 것 | 피드 조회 |
 |---|---|
 | 요청 하나의 비용 | DB 읽기 0~3(필터, 필터 업종, 30일 찜은 Valkey 캐시가 없을 때만), 다른 도메인 호출 0~1(회원은 서버 메모리에 30초), Valkey 왕복 4(요청 제한, 배정 전 읽기 다섯을 묶은 파이프라인 1, 내려준 기록, serve 기록 파이프라인). 파이프라인 둘은 연결 풀의 연결을 빌려 쓴다(#1107). 당일 광고 후보는 서버 메모리에서 읽는다(#1042). 응답 뒤 DB 쓰기는 요청이 아니라 묶음 단위다 |
-| 처리량 계산 | 목표 100 TPS(Stress, `feed-api-design.md` 성능 목표) x DB 읽기 최대 3 = 초당 300 읽기, 회원 조회를 더하면 400. 캐시가 맞으면 0 이다. 응답 뒤 쓰기(`serve_log`, `feed_visit_daily`)는 서버마다 피드 50건씩 묶어 쓴다 |
+| 처리량 계산 | 목표 처리량(Average-load 10, Stress 25, 상한 50, [시스템 설계](../시스템_설계.md) 5.1) x DB 읽기 최대 3 = 상한에서 초당 150 읽기, 회원 조회를 더하면 200. 캐시가 맞으면 0 이다. 응답 뒤 쓰기(`serve_log`, `feed_visit_daily`)는 서버마다 피드 50건씩 묶어 쓴다 |
 | 확인 방법 | 아직 없다. k6 시나리오(광고 서빙 피크, 10:51 무렵)로 대기열 크기와 묶음 수도 함께 잰다 |
 
 | 적을 것 | 노출 수집 |
@@ -852,19 +869,19 @@ C 를 고른다. 이미 넘긴 카드는 찜을 쓰기 전에 먼저 걸러, 먼
 
 | 적을 것 | 스와이프 |
 |---|---|
-| 요청 하나의 비용 | DB 읽기 2~3(중복 확인, 당일 광고 후보, WISH 면 찜 다시 읽기), DB 쓰기 1~2(찜은 WISH 일 때만, 스와이프), 쓰기마다 커밋 1, Valkey 호출 1(당일 이력). 분석 이벤트는 분석의 실행기가 따로 쓴다 |
+| 요청 하나의 비용 | DB 읽기 2(중복 확인, 당일 광고 후보), 다른 도메인 호출 0~1(WISH 면 `endIfCampaignEnded` 가 `CampaignQueryService.findAllById` 1번), DB 쓰기 1~2(찜은 WISH 일 때만, 스와이프), 쓰기마다 커밋 1, Valkey 호출 1~2(당일 이력, WISH 면 `evictWishes` 로 30일 찜 캐시 지우기) |
 | 처리량 계산 | 목표 처리량(Stress 240, 상한 480, [시스템 설계](../시스템_설계.md) 5.1. 카드마다 1건이라 노출과 같다) x DB 쓰기 최대 2 = 상한에서 초당 최대 960 쓰기. 노출 수집과 같은 시간대에 몰린다. 지금 구성으로 되는지는 재지 않았다 |
 | 확인 방법 | 아직 없다. 피드와 노출의 k6 시나리오에 스와이프를 섞는다 |
 
-필터 조회와 저장은 설정 화면이 부르는 API 라 목표 TPS 와 응답 시간을 두지 않았다(`feed-api-design.md` 성능 목표). 조회는 DB 읽기 2(PK) 뿐이다. 저장은 DB 쓰기 2 + 고른 업종 수(최대 9)와 읽기 2 다.
+필터 조회와 저장은 설정 화면이 부르는 API 라 목표 TPS 와 응답 시간을 두지 않았다(`feed-api-design.md` 성능 목표). 조회는 DB 읽기 2(회원 UNIQUE) 뿐이다. 저장은 DB 쓰기 2 + 고른 업종 수(최대 9)와 읽기 2 다.
 
 | 적을 것 | 찜 목록 조회 |
 |---|---|
 | 요청 하나의 비용 | DB 읽기 2(회원의 찜, 당일 광고 후보). 찜이 없으면 1 이다. 다른 도메인 호출과 Valkey 호출은 없다 |
-| 처리량 계산 | 목표 350 RPS(11:00 첫 10초 Spike) x DB 읽기 2 = 초당 700 읽기. 둘 다 인덱스를 탄다. 행 수는 그 회원이 찜한 진행 중 캠페인 수다 |
-| 확인 방법 | 아직 없다. 11:00 선착순과 함께 30초에 걸쳐 줄어드는 k6 Spike 시나리오로 p99 300ms 를 잰다 |
+| 처리량 계산 | 목표 처리량(Average-load 5, Stress 10, 상한 20, [시스템 설계](../시스템_설계.md) 5.1) x DB 읽기 2 = 상한에서 초당 40 읽기. 둘 다 인덱스를 탄다. 행 수는 그 회원이 찜한 진행 중 캠페인 수다 |
+| 확인 방법 | 아직 없다. 부하 시험으로 p99 300ms 를 잰다 |
 
-가게 상세 찜은 `feed-api-design.md` 성능 목표에 TPS 와 응답 시간을 두지 않았고 에러율 0.1% 미만만 둔다. 요청 하나에 DB 읽기 2(당일 광고 후보, 찜 다시 읽기), DB 쓰기 1(찜), Valkey 호출 1(당일 이력)이다. 찜 삭제도 같은 목표이고 요청 하나에 DB 쓰기 1(유니크 키로 행 지우기)과 Valkey 호출 1 이다.
+가게 상세 찜은 `feed-api-design.md` 성능 목표에 TPS 와 응답 시간을 두지 않았고 에러율 0.1% 미만만 둔다. 요청 하나에 DB 읽기 2(당일 광고 후보, 찜 다시 읽기), DB 쓰기 1(찜), Valkey 호출 1(당일 이력), 다른 도메인 호출 1(캠페인 상태, `campaignQueryService.findAllById`)이다. 캠페인이 끝났으면 DB 쓰기 1(종료 표시, `markCampaignEnded`)이 더 든다. 찜 삭제도 같은 목표이고 요청 하나에 DB 쓰기 1(유니크 키로 행 지우기)과 Valkey 호출 1 이다.
 
 | 적을 것 | 집계 조회 |
 |---|---|
@@ -883,7 +900,7 @@ C 를 고른다. 이미 넘긴 카드는 찜을 쓰기 전에 먼저 걸러, 먼
 | 서빙 기록 버퍼 | `adserving.serve-log.buffer.*` | `ServeLogBufferProperties` | `ServeLogBuffer` |
 | 캐시 | `adserving.cache.*` | `AdservingCacheProperties` | `CandidateCache`, `MemberInfoCache` |
 
-명세와 업무 규칙의 값(피드 10장, 요청 제한, 하루 노출 2회, 신규 우선 0.8, 진행률 상한 1.2, 보관 기간)과 Valkey 키의 보관 시간은 계약이라 코드에 둔다. 값끼리 맞물리는 것(묶음 <= 용량, 첫 백오프 <= 최대 백오프, 릴레이의 임대 > 주기)을 어기면 앱이 뜨지 않는다.
+명세와 업무 규칙의 값(피드 10장, 요청 제한, 하루 노출 2회, 신규 우선 0.8, 진행률 상한 1.2, 보관 기간)과 Valkey 키의 보관 시간은 계약이라 코드에 둔다. 값끼리 맞물리는 것(묶음 <= 용량, 첫 백오프 <= 최대 백오프)을 어기면 앱이 뜨지 않는다.
 
 ## 12. 테스트와 미정 사항
 
@@ -903,7 +920,7 @@ C 를 고른다. 이미 넘긴 카드는 찜을 쓰기 전에 먼저 걸러, 먼
 | 서버가 내려감 | 대기열에 2건이 남았다 | 대기열을 멈춘다 | 남은 것을 모두 쓴다 | `ServeLogBufferTest.멈출_때_남은_것을_모두_쓴다` |
 | 쓰는 중에 서버가 내려감 | 작업 스레드가 묶음을 쓰는 중이다 | 대기열을 멈춘다 | 쓰던 묶음을 끊지 않고 마친다 | `ServeLogBufferTest.멈출_때_쓰는_중인_묶음을_끊지_않는다` |
 | 같은 노출이 다시 옴 | 유효 노출 1건이 저장됐다 | 같은 사용자가 같은 serveId 를 다시 보낸다 | 다시 판정해 돌려주고 행, 넘기기, 카운터가 한 번뿐이다 | `ImpressionIntegrationTest.저장된_뒤_같은_사용자가_같은_카드를_다시_보내면_다시_판정하고_한_번만_넘기고_센다` |
-| 저장되기 전에 다시 옴 | 처음 노출이 아직 큐에 있다 | 같은 노출을 다시 보낸다 | 다시 판정해 `202` 이고 행, 카운터, 이벤트가 한 번뿐이다 | `ImpressionIntegrationTest.저장되기_전에_다시_보내면_다시_판정하고_한_번만_저장하고_센다` |
+| 저장되기 전에 다시 옴 | 처음 노출이 아직 큐에 있다 | 같은 노출을 다시 보낸다 | 다시 판정해 `202` 이고 행과 카운터가 한 번뿐이다 | `ImpressionIntegrationTest.저장되기_전에_다시_보내면_다시_판정하고_한_번만_저장하고_센다` |
 | 무효 노출의 지표 | 기록이 없는 카드를 보내 저장했다 | 같은 카드를 다시 보낸다 | 사유별 지표가 한 번만 오른다 | `ImpressionIntegrationTest.무효_노출은_저장된_것만_사유별_지표로_한_번_센다` |
 | 다른 묶음이 먼저 저장함 | 다른 서버의 묶음이 같은 노출을 먼저 저장했다 | 이 묶음을 쓴다 | 행은 하나이고 카운터를 다시 올리지 않는다 | `ImpressionIntegrationTest.다른_묶음이_먼저_저장한_노출은_세지_않는다` |
 | 같은 묶음에 같은 노출이 둘 | 한 묶음에 같은 키가 둘 있다 | 묶음을 쓴다 | 카운터가 한 번이다 | `ImpressionWriteBufferTest.같은_묶음에_같은_노출이_둘이면_한_번만_센다` |

@@ -226,7 +226,7 @@ Retry-After: 37
 **클라이언트 규칙**
 
 - 그 카드까지 넘기지 않았으면 보내지 않는다. 앱이 백그라운드에 있는 동안의 카드도 보내지 않는다
-- 화면을 벗어나는 순간에도 전송이 끝나도록 `keepalive` 옵션을 쓴다(README "클라이언트가 응답을 기다리지 않는 요청")
+- 화면을 벗어나는 순간에도 전송이 끝나도록 `keepalive` 옵션을 쓴다([공통 규약](./api-spec.md#클라이언트가-응답을-기다리지-않는-요청) "클라이언트가 응답을 기다리지 않는 요청")
 - **응답에 의존하지 않는다.** 실패하면 1회 재시도하고 포기한다
 
 **동작**
@@ -250,13 +250,13 @@ Retry-After: 37
 {
   "code": "SUCCESS",
   "message": "요청이 성공적으로 처리되었습니다.",
-  "data": { "categories": ["KOREAN", "JAPANESE"], "sort": "DISTANCE" }
+  "data": { "categories": ["JAPANESE", "KOREAN"], "sort": "DISTANCE" }
 }
 ```
 
 | 필드 | 타입 | null | 설명 |
 |---|---|---|---|
-| `categories` | array of string | 아니오 | 고른 업종 코드. 빈 배열이면 전체 업종 |
+| `categories` | array of string | 아니오 | 고른 업종 코드. 업종 코드 오름차순이다. 빈 배열이면 전체 업종 |
 | `sort` | string | 아니오 | `DISTANCE`(거리순), `DISCOUNT_RATE`(할인율순) |
 
 저장한 적이 없으면 `categories: []`, `sort: "DISTANCE"` 를 돌려준다.
