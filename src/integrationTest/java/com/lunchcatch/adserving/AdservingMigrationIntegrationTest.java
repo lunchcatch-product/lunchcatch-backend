@@ -31,7 +31,7 @@ class AdservingMigrationIntegrationTest extends AbstractAdservingIntegrationTest
             "swipe_log, swipe_log_id"
     })
     void PK_는_BIGINT_AUTO_INCREMENT_대리_키_하나다(String table, String column) {
-        assertThat(indexesOf(table)).containsEntry("PRIMARY", column);
+        assertThat(indexesOf(table)).containsEntry("PRIMARY", "unique " + column);
         assertThat(jdbc.queryForObject("""
                 SELECT CONCAT(data_type, ' ', extra)
                   FROM information_schema.columns
@@ -43,8 +43,8 @@ class AdservingMigrationIntegrationTest extends AbstractAdservingIntegrationTest
     @Test
     void serve_log_인덱스는_PK와_카드_UNIQUE와_보관_기간_삭제용_날짜뿐이다() {
         assertThat(indexesOf("serve_log")).containsOnly(
-                entry("PRIMARY", "serve_log_id"),
-                entry("uk_serve_log_serve", "serve_id"),
+                entry("PRIMARY", "unique serve_log_id"),
+                entry("uk_serve_log_serve", "unique serve_id"),
                 entry("idx_serve_date", "business_date"));
     }
 
@@ -52,8 +52,8 @@ class AdservingMigrationIntegrationTest extends AbstractAdservingIntegrationTest
     @Test
     void impression_log_인덱스는_PK와_노출_UNIQUE와_그날_집계와_릴레이용이다() {
         assertThat(indexesOf("impression_log")).containsOnly(
-                entry("PRIMARY", "impression_log_id"),
-                entry("uk_impression_log_serve_member", "serve_id,member_id"),
+                entry("PRIMARY", "unique impression_log_id"),
+                entry("uk_impression_log_serve_member", "unique serve_id,member_id"),
                 entry("idx_imp_date_reason", "business_date,invalid_reason,member_id"),
                 entry("idx_imp_dispatch", "dispatched_at,created_at"));
     }
@@ -62,8 +62,8 @@ class AdservingMigrationIntegrationTest extends AbstractAdservingIntegrationTest
     @Test
     void swipe_log_인덱스는_PK와_스와이프_UNIQUE와_날짜_회원과_회원_날짜다() {
         assertThat(indexesOf("swipe_log")).containsOnly(
-                entry("PRIMARY", "swipe_log_id"),
-                entry("uk_swipe_log_serve_member", "serve_id,member_id"),
+                entry("PRIMARY", "unique swipe_log_id"),
+                entry("uk_swipe_log_serve_member", "unique serve_id,member_id"),
                 entry("idx_swipe_date", "business_date,member_id"),
                 entry("idx_swipe_member_date", "member_id,business_date"));
     }
@@ -72,30 +72,35 @@ class AdservingMigrationIntegrationTest extends AbstractAdservingIntegrationTest
     @Test
     void ad_candidate_인덱스는_PK와_영업일_캠페인_UNIQUE뿐이다() {
         assertThat(indexesOf("ad_candidate")).containsOnly(
-                entry("PRIMARY", "ad_candidate_id"),
-                entry("uk_ad_candidate_date_campaign", "business_date,campaign_id"));
+                entry("PRIMARY", "unique ad_candidate_id"),
+                entry("uk_ad_candidate_date_campaign", "unique business_date,campaign_id"));
     }
 
     // feed_filter_category 의 FK 는 PK 가 아니라 회원 UNIQUE 를 가리킨다(V15)
     @Test
     void 필터와_업종과_접속_위치의_한_행_기준은_UNIQUE_다() {
-        assertThat(indexesOf("feed_filter")).containsEntry("uk_feed_filter_member", "member_id");
+        assertThat(indexesOf("feed_filter")).containsEntry("uk_feed_filter_member", "unique member_id");
         assertThat(indexesOf("feed_filter_category"))
-                .containsEntry("uk_feed_filter_category_member_category", "member_id,category_code");
+                .containsEntry("uk_feed_filter_category_member_category", "unique member_id,category_code");
         assertThat(indexesOf("feed_visit_daily"))
-                .containsEntry("uk_feed_visit_daily_date_member", "business_date,member_id");
+                .containsEntry("uk_feed_visit_daily_date_member", "unique business_date,member_id");
     }
 
-    // 인덱스 이름과 그 열을 순서대로 쉼표로 이은 값이다
+    /*
+     * 인덱스 이름과 그 열을 순서대로 쉼표로 이은 값이다.
+     * 유일 인덱스는 앞에 unique 를 붙인다. 이름과 열이 같은 일반 인덱스로 바뀌어 한 행의 기준이 사라지면 잡는다.
+     */
     private Map<String, String> indexesOf(String table) {
         Map<String, String> indexes = new LinkedHashMap<>();
         jdbc.query("""
-                SELECT index_name, GROUP_CONCAT(column_name ORDER BY seq_in_index) AS columns
+                SELECT index_name, MAX(non_unique) AS non_unique,
+                       GROUP_CONCAT(column_name ORDER BY seq_in_index) AS columns
                   FROM information_schema.statistics
                  WHERE table_schema = DATABASE() AND table_name = ?
                  GROUP BY index_name
                 """, rs -> {
-            indexes.put(rs.getString("index_name"), rs.getString("columns"));
+            String prefix = rs.getInt("non_unique") == 0 ? "unique " : "";
+            indexes.put(rs.getString("index_name"), prefix + rs.getString("columns"));
         }, table);
         return indexes;
     }
