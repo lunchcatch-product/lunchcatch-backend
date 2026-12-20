@@ -63,6 +63,8 @@ adserving/
 │   ├── AdservingStatsQueryService.java   분석의 집계 조회(#350)
 │   ├── CampaignImpressionStats.java
 │   ├── MemberInvalidImpressionCount.java
+│   ├── MemberWishCount.java       한 영업일에 회원 하나가 피드 카드에서 찜한 건수. 가게 상세에서 한 찜은 들어가지 않는다
+│   ├── SwipeAction.java
 │   └── CampaignMemberConcentration.java
 ├── engine/
 │   ├── AllocationOrder.java      배분 슬롯의 순서. 진행률 순과 신규 우선 노출 보정
@@ -101,6 +103,7 @@ adserving/
 │   └── repository/AdCandidateRepository.java
 ├── exclusion/
 │   └── repository/ExclusionRepository.java  Valkey. 스와이프와 가게 상세 찜, 찜 삭제가 쓰고 피드가 읽는다. 광고 서빙의 Valkey 저장소가 함께 쓰는 캐시 우회 지표 이름(`BYPASS_METRIC`)도 갖는다(#654)
+├── id/UuidV7.java                              UUIDv7(RFC 9562)을 만든다. 앞 48비트가 밀리초 시각이라 BINARY(16) 키로 저장하면 시간 순으로 쌓인다
 └── feed/
     ├── StoreAudienceCounter.java                    가게별 반경 안 대상 인원 세기. 계층 밖의 순수 계산
     ├── job/StoreAudienceJob.java                    00:00 묶음 90. 대상 인원을 세어 캠페인에 넘긴다
@@ -135,6 +138,10 @@ impression/
     ├── service/ImpressionService.java
     ├── service/ImpressionWriteBuffer.java           노출 저장 큐와 작업자. 응답 뒤 묶어 저장한다
     ├── service/QueuedImpression.java                판정을 마치고 저장을 기다리는 노출 1건
+    ├── service/ImpressionDispatchService.java       커밋된 유효 노출을 모아 정산에 넘긴다. 노출 요청은 정산을 부르지 않는다
+    ├── job/ImpressionDispatchJob.java               커밋된 유효 노출을 주기(기본 1초)마다 정산에 넘긴다. Valkey 점유로 배치 서버 한 대만 넘긴다
+    ├── repository/ImpressionDispatchRepository.java 정산에 넘길 유효 노출을 찾고 넘긴 결과를 노출 행에 적는다
+    ├── repository/DispatchLeaseRepository.java      노출 릴레이를 배치 서버 한 대만 돌리게 하는 Valkey 점유
     ├── service/AdservingStatsQueryServiceImpl.java  집계 조회 구현. 찜은 feed 의 SwipeLogRepository 로 센다
     ├── repository/ImpressionLogRepository.java      읽기는 JPA, 쓰기는 묶음 INSERT IGNORE, 집계는 네이티브 쿼리
     ├── job/LogRetentionJob.java                     매일 02:00. 묶음 밖 작업(StandaloneJob)으로 보관 기간이 지난 행을 지운다
@@ -262,6 +269,7 @@ PK의 `R`과 `C`, `F`, `K`, `W`는 부하 시험 데이터나 운영 통계로 �
 | 당일 광고 후보 변경 알림 | `adserving:candidate:changed` pub/sub 채널. 메시지는 `영업일:campaignId`, 그날 전체는 `영업일:*` | 저장하지 않는다. 받는 쪽이 그 순간 붙어 있지 않으면 사라진다 | `ad_candidate`. 놓친 알림은 서버 메모리가 5초 안에 다시 읽어 메운다 | 보내는 쪽 `CandidateChangeNotifier`, 받는 쪽 `CandidateChangeSubscriber` |
 | 그날 유효 노출 수 | `adserving:validImpressions:{영업일}` 해시. 필드 `campaignId`, 값 건수. 영업일은 노출을 받은 날이다(#498). 정산이 차감하는 영업일과 같아 노출 상한과 그날 예약액이 같은 날을 본다 | 올릴 때마다 이틀. 올리기와 만료를 `feed_impression_count_increment.lua` 한 번으로 보낸다(#783) | `impression_log` 의 유효 노출 | `ImpressionCountRepository`. 올리는 쪽은 `ImpressionWriteBuffer` 다 |
 | serve 기록 | `adserving:serve:{serveId}` 문자열. 회원:캠페인:가게:슬롯:자리:내려준 시각(ms) | 30분. 노출 인정 시간이고 정산은 이 값을 따로 두지 않아 과금을 인정하는 범위가 된다(#497, #498) | 없다. `serve_log` 는 판정에 쓰지 않는다. 잃으면 그동안의 노출이 무효다 | `ServeRecordRepository`, `ImpressionService` |
+| 노출 릴레이 점유 | `adserving:impression-dispatch:lease` 문자열. 값은 서버 프로세스마다 만든 UUID. 비어 있을 때만 쓴다(`SET NX`) | 30초(`ImpressionDispatchService.LEASE_TTL`). 묶음이 가득 차 다음 묶음을 넘길 때마다 내 점유일 때만 연장하고(`renew`) 회차가 끝나면 푼다 | 없다. 잃으면 두 서버가 함께 넘길 수 있으나 정산이 serveId 로 멱등이라 과금은 한 번이다 | `DispatchLeaseRepository`. 쓰는 쪽은 노출 릴레이(`ImpressionDispatchService`)다 |
 
 필터 캐시와 30일 찜 캐시의 히트와 미스는 `adserving_feed_cache_total` 이 센다. `cache`(`feed_filter`, `feed_wishes`)와 `result`(`hit`, `miss`)로 나눈다.
 미스는 DB 조회로 이어진다. Valkey 가 실패해 읽지 못한 것은 미스에 넣지 않고 `adserving_cache_bypass_total` 이 센다.
@@ -819,7 +827,7 @@ C 를 고른다. 이미 넘긴 카드는 찜을 쓰기 전에 먼저 걸러, 먼
 |---|---|---|---|---|
 | `ADSERVING_CANDIDATE_LOAD` | 00:00 묶음 75 | 그날 서빙 대상 캠페인(`findServableOn`)과 가게를 읽어 당일 광고 후보를 넣는다. ACTIVE 는 `SERVABLE`, 예약이 있는 PAUSED 는 `PAUSED` 다. 7일 지난 영업일의 행을 지운다. 커밋 뒤 캠페인을 다시 읽어 적재 중의 상태 전이를 반영한다(#582). 끝으로 그날 예약액과 단가를 정산에서 읽어 둔다. 읽지 못해도 단계는 성공이다(#837) | 행이 늘지 않고 소진 시각을 덮지 않으며 상태는 늦을 때만 바꾼다 | 00:00 묶음의 마감을 따른다(`런치캐치_배치_운영.md`) |
 | 후보 예산 갱신 | 1시간마다, 묶음 밖. `batch_execution_log` 로 점유하지 않는다 | 당일 광고 후보 전부의 예약액과 단가를 정산에서 읽어 덮는다. 충전 재예약은 이벤트로 이미 반영되고 이 작업은 이벤트 없이 바뀐 값을 메운다(#837, #1540) | 같은 값을 덮어 결과가 같다. 배치 서버 두 대가 함께 돌아도 된다 | 10분 안 |
-| 노출 릴레이 | 1초마다(`fixedDelay`), 묶음 밖. Valkey 점유로 배치 서버 한 대만 넘긴다 | 커밋된 유효 노출을 정산에 넘기고 넘긴 시각을 적는다. 정상 실행 로그는 DEBUG 다(`@QuietSchedulerLog`) | 정산이 serveId 로 멱등이라 같은 노출을 다시 넘겨도 처음 판정을 돌려준다 | 없음. 실행 한 번이 아니라 가장 오래 기다린 미발행 건의 대기 시간으로 본다(11장) |
+| 노출 릴레이 | 1초마다(`fixedDelay`), 묶음 밖. Valkey 점유로 배치 서버 한 대만 넘긴다 | 커밋된 유효 노출을 정산에 넘기고 넘긴 시각을 적는다. 정상 실행 로그는 DEBUG 다(`@QuietSchedulerLog`) | 정산이 serveId 로 멱등이라 같은 노출을 다시 넘겨도 처음 판정을 돌려준다 | 없음. 실행 한 번이 아니라 발행 지연 p99 와 가장 오래 기다린 미발행 건의 대기 시간으로 본다(11장) |
 | `ADSERVING_ENDED_WISHLIST_CLEANUP` | 00:00 묶음 80 | 영업일 D 에 D-3 00:00 전에 끝난 캠페인의 찜을 지운다. 끝난 날을 빼고 3일 동안 보이게 하려는 것이다(#548) | 지울 행이 없어 결과가 같다 | 00:00 묶음의 마감을 따른다 |
 | `ADSERVING_LOG_RETENTION` | 매일 02:00, 묶음 밖(`StandaloneJob`) | 영업일 D 에 `feed_visit_daily` 는 D-7 앞(8일, LR-001), `swipe_log` 와 `serve_log` 와 `impression_log` 는 D 의 13개월 전 같은 날 앞의 영업일을 1,000행씩 지운다(#610, #34) | 지울 행이 없어 결과가 같다 | 마감 없음. 늦거나 하루 걸러도 다음 날 몰아서 지운다 |
 | `ADSERVING_STORE_AUDIENCE` | 00:00 묶음 90 | 그날 서빙 대상 캠페인(`findServableOn`)의 가게마다 최근 7일(D-7 ~ D-1) 접속 회원을 점주 반경 500/1000/2000/3000 m x 성별(`MALE`, `FEMALE`, `ALL`) x 연령대 칸으로 세어 캠페인에 넘긴다(FR-099 (10), FR-042, #592) | 덮어쓰기라 결과가 같다 | 00:00 묶음의 마감을 따른다 |
@@ -839,11 +847,11 @@ C 를 고른다. 이미 넘긴 카드는 찜을 쓰기 전에 먼저 걸러, 먼
 
 ## 11. 성능
 
-**밀린 양의 기준.** 응답 뒤에 일을 넘기는 곳은 가장 오래 기다린 것의 대기 시간으로 본다. 앱이 공통 지표(`BacklogMetrics`)로 내보내고, 기준은 `application.yml` 의 기준 설정(`relay-default`, `worker-default` 와 이름별 `relay`, `worker`)이 갖는다(#1173 에서 정했다).
+**밀린 양의 기준.** 응답 뒤에 일을 넘기는 곳은 가장 오래 기다린 것의 대기 시간으로 본다. 릴레이는 발행 지연 p99 가 품질 목표이고, 같은 값으로 가장 오래 기다린 건의 대기도 거른다. 앱이 공통 지표(`BacklogMetrics`)로 내보내고, 기준은 `application.yml` 의 기준 설정(`relay-default`, `worker-default` 와 이름별 `relay`, `worker`)이 갖는다(#1173 에서 정했다).
 
 | 곳 | 공통 지표의 이름 | 기준 | 이유 |
 |---|---|---|---|
-| 노출 릴레이 | `relay="adserving.impression"` | 가장 오래 기다린 미발행 건의 대기 5초 | 품질 문서 데이터 무결성의 아웃박스 발행 지연이다. 시도 상한(10회)에 닿아 더는 넘기지 않는 행(`dispatch_abandoned_at` 이 찬 행)은 넣지 않고 `outbox.relay.abandoned` 가 따로 센다. 못 넘긴 노출은 과금이 빠진 것이라 그 지표로 드러나야 한다 |
+| 노출 릴레이 | `relay="adserving.impression"` | 발행 지연 p99 5초. 같은 값으로 가장 오래 기다린 미발행 건의 대기도 거른다 | 품질 문서 데이터 무결성의 아웃박스 발행 지연이다. 시도 상한(10회)에 닿아 더는 넘기지 않는 행(`dispatch_abandoned_at` 이 찬 행)은 넣지 않고 `outbox.relay.abandoned` 가 따로 센다. 못 넘긴 노출은 과금이 빠진 것이라 그 지표로 드러나야 한다 |
 | 노출 저장 워커 | `worker="adserving.impression-write"` | 가장 오래 기다린 노출의 대기 5초 | 버퍼 용량이 부하 시험 상한(초당 480건)의 약 21초 분량이라 5초면 4분의 1에 이른 것이다. 판정은 대기 시간으로 한다. 용량은 공통 지표 `async_worker_queue_capacity` 로 함께 내, 대기열 길이 ÷ 용량으로 찬 정도를 본다(#1212) |
 | 서빙 기록 워커 | `worker="adserving.serve-log-write"` | 가장 오래 기다린 피드의 대기 5초 | 위와 같다 |
 
@@ -873,7 +881,7 @@ C 를 고른다. 이미 넘긴 카드는 찜을 쓰기 전에 먼저 걸러, 먼
 | 처리량 계산 | 목표 처리량(Average-load 5, Stress 10, 상한 20, [시스템 설계](../시스템_설계.md) 5.1) x DB 읽기 2 = 상한에서 초당 40 읽기. 둘 다 인덱스를 탄다. 행 수는 그 회원이 찜한 진행 중 캠페인 수다 |
 | 확인 방법 | 아직 없다. 부하 시험으로 p99 300ms 를 잰다 |
 
-가게 상세 찜은 `feed-api-design.md` 성능 목표에 TPS 와 응답 시간을 두지 않았고 에러율 0.1% 미만만 둔다. 요청 하나에 DB 읽기 2(당일 광고 후보, 찜 다시 읽기), DB 쓰기 1(찜), Valkey 호출 1(당일 이력)이다. 찜 삭제도 같은 목표이고 요청 하나에 DB 쓰기 1(유니크 키로 행 지우기)과 Valkey 호출 1 이다.
+가게 상세 찜은 `feed-api-design.md` 성능 목표에 TPS 와 응답 시간을 두지 않았고 에러율 0.1% 미만만 둔다. 요청 하나에 DB 읽기 2(당일 광고 후보, 찜 다시 읽기), DB 쓰기 1(찜), Valkey 호출 1(당일 이력), 다른 도메인 호출 1(캠페인 상태, `campaignQueryService.findAllById`)이다. 캠페인이 끝났으면 DB 쓰기 1(종료 표시, `markCampaignEnded`)이 더 든다. 찜 삭제도 같은 목표이고 요청 하나에 DB 쓰기 1(유니크 키로 행 지우기)과 Valkey 호출 1 이다.
 
 | 적을 것 | 집계 조회 |
 |---|---|
@@ -912,7 +920,7 @@ C 를 고른다. 이미 넘긴 카드는 찜을 쓰기 전에 먼저 걸러, 먼
 | 서버가 내려감 | 대기열에 2건이 남았다 | 대기열을 멈춘다 | 남은 것을 모두 쓴다 | `ServeLogBufferTest.멈출_때_남은_것을_모두_쓴다` |
 | 쓰는 중에 서버가 내려감 | 작업 스레드가 묶음을 쓰는 중이다 | 대기열을 멈춘다 | 쓰던 묶음을 끊지 않고 마친다 | `ServeLogBufferTest.멈출_때_쓰는_중인_묶음을_끊지_않는다` |
 | 같은 노출이 다시 옴 | 유효 노출 1건이 저장됐다 | 같은 사용자가 같은 serveId 를 다시 보낸다 | 다시 판정해 돌려주고 행, 넘기기, 카운터가 한 번뿐이다 | `ImpressionIntegrationTest.저장된_뒤_같은_사용자가_같은_카드를_다시_보내면_다시_판정하고_한_번만_넘기고_센다` |
-| 저장되기 전에 다시 옴 | 처음 노출이 아직 큐에 있다 | 같은 노출을 다시 보낸다 | 다시 판정해 `202` 이고 행, 카운터, 이벤트가 한 번뿐이다 | `ImpressionIntegrationTest.저장되기_전에_다시_보내면_다시_판정하고_한_번만_저장하고_센다` |
+| 저장되기 전에 다시 옴 | 처음 노출이 아직 큐에 있다 | 같은 노출을 다시 보낸다 | 다시 판정해 `202` 이고 행과 카운터가 한 번뿐이다 | `ImpressionIntegrationTest.저장되기_전에_다시_보내면_다시_판정하고_한_번만_저장하고_센다` |
 | 무효 노출의 지표 | 기록이 없는 카드를 보내 저장했다 | 같은 카드를 다시 보낸다 | 사유별 지표가 한 번만 오른다 | `ImpressionIntegrationTest.무효_노출은_저장된_것만_사유별_지표로_한_번_센다` |
 | 다른 묶음이 먼저 저장함 | 다른 서버의 묶음이 같은 노출을 먼저 저장했다 | 이 묶음을 쓴다 | 행은 하나이고 카운터를 다시 올리지 않는다 | `ImpressionIntegrationTest.다른_묶음이_먼저_저장한_노출은_세지_않는다` |
 | 같은 묶음에 같은 노출이 둘 | 한 묶음에 같은 키가 둘 있다 | 묶음을 쓴다 | 카운터가 한 번이다 | `ImpressionWriteBufferTest.같은_묶음에_같은_노출이_둘이면_한_번만_센다` |

@@ -250,13 +250,13 @@ Retry-After: 37
 {
   "code": "SUCCESS",
   "message": "요청이 성공적으로 처리되었습니다.",
-  "data": { "categories": ["KOREAN", "JAPANESE"], "sort": "DISTANCE" }
+  "data": { "categories": ["JAPANESE", "KOREAN"], "sort": "DISTANCE" }
 }
 ```
 
 | 필드 | 타입 | null | 설명 |
 |---|---|---|---|
-| `categories` | array of string | 아니오 | 고른 업종 코드. 빈 배열이면 전체 업종 |
+| `categories` | array of string | 아니오 | 고른 업종 코드. 업종 코드 오름차순이다. 빈 배열이면 전체 업종 |
 | `sort` | string | 아니오 | `DISTANCE`(거리순), `DISCOUNT_RATE`(할인율순) |
 
 저장한 적이 없으면 `categories: []`, `sort: "DISTANCE"` 를 돌려준다.

@@ -13,8 +13,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * @param apiDefault    목표가 없는 API 를 판정할 값
  * @param api           API 마다의 p99 목표. 키는 {@code 메서드 경로} 다
- * @param relayDefault  이름별 값이 없는 아웃박스 릴레이의 가장 오래 기다린 미발행 건의 대기 시간
- * @param relay         릴레이마다의 대기 시간. 키는 공통 지표의 {@code relay} 꼬리표다
+ * @param relayDefault  이름별 값이 없는 아웃박스 릴레이의 발행 지연 p99. 같은 값으로 가장 오래 기다린 미발행 건의 대기도 거른다
+ * @param relay         릴레이마다의 발행 지연 p99 와 대기 시간. 키는 공통 지표의 {@code relay} 꼬리표다
  * @param workerDefault 이름별 값이 없는 비동기 워커의 가장 오래 기다린 일의 대기 시간
  * @param worker        워커마다의 대기 시간. 키는 공통 지표의 {@code worker} 꼬리표다
  * @param jobDefault    마감이 없는 cron 작업이 실행 한 번에 끝나야 하는 시간
