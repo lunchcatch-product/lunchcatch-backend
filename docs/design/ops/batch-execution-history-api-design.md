@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 근거 | 이슈 #570(명세), #575(구현). 요구사항명세서 102행 I102 "(작업명, 영업일)마다 실행 여부와 처리 건수, 실행한 서버를 조회할 수 있게 한다" |
+| 근거 | 이슈 [lc#570](https://github.com/lunch-catch/lc-backend/issues/570)(명세), [lc#575](https://github.com/lunch-catch/lc-backend/issues/575)(구현). 요구사항명세서 FR-099 "(작업명, 영업일)마다 실행 여부와 처리 건수, 실행한 서버를 조회할 수 있게 한다" |
 | 명세서 | [admin-api-spec.md](../../api-spec/admin-api-spec.md#배치-실행-이력-조회) |
 | 저장 구조 | `batch_execution_log`([ops V1](../../../src/main/resources/db/migration/ops/V1__ops_init.sql), V2 `retry_count`, V5 `attempt_no`). 유일 키 `(job_name, business_date)` |
 | 관련 문서 | [batch-execution-retry-api-design.md](./batch-execution-retry-api-design.md), [런치캐치_배치_운영.md](./런치캐치_배치_운영.md) 3장 |

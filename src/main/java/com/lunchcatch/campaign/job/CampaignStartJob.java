@@ -8,8 +8,8 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 /*
- * 00:00 묶음의 둘째 단계다(요구사항명세서 102행 (2), #569). 집행 시작일이 된 SCHEDULED 캠페인을 ACTIVE 로 바꾸고,
- * 같은 가게의 기존 ACTIVE 캠페인은 ENDED 로 바꾼다. 순서 값은 102행 단계 번호 × 10 이다.
+ * 00:00 묶음의 둘째 단계다(요구사항명세서 FR-099 (2), #569). 집행 시작일이 된 SCHEDULED 캠페인을 ACTIVE 로 바꾸고,
+ * 같은 가게의 기존 ACTIVE 캠페인은 ENDED 로 바꾼다. 순서 값은 FR-099 단계 번호 × 10 이다.
  */
 @Component
 @Order(20)
