@@ -47,7 +47,7 @@
 
 ## 3. 데이터 오류 비율
 
-오류 캠페인은 할인 대상 메뉴를 다른 가게의 메뉴로 지정해 만든다. 가게 캠페인 정보가 이 캠페인을 거부하면 `IllegalArgumentException` 이 나고, 시작 단계에서는 `StoreSummaryRejectedException` 으로 감싸져 그 캠페인만 건너뛴다.
+오류 캠페인은 할인 대상 메뉴를 다른 가게의 메뉴로 지정해 만든다. store 가 이 캠페인의 가게 캠페인 정보 저장을 거부하면 `IllegalArgumentException` 이 나고, 시작 단계에서는 `StoreSummaryRejectedException` 으로 감싸져 그 캠페인만 건너뛴다.
 
 오류 비율은 전체 캠페인 수에 대한 비율이다. 오류 캠페인 수는 `규모 × 비율` 을 반올림한 값이다.
 

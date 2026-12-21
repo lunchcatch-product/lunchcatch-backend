@@ -105,7 +105,7 @@
 | `demo-owner-scheduled` | 선릉역 둘레 확정 가게, SCHEDULED 캠페인(시작일 = baseDate, 상태 기록 DRAFT -> SCHEDULED), 검수 통과 포스터, 잔액 | `CMP.SCHEDULED_START_REACHED`, `PST.PASSED`, `BIL.BALANCE_ENOUGH` |
 | `demo-owner-soldout` | 강남역 둘레 확정 가게, 진행 중 캠페인(수량 3, 그날 2장 발급) | `CMP.ACTIVE`, `CPN.EVENT_LAST_ONE` |
 | `demo-owner-nopoints` | 역삼역 둘레 확정 가게, PAUSED(NO_POINTS) 캠페인과 상태 기록, 잔액 0, 그날 예산 0 | `CMP.PAUSED_NO_POINTS`, `BIL.BALANCE_ZERO`, `ADS.BUDGET_PLAN_TODAY` |
-| 시연 캠페인 전부 | baseDate 당일 행: 예산, 후보, 쿠폰 이벤트와 재고, 가게 캠페인 요약. 다음 날부터는 00:00 배치가 만든다 | `BIL.PLAN_D`, `ADS.CANDIDATE_TODAY`, `CPN.EVENT_ACTIVE` |
+| 시연 캠페인 전부 | baseDate 당일 행: 예산, 후보, 쿠폰 이벤트와 재고, 가게 캠페인 정보. 다음 날부터는 00:00 배치가 만든다 | `BIL.PLAN_D`, `ADS.CANDIDATE_TODAY`, `CPN.EVENT_ACTIVE` |
 
 시연 캠페인의 쿠폰 사용 시간은 모두 11:30 ~ 15:00 안 30분 단위로 둔다. 시연 시각(11:30 ~ 14:00)을 덮어야 QR 장면(16, 17)이 된다.
 
@@ -151,7 +151,7 @@
 | 결함 | 장면 | 저장소 |
 |---|---|---|
 | BE-01 SCHEDULED -> ACTIVE 전환 없음 (해결, #569) | 11 | lc-backend |
-| BE-02 가게 캠페인 요약을 날마다 쓰지 않음 (해결, #838) | 13 | lc-backend |
+| BE-02 가게 캠페인 정보를 날마다 쓰지 않음 (해결, #838) | 13 | lc-backend |
 | BE-03 새 캠페인이 포스터 단계에서 막힘 | 5 | lc-backend, 화면 단계 순서는 lc-frontend 와 함께 |
 | BE-04 이벤트 없는 찜이 수량 소진으로 보임 | 14 | lc-backend (#743 뒤 다시 확인) |
 | BE-13 정지 회원 수 0 고정 (해결, #867) | 22 | lc-backend |
