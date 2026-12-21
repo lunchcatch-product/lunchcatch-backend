@@ -12,7 +12,7 @@
 |---|---|---|
 | 종료 | `CampaignDailyTransitionService.endExpired` | 집행 기간이 끝난 ACTIVE, PAUSED 와 시작 전에 기간이 지난 SCHEDULED |
 | 시작 | `CampaignDailyTransitionService.startScheduled` | 시작일이 된 SCHEDULED. 같은 가게의 기존 ACTIVE 는 먼저 종료한다 |
-| 가게 요약 준비 | `CampaignStoreSummaryService.prepare` | 집행 기간이 끝나지 않은 ACTIVE |
+| 가게 캠페인 정보 준비 | `CampaignStoreSummaryService.prepare` | 집행 기간이 끝나지 않은 ACTIVE |
 | 하루 예산 변경 | `CampaignDailyTransitionService.applyPendingDailyBudgets` | 하루 예산 변경이 예약된 ACTIVE |
 
 ## 2. 측정용 데이터
@@ -38,7 +38,7 @@
 |---|---|---|---|
 | 종료 | `END_ACTIVE`, `END_SCHEDULED` | 200 | 2,000 |
 | 시작 | `START_PLAIN`, `START_REPLACE` | 200 | 2,000 |
-| 가게 요약 준비 | `REPLACED_ACTIVE`, `RUNNING`, `PENDING_BUDGET` | 550 | 5,500 |
+| 가게 캠페인 정보 준비 | `REPLACED_ACTIVE`, `RUNNING`, `PENDING_BUDGET` | 550 | 5,500 |
 | 하루 예산 변경 | `PENDING_BUDGET` | 100 | 1,000 |
 
 가게는 `START_REPLACE` 와 `REPLACED_ACTIVE` 가 한 곳을 나누고, 나머지는 캠페인마다 하나씩 갖는다. 가게당 ACTIVE 는 하나라는 유일 키가 있어서 ACTIVE 캠페인끼리는 가게가 겹치지 않는다. 가게마다 메뉴를 하나 만들고, 캠페인의 절반은 `MENU` 할인으로 그 가게의 메뉴를 가리킨다.
@@ -47,7 +47,7 @@
 
 ## 3. 데이터 오류 비율
 
-오류 캠페인은 할인 대상 메뉴를 다른 가게의 메뉴로 지정해 만든다. 가게 요약이 이 캠페인을 거부하면 `IllegalArgumentException` 이 나고, 시작 단계에서는 `StoreSummaryRejectedException` 으로 감싸져 그 캠페인만 건너뛴다.
+오류 캠페인은 할인 대상 메뉴를 다른 가게의 메뉴로 지정해 만든다. store 가 이 캠페인의 가게 캠페인 정보 저장을 거부하면 `IllegalArgumentException` 이 나고, 시작 단계에서는 `StoreSummaryRejectedException` 으로 감싸져 그 캠페인만 건너뛴다.
 
 오류 비율은 전체 캠페인 수에 대한 비율이다. 오류 캠페인 수는 `규모 × 비율` 을 반올림한 값이다.
 
@@ -57,9 +57,9 @@
 | 0.1% | 1 | 10 |
 | 1% | 10 | 100 |
 
-오류는 `RUNNING`, `START_PLAIN`, `START_REPLACE` 중 `MENU` 할인 캠페인에서만 뽑는다. 종료 대상과 하루 예산 변경 대기에는 넣지 않는다. 이 측정이 보려는 것은 가게 요약 준비와 시작 단계가 데이터 오류를 건너뛰는 경로이기 때문이다.
+오류는 `RUNNING`, `START_PLAIN`, `START_REPLACE` 중 `MENU` 할인 캠페인에서만 뽑는다. 종료 대상과 하루 예산 변경 대기에는 넣지 않는다. 이 측정이 보려는 것은 가게 캠페인 정보 준비와 시작 단계가 데이터 오류를 건너뛰는 경로이기 때문이다.
 
-뽑는 순서는 고정이라 0.1% 의 오류 캠페인은 1% 의 오류 캠페인에 모두 들어 있다. 가게 요약 준비는 처음 상태에서 출발하므로(4.2절) 시작 대상은 그때 아직 SCHEDULED 라 대상이 아니다. 시작 대상에 든 오류 캠페인은 가게 요약 준비가 건너뛰는 수에 들지 않고, 그래서 오류 캠페인 수와 건너뛴 수는 같지 않다.
+뽑는 순서는 고정이라 0.1% 의 오류 캠페인은 1% 의 오류 캠페인에 모두 들어 있다. 가게 캠페인 정보 준비는 처음 상태에서 출발하므로(4.2절) 시작 대상은 그때 아직 SCHEDULED 라 대상이 아니다. 시작 대상에 든 오류 캠페인은 가게 캠페인 정보 준비가 건너뛰는 수에 들지 않고, 그래서 오류 캠페인 수와 건너뛴 수는 같지 않다.
 
 ## 4. 측정 방법
 
@@ -75,7 +75,7 @@
 - 단계가 쌓은 `campaign_status_log`
 - 단계가 쌓은 `store_campaign_summary`
 
-그래서 모든 단계는 처음 상태에서 출발한 시간이다. 실제 배치처럼 앞 단계가 끝난 상태에서 이어서 도는 시간이 아니다. 예를 들어 가게 요약 준비는 시작 단계가 켠 캠페인을 포함하지 않은 상태로 잰다.
+그래서 모든 단계는 처음 상태에서 출발한 시간이다. 실제 배치처럼 앞 단계가 끝난 상태에서 이어서 도는 시간이 아니다. 예를 들어 가게 캠페인 정보 준비는 시작 단계가 켠 캠페인을 포함하지 않은 상태로 잰다.
 
 ### 4.3 예열과 반복
 
@@ -93,11 +93,11 @@
 | 서버 쿼리 수 | MySQL `Com_select`, `Com_insert`, `Com_update`, `Com_delete` 합의 증가량 |
 | 대상 한 건당 서버 쿼리 수 | 서버 쿼리 수를 위 대상 수로 나눈 값 |
 | 힙 증가량 | 호출 직전 `System.gc` 뒤 사용 힙과, 호출 중 5ms 간격으로 읽은 사용 힙 최댓값의 차 |
-| 가게 요약 준비의 청크 수 | 읽은 행(처리 + 건너뜀)을 500으로 나눈 올림 |
+| 가게 캠페인 정보 준비의 청크 수 | 읽은 행(처리 + 건너뜀)을 500으로 나눈 올림 |
 | 한 건씩 다시 저장한 청크 수 | `CAMPAIGN_DAILY_SUMMARY_CHUNK_RETRY` 로그의 수 |
 | 건너뛴 캠페인 수 | `CAMPAIGN_DAILY_SUMMARY_SKIPPED` 로그의 수 |
 
-가게 요약 저장은 `NamedParameterJdbcTemplate` 로 실행되어 Hibernate 통계가 세지 못한다. 그래서 서버 카운터를 함께 읽는다. 서버 카운터는 카운터를 읽는 조회 자신도 한 건씩 세지만 그 차이는 단계의 수천 건에 비해 무시한다.
+가게 캠페인 정보 저장은 `NamedParameterJdbcTemplate` 로 실행되어 Hibernate 통계가 세지 못한다. 그래서 서버 카운터를 함께 읽는다. 서버 카운터는 카운터를 읽는 조회 자신도 한 건씩 세지만 그 차이는 단계의 수천 건에 비해 무시한다.
 
 테스트 JVM 의 최대 힙은 2GB 다. 힙이 모자라면 `OutOfMemoryError` 를 잡아 그 단계의 `_outOfMemory` 횟수로 기록하고 다음으로 넘어간다.
 

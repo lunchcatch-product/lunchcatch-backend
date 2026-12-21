@@ -225,7 +225,7 @@
   종료는 되돌릴 수 없는 전이라, 중단과 재개처럼 "이미 그 상태면 성공"으로 받으면 점주가 실수로
   두 번 누른 요청과 정말 끝난 캠페인의 구분이 사라진다. `CampaignStatusService.end()` 자체는
   배치의 재실행을 위해 여전히 멱등하다
-- **종료할 때 가게 요약을 `ENDED`로 갱신한다.** 중단과 재개처럼 `StoreCampaignSummaryUpdater`를
+- **종료할 때 가게 캠페인 정보를 `ENDED`로 갱신한다.** 중단과 재개처럼 `StoreCampaignSummaryUpdater`를
   같은 트랜잭션에서 부른다. 정기 종료(`#569`)도 같은 `end()`를 부르므로 이 갱신은 한 곳에 있다
 - **종료하면 `CampaignStatusChangedEvent`와 `CampaignEndedEvent`가 발행되어 정산과 광고
   서빙이 받는다.** 점주 종료와 정기 종료가 같은 이벤트를 쓴다
@@ -256,15 +256,15 @@
   `handleUnexpected`의 `COMMON-001`(500)로 보낸다
 - **`store.contract.StoreCampaignSummaryUpdater.update()` 호출을
   `CampaignStatusService.pause()`/`resume()` 안에 추가한다(설계 문서 2.4, `#468`).** 호출자가
-  누구든(점주, 관리자) 같은 트랜잭션 안에서 가게 요약이 함께 갱신되게
+  누구든(점주, 관리자) 같은 트랜잭션 안에서 가게 캠페인 정보가 함께 갱신되게
   하려고 호출 지점을 전이 메서드 내부에 둔다. `Campaign`의 `discountTargetType`,
   `discountType`, `discountValue`, `targetMenuId`, `usableStartTime`, `usableEndTime`과
   바뀐 `CampaignStatus`를 `StoreCampaignStatus`로 매핑해 `StoreCampaignSummaryCommand`를
   구성한다. 두 enum의 값 이름이 같아 매핑은 단순 1:1 `switch`다
-- **멱등하게 조용히 반환하는 자리(이미 목표 상태)에서는 가게 요약 갱신도 건너뛴다.**
+- **멱등하게 조용히 반환하는 자리(이미 목표 상태)에서는 가게 캠페인 정보 갱신도 건너뛴다.**
   `CampaignStatusLog` 저장과 이벤트 발행이 이미 그 자리를 건너뛰고 있어 같은 기준을
-  따른다. 실제로 상태가 바뀌지 않았으니 가게 요약도 바뀔 이유가 없다
-- **`pauseFromFunding`/`resumeFromFunding`도 가게 요약을 갱신한다.** 정산의 잔액 부족 중단과 충전 후 재개도 가게 요약에 반영하기로 가게 담당과 확정했다(설계 문서 2.4, 가게 담당 회신).
+  따른다. 실제로 상태가 바뀌지 않았으니 가게 캠페인 정보도 바뀔 이유가 없다
+- **`pauseFromFunding`/`resumeFromFunding`도 가게 캠페인 정보를 갱신한다.** 정산의 잔액 부족 중단과 충전 후 재개도 가게 캠페인 정보에 반영하기로 가게 담당과 확정했다(설계 문서 2.4, 가게 담당 회신).
   점주의 중단·재개(`pause`/`resume`), 종료(`end`), 활성화(`activate`)는 갱신한다. 정산이 부르는 두 전이는 [`campaign_구조와_동작_설계.md`](./campaign_구조와_동작_설계.md) 12장의 미정 항목으로 남아 있다
 - **엔드포인트 경로는 `api-spec.md`의 커스텀 메서드 컨벤션 예시를 그대로 쓴다.**
   `POST /v1/owner/campaigns/{campaignId}:pause`, `:resume`이다. 대체할 다른 패턴이
@@ -283,7 +283,7 @@
 - **이미 `DRAFT`면 이력 없이 조용히 성공한다.** 다른 전이(`pause`, `resume`)와 같은 멱등 기준이다.
   응답을 받지 못하고 다시 보낸 요청이 실제로는 성공한 취소를 오류로 보지 않게 한다. 한 번도 활성화하지
   않은 `DRAFT`에 보낸 취소도 `200`이 되지만 상태는 같아 해가 없다
-- **이벤트를 발행하지 않고 가게 요약도 갱신하지 않는다.** `DRAFT -> SCHEDULED`(`schedule`)도 둘 다
+- **이벤트를 발행하지 않고 가게 캠페인 정보도 갱신하지 않는다.** `DRAFT -> SCHEDULED`(`schedule`)도 둘 다
   하지 않는다. 다른 도메인은 `SCHEDULED`를 그때그때 읽기만 한다. coupon 의 쿠폰 행사 조회
   (`CouponLookUpService`)와 billing 의 환불 차단(`hasLiveCampaign`)이 그렇다. 그래서 되돌릴 것이 없다.
   `CampaignStatusChangedEvent`를 받는 billing, adserving, coupon 의 리스너는 집행 중인 캠페인을 다룬다
