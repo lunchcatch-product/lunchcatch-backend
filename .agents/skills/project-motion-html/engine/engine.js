@@ -148,6 +148,8 @@
       var pl = svgEl('polyline', { points: pts.map(function (p) { return p.join(','); }).join(' '),
         'class': 'wire' + (w.dash ? ' dash' : '') + (w.tone ? ' t-' + w.tone : '') + (w.hidden ? ' hidden' : ''), opacity: w.hidden ? 0 : 1 }, wiresSvg);
       if (w.arrow) pl.setAttribute('marker-end', 'url(#arr)');
+      // 녹화기의 배치 경고가 선을 이름으로 가리키게 둔다
+      if (w.id) pl.setAttribute('data-id', w.id);
       var rec = { def: w, el: pl, pts: pts, kind: 'wire' };
       if (w.label) {
         var lp = w.label.at ? anchor(w.label.at) : mid(pts);
