@@ -9,7 +9,6 @@ import com.lunchcatch.billing.contract.OwnerCampaignLedgerSum;
 import com.lunchcatch.coupon.contract.CouponStatsQueryService;
 import com.lunchcatch.coupon.contract.DailyCampaignCouponStats;
 import java.time.LocalDate;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -44,9 +43,11 @@ public class AggregationSources {
         this.coupons = coupons;
     }
 
-    // 한 시도의 모으기 동안 읽은 결과를 나눠 쓰는 범위를 연다. 닫으면 그 결과를 버린다
+    /*
+     * 전후 비교용 브랜치다(#15). 범위를 열지 않아 단계마다 원천을 다시 읽는다. lc#1257 이전의 동작이다.
+     * develop 에 병합하지 않는다.
+     */
     public Scope open() {
-        READS.set(new HashMap<>());
         return () -> READS.remove();
     }
 
