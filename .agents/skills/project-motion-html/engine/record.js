@@ -88,6 +88,39 @@ function layoutCheck() {
     const ox = Math.min(p.right, q.right) - Math.max(p.left, q.left), oy = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
     if (ox > 2 * sc && oy > 2 * sc) out.push(`글자 "${l.textContent.trim().slice(0, 16)}" 가 ${name(b)} 와 겹친다`);
   }));
+  /*
+   * 선이 상자를 가로지르거나 상자 면에 붙어 지나가는지 본다. 무대 좌표(1600x900)로 잰다.
+   * 선의 한 토막이 상자 면과 나란히 GAP 안에서 8 넘게 겹쳐 지나가면 면에 붙은 것이다.
+   * 엔진은 두 상자 사이의 한가운데에서 선을 꺾어, 나란한 상자 사이의 틈이 좁으면 선이 그 틈을 타고 두 면에 붙는다.
+   */
+  const GAP = 16;
+  const boxes = els.filter((e) => !e.classList.contains('panel') && !e.classList.contains('label')).map((e) => {
+    const x = parseFloat(e.style.left) || 0, y = parseFloat(e.style.top) || 0;
+    return { n: name(e), l: x, t: y, r: x + e.offsetWidth, b: y + e.offsetHeight };
+  });
+  [...document.querySelectorAll('#stage svg.wires polyline.wire')].forEach((pl, wi) => {
+    const pts = pl.getAttribute('points').trim().split(/\s+/).map((p) => p.split(',').map(Number));
+    const wn = pl.dataset.id || `선 ${wi + 1}`;
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const [x1, y1] = pts[k], [x2, y2] = pts[k + 1];
+      const lo = (a, b) => Math.min(a, b), hi = (a, b) => Math.max(a, b);
+      boxes.forEach((bx) => {
+        const inside = (x, y) => x > bx.l + 2 && x < bx.r - 2 && y > bx.t + 2 && y < bx.b - 2;
+        if (inside(pts[0][0], pts[0][1]) || inside(pts[pts.length - 1][0], pts[pts.length - 1][1])) return;
+        if (y1 === y2) {
+          const span = hi(x1, x2) > bx.l + 2 && lo(x1, x2) < bx.r - 2;
+          if (span && y1 > bx.t + 2 && y1 < bx.b - 2) out.push(`${wn} 가 ${bx.n} 를 가로지른다`);
+          const along = Math.min(hi(x1, x2), bx.r) - Math.max(lo(x1, x2), bx.l);
+          if (along > 8 && ((y1 <= bx.t && bx.t - y1 < GAP) || (y1 >= bx.b && y1 - bx.b < GAP))) out.push(`${wn} 가 ${bx.n} 의 면에 붙는다(${GAP}px 안)`);
+        } else if (x1 === x2) {
+          const span = hi(y1, y2) > bx.t + 2 && lo(y1, y2) < bx.b - 2;
+          if (span && x1 > bx.l + 2 && x1 < bx.r - 2) out.push(`${wn} 가 ${bx.n} 를 가로지른다`);
+          const along = Math.min(hi(y1, y2), bx.b) - Math.max(lo(y1, y2), bx.t);
+          if (along > 8 && ((x1 <= bx.l && bx.l - x1 < GAP) || (x1 >= bx.r && x1 - bx.r < GAP))) out.push(`${wn} 가 ${bx.n} 의 면에 붙는다(${GAP}px 안)`);
+        }
+      });
+    }
+  });
   return [...new Set(out)];
 }
 
