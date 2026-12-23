@@ -100,7 +100,7 @@ class WishlistServiceTest {
         LocalDateTime earlier = LocalDateTime.of(2026, 9, 30, 11, 0);
         when(wishlistRepository.findByMemberIdOrderByCreatedAtDescIdDesc(MEMBER_ID))
                 .thenReturn(List.of(wish(2, 102, later), wish(1, 101, earlier)));
-        when(adCandidateRepository.findByIdBusinessDateAndIdCampaignIdIn(BUSINESS_DATE, Set.of(101L, 102L)))
+        when(adCandidateRepository.findByBusinessDateAndCampaignIdIn(BUSINESS_DATE, Set.of(101L, 102L)))
                 .thenReturn(List.of(candidate(101, 37.4979, 127.0276).build(), menuCandidate(102)));
 
         WishlistResponse response = service.getWishlist(MEMBER_ID, null);
@@ -121,7 +121,7 @@ class WishlistServiceTest {
         ReflectionTestUtils.setField(ended, "campaignEndedAt", LocalDateTime.of(2026, 9, 30, 15, 0));
         when(wishlistRepository.findByMemberIdOrderByCreatedAtDescIdDesc(MEMBER_ID))
                 .thenReturn(List.of(ended, wish(2, 102, createdAt.minusHours(1))));
-        when(adCandidateRepository.findByIdBusinessDateAndIdCampaignIdIn(any(), anyCollection())).thenReturn(List.of());
+        when(adCandidateRepository.findByBusinessDateAndCampaignIdIn(any(), anyCollection())).thenReturn(List.of());
 
         WishlistResponse response = service.getWishlist(MEMBER_ID, null);
 
@@ -151,7 +151,7 @@ class WishlistServiceTest {
         LocalDateTime createdAt = LocalDateTime.of(2026, 9, 30, 11, 0);
         when(wishlistRepository.findByMemberIdOrderByCreatedAtDescIdDesc(MEMBER_ID))
                 .thenReturn(List.of(wish(1, 101, createdAt)));
-        when(adCandidateRepository.findByIdBusinessDateAndIdCampaignIdIn(any(), anyCollection())).thenReturn(List.of());
+        when(adCandidateRepository.findByBusinessDateAndCampaignIdIn(any(), anyCollection())).thenReturn(List.of());
 
         WishlistResponse response = service.getWishlist(MEMBER_ID, null);
 
@@ -163,7 +163,7 @@ class WishlistServiceTest {
     void campaignId_를_주면_그_캠페인의_찜만_읽는다() {
         when(wishlistRepository.findByMemberIdAndCampaignId(MEMBER_ID, 102L))
                 .thenReturn(Optional.of(wish(2, 102, LocalDateTime.of(2026, 10, 1, 10, 0))));
-        when(adCandidateRepository.findByIdBusinessDateAndIdCampaignIdIn(BUSINESS_DATE, Set.of(102L)))
+        when(adCandidateRepository.findByBusinessDateAndCampaignIdIn(BUSINESS_DATE, Set.of(102L)))
                 .thenReturn(List.of(menuCandidate(102)));
 
         WishlistResponse response = service.getWishlist(MEMBER_ID, 102L);
@@ -185,7 +185,7 @@ class WishlistServiceTest {
         when(wishlistRepository.findByMemberIdOrderByCreatedAtDescIdDesc(MEMBER_ID)).thenReturn(List.of());
 
         assertThat(service.getWishlist(MEMBER_ID, null).wishlist()).isEmpty();
-        verify(adCandidateRepository, never()).findByIdBusinessDateAndIdCampaignIdIn(any(), anyCollection());
+        verify(adCandidateRepository, never()).findByBusinessDateAndCampaignIdIn(any(), anyCollection());
     }
 
     @Test
@@ -200,13 +200,13 @@ class WishlistServiceTest {
 
         atMidnight.getWishlist(MEMBER_ID, null);
 
-        verify(adCandidateRepository).findByIdBusinessDateAndIdCampaignIdIn(LocalDate.of(2026, 10, 1), Set.of(101L));
+        verify(adCandidateRepository).findByBusinessDateAndCampaignIdIn(LocalDate.of(2026, 10, 1), Set.of(101L));
     }
 
     @Test
     void 처음_찜하면_출처_카드_없이_넣고_그날_당일_이력에_넣고_created_다() {
         LocalDateTime createdAt = LocalDateTime.of(2026, 10, 1, 10, 15);
-        when(adCandidateRepository.findByIdBusinessDateAndIdCampaignId(BUSINESS_DATE, 102L))
+        when(adCandidateRepository.findByBusinessDateAndCampaignId(BUSINESS_DATE, 102L))
                 .thenReturn(Optional.of(menuCandidate(102)));
         when(wishlistRepository.insertIgnore(any())).thenReturn(true);
         when(wishlistRepository.findByMemberIdAndCampaignId(MEMBER_ID, 102L))
@@ -234,7 +234,7 @@ class WishlistServiceTest {
     @Test
     void 이미_찜했으면_created_가_아니고_처음_찜한_시각을_돌려주며_당일_이력에_다시_넣는다() {
         LocalDateTime firstWishedAt = LocalDateTime.of(2026, 9, 30, 11, 0);
-        when(adCandidateRepository.findByIdBusinessDateAndIdCampaignId(BUSINESS_DATE, 101L))
+        when(adCandidateRepository.findByBusinessDateAndCampaignId(BUSINESS_DATE, 101L))
                 .thenReturn(Optional.of(candidate(101, 37.4979, 127.0276).build()));
         when(wishlistRepository.insertIgnore(any())).thenReturn(false);
         when(wishlistRepository.findByMemberIdAndCampaignId(MEMBER_ID, 101L))
@@ -250,7 +250,7 @@ class WishlistServiceTest {
     // 어제 찜하고 오늘 후보에서 빠진 캠페인도 찜 여부와 관계없이 거절한다(#420)
     @Test
     void 그날_후보가_아니면_CAMPAIGN_NOT_SERVING_이고_찜도_당일_이력도_쓰지_않는다() {
-        when(adCandidateRepository.findByIdBusinessDateAndIdCampaignId(BUSINESS_DATE, 999L)).thenReturn(Optional.empty());
+        when(adCandidateRepository.findByBusinessDateAndCampaignId(BUSINESS_DATE, 999L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.wish(MEMBER_ID, 999L))
                 .isInstanceOf(CandidateException.class)
@@ -265,7 +265,7 @@ class WishlistServiceTest {
      */
     @Test
     void 찜을_넣지_못하면_당일_이력에_넣지_않는다() {
-        when(adCandidateRepository.findByIdBusinessDateAndIdCampaignId(BUSINESS_DATE, 101L))
+        when(adCandidateRepository.findByBusinessDateAndCampaignId(BUSINESS_DATE, 101L))
                 .thenReturn(Optional.of(candidate(101, 37.4979, 127.0276).build()));
         doThrow(new QueryTimeoutException("db")).when(wishlistRepository).insertIgnore(any());
 
@@ -279,7 +279,7 @@ class WishlistServiceTest {
                 LocalDateTime.of(2026, 10, 1, 0, 30).atZone(ClockConfig.ZONE).toInstant(), ZoneOffset.UTC);
         WishlistService atMidnight = new WishlistService(wishlistRepository, adCandidateRepository, exclusionRepository,
                 campaignQueryService, afterMidnight);
-        when(adCandidateRepository.findByIdBusinessDateAndIdCampaignId(LocalDate.of(2026, 10, 1), 101L))
+        when(adCandidateRepository.findByBusinessDateAndCampaignId(LocalDate.of(2026, 10, 1), 101L))
                 .thenReturn(Optional.of(candidate(101, 37.4979, 127.0276).build()));
         when(wishlistRepository.findByMemberIdAndCampaignId(MEMBER_ID, 101L))
                 .thenReturn(Optional.of(wish(1, 101, LocalDateTime.of(2026, 10, 1, 0, 30))));
@@ -406,7 +406,7 @@ class WishlistServiceTest {
     @Test
     void 끝난_캠페인을_새로_찜하면_캠페인의_종료_시각으로_표시한다() {
         LocalDateTime endedAt = LocalDateTime.of(2026, 10, 1, 9, 0);
-        when(adCandidateRepository.findByIdBusinessDateAndIdCampaignId(BUSINESS_DATE, 101L))
+        when(adCandidateRepository.findByBusinessDateAndCampaignId(BUSINESS_DATE, 101L))
                 .thenReturn(Optional.of(candidate(101, 37.4979, 127.0276).build()));
         when(wishlistRepository.insertIgnore(any())).thenReturn(true);
         when(wishlistRepository.findByMemberIdAndCampaignId(MEMBER_ID, 101L))
@@ -423,7 +423,7 @@ class WishlistServiceTest {
 
     @Test
     void 진행_중인_캠페인을_찜하면_종료로_표시하지_않는다() {
-        when(adCandidateRepository.findByIdBusinessDateAndIdCampaignId(BUSINESS_DATE, 101L))
+        when(adCandidateRepository.findByBusinessDateAndCampaignId(BUSINESS_DATE, 101L))
                 .thenReturn(Optional.of(candidate(101, 37.4979, 127.0276).build()));
         when(wishlistRepository.insertIgnore(any())).thenReturn(true);
         when(wishlistRepository.findByMemberIdAndCampaignId(MEMBER_ID, 101L))
@@ -440,7 +440,7 @@ class WishlistServiceTest {
     @Test
     void 이미_찜한_캠페인이어도_끝났으면_종료로_표시한다() {
         LocalDateTime endedAt = LocalDateTime.of(2026, 10, 1, 9, 0);
-        when(adCandidateRepository.findByIdBusinessDateAndIdCampaignId(BUSINESS_DATE, 101L))
+        when(adCandidateRepository.findByBusinessDateAndCampaignId(BUSINESS_DATE, 101L))
                 .thenReturn(Optional.of(candidate(101, 37.4979, 127.0276).build()));
         when(wishlistRepository.insertIgnore(any())).thenReturn(false);
         when(wishlistRepository.findByMemberIdAndCampaignId(MEMBER_ID, 101L))
@@ -455,7 +455,7 @@ class WishlistServiceTest {
     // 넣은 뒤 같은 사용자의 찜 삭제가 먼저 커밋되면 다시 읽을 찜이 없다. 찜하고 지운 순서대로 끝난 것이라 성공으로 답한다(#783)
     @Test
     void 넣은_찜이_곧바로_지워져도_넣은_값과_지금_시각으로_답한다() {
-        when(adCandidateRepository.findByIdBusinessDateAndIdCampaignId(BUSINESS_DATE, 101L))
+        when(adCandidateRepository.findByBusinessDateAndCampaignId(BUSINESS_DATE, 101L))
                 .thenReturn(Optional.of(candidate(101, 37.4979, 127.0276).build()));
         when(wishlistRepository.insertIgnore(any())).thenReturn(true);
         when(wishlistRepository.findByMemberIdAndCampaignId(MEMBER_ID, 101L)).thenReturn(Optional.empty());
