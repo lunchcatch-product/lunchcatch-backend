@@ -1,7 +1,8 @@
 package com.lunchcatch.adserving.impression.entity;
 
+import com.lunchcatch.global.entity.BaseTimeEntity;
+import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.Column;
-import jakarta.persistence.EmbeddedId;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -25,12 +26,17 @@ import org.hibernate.type.SqlTypes;
  */
 @Entity
 @Table(name = "impression_log")
+@AttributeOverride(name = "id", column = @Column(name = "impression_log_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class ImpressionLog {
+public class ImpressionLog extends BaseTimeEntity {
 
-    @EmbeddedId
-    private ImpressionLogId id;
+    @JdbcTypeCode(SqlTypes.BINARY)
+    @Column(name = "serve_id", nullable = false, updatable = false, columnDefinition = "BINARY(16)")
+    private UUID serveId;
+
+    @Column(name = "member_id", nullable = false, updatable = false)
+    private Long memberId;
 
     // 노출을 받은 영업일이다. 보관 기간 삭제의 기준이다
     @Column(name = "business_date", nullable = false)
@@ -74,9 +80,10 @@ public class ImpressionLog {
     @Column(name = "viewed_ms")
     private Integer viewedMs;
 
-    private ImpressionLog(ImpressionLogId id, LocalDate businessDate, Long campaignId, Placement placement,
+    private ImpressionLog(ImpressionKey key, LocalDate businessDate, Long campaignId, Placement placement,
                           Sighting sighting, ImpressionValidity validity, InvalidReason invalidReason, boolean soldOut) {
-        this.id = Objects.requireNonNull(id);
+        this.serveId = key.serveId();
+        this.memberId = key.memberId();
         this.businessDate = Objects.requireNonNull(businessDate);
         this.campaignId = Objects.requireNonNull(campaignId);
         if (placement != null) {
@@ -97,22 +104,26 @@ public class ImpressionLog {
     // 캠페인은 요청이 아니라 serve 기록의 것이다. 서버가 실제로 내려준 캠페인에만 과금한다(#323).
     public static ImpressionLog valid(UUID serveId, Long memberId, LocalDate businessDate, Placement placement,
                                       Sighting sighting, boolean soldOut) {
-        return new ImpressionLog(ImpressionLogId.of(serveId, memberId), businessDate, placement.campaignId(),
+        return new ImpressionLog(new ImpressionKey(serveId, memberId), businessDate, placement.campaignId(),
                 placement, sighting, ImpressionValidity.VALID, null, soldOut);
     }
 
     // 다른 사용자가 받은 카드다. 기록은 있어 가게와 자리를 남긴다.
     public static ImpressionLog notOwner(UUID serveId, Long memberId, LocalDate businessDate, Placement placement,
                                          Sighting sighting) {
-        return new ImpressionLog(ImpressionLogId.of(serveId, memberId), businessDate, placement.campaignId(),
+        return new ImpressionLog(new ImpressionKey(serveId, memberId), businessDate, placement.campaignId(),
                 placement, sighting, ImpressionValidity.INVALID, InvalidReason.NOT_OWNER, false);
     }
 
     // serve 기록이 없다. 캠페인은 요청이 보낸 값을 남긴다.
     public static ImpressionLog unknown(UUID serveId, Long memberId, LocalDate businessDate, Long requestedCampaignId,
                                         Sighting sighting) {
-        return new ImpressionLog(ImpressionLogId.of(serveId, memberId), businessDate, requestedCampaignId, null,
+        return new ImpressionLog(new ImpressionKey(serveId, memberId), businessDate, requestedCampaignId, null,
                 sighting, ImpressionValidity.INVALID, InvalidReason.EXPIRED_OR_UNKNOWN, false);
+    }
+
+    public ImpressionKey key() {
+        return new ImpressionKey(serveId, memberId);
     }
 
     public boolean isValid() {

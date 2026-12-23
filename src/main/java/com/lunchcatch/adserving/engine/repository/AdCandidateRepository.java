@@ -1,7 +1,6 @@
 package com.lunchcatch.adserving.engine.repository;
 
 import com.lunchcatch.adserving.engine.entity.AdCandidate;
-import com.lunchcatch.adserving.engine.entity.AdCandidateId;
 import com.lunchcatch.adserving.engine.entity.CandidateCampaignState;
 import com.lunchcatch.global.geo.BoundingBox;
 import java.math.BigDecimal;
@@ -15,7 +14,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface AdCandidateRepository extends JpaRepository<AdCandidate, AdCandidateId>, AdCandidateLoad {
+public interface AdCandidateRepository extends JpaRepository<AdCandidate, Long>, AdCandidateLoad {
 
     // 그날 서빙할 수 있는 후보 가운데 상자 안의 가게만 읽는다. 원 바깥은 부르는 쪽이 거리로 거른다.
     default List<AdCandidate> findServableWithin(LocalDate businessDate, BoundingBox box) {
@@ -26,7 +25,7 @@ public interface AdCandidateRepository extends JpaRepository<AdCandidate, AdCand
 
     @Query("""
             select c from AdCandidate c
-            where c.id.businessDate = :businessDate
+            where c.businessDate = :businessDate
               and c.campaignState = :state
               and c.soldOutAt is null
               and c.latitude between :minLatitude and :maxLatitude
@@ -40,18 +39,18 @@ public interface AdCandidateRepository extends JpaRepository<AdCandidate, AdCand
                                  @Param("maxLongitude") BigDecimal maxLongitude);
 
     // 그날 후보가 쿠폰 소진으로 표시됐는지 본다. 소진 뒤 도착한 유효 노출은 차감하지 않는다(NOT_BILLED_SOLD_OUT).
-    boolean existsByIdBusinessDateAndIdCampaignIdAndSoldOutAtIsNotNull(LocalDate businessDate, Long campaignId);
+    boolean existsByBusinessDateAndCampaignIdAndSoldOutAtIsNotNull(LocalDate businessDate, Long campaignId);
 
-    boolean existsByIdBusinessDateAndIdCampaignId(LocalDate businessDate, Long campaignId);
+    boolean existsByBusinessDateAndCampaignId(LocalDate businessDate, Long campaignId);
 
     // 그날 후보의 그 캠페인 행이다. 상태와 소진은 보지 않는다.
-    Optional<AdCandidate> findByIdBusinessDateAndIdCampaignId(LocalDate businessDate, Long campaignId);
+    Optional<AdCandidate> findByBusinessDateAndCampaignId(LocalDate businessDate, Long campaignId);
 
     /*
      * 그날 후보 가운데 그 캠페인들의 행이다.
      * 상태와 소진은 보지 않는다.
      */
-    List<AdCandidate> findByIdBusinessDateAndIdCampaignIdIn(LocalDate businessDate, Collection<Long> campaignIds);
+    List<AdCandidate> findByBusinessDateAndCampaignIdIn(LocalDate businessDate, Collection<Long> campaignIds);
 
     // 아직 소진되지 않은 그날 후보에만 쓴다. 다시 와도 처음 소진 시각이 남는다(#163)
     @Modifying
@@ -81,11 +80,11 @@ public interface AdCandidateRepository extends JpaRepository<AdCandidate, AdCand
             @Param("state") String state, @Param("changedAt") LocalDateTime changedAt, @Param("now") LocalDateTime now);
 
     // 그날 후보에 있는 캠페인 ID 다. 다시 돈 적재의 재조회가 이번 적재가 넣지 않은 행까지 보려고 읽는다(#782)
-    @Query("select c.id.campaignId from AdCandidate c where c.id.businessDate = :businessDate")
+    @Query("select c.campaignId from AdCandidate c where c.businessDate = :businessDate")
     List<Long> findCampaignIdsByBusinessDate(@Param("businessDate") LocalDate businessDate);
 
     // 보관 기간이 지난 영업일의 후보를 지운다(#582)
     @Modifying
-    @Query("delete from AdCandidate c where c.id.businessDate < :before")
+    @Query("delete from AdCandidate c where c.businessDate < :before")
     int deleteByBusinessDateBefore(@Param("before") LocalDate before);
 }

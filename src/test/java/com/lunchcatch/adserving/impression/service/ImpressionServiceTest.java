@@ -16,7 +16,7 @@ import com.lunchcatch.adserving.feed.repository.ServeRecordRepository;
 import com.lunchcatch.adserving.impression.dto.ImpressionRequest;
 import com.lunchcatch.adserving.impression.dto.ImpressionResponse;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
-import com.lunchcatch.adserving.impression.entity.ImpressionLogId;
+import com.lunchcatch.adserving.impression.entity.ImpressionKey;
 import com.lunchcatch.adserving.impression.entity.ImpressionValidity;
 import com.lunchcatch.adserving.impression.entity.InvalidReason;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogRepository;
@@ -84,7 +84,7 @@ class ImpressionServiceTest {
     @BeforeEach
     void startSynchronization() {
         TransactionSynchronizationManager.initSynchronization();
-        when(impressionLogRepository.findById(any())).thenReturn(Optional.empty());
+        when(impressionLogRepository.findByServeIdAndMemberId(any(), any())).thenReturn(Optional.empty());
         when(impressionLogRepository.insertIgnore(any(), any())).thenReturn(true);
     }
 
@@ -150,7 +150,7 @@ class ImpressionServiceTest {
             ImpressionResponse response = service.record(OTHER_MEMBER, request(101L));
 
             assertThat(response).isEqualTo(new ImpressionResponse(ImpressionValidity.INVALID, InvalidReason.NOT_OWNER));
-            assertThat(saved().getId()).isEqualTo(ImpressionLogId.of(SERVE_ID, OTHER_MEMBER));
+            assertThat(saved().key()).isEqualTo(new ImpressionKey(SERVE_ID, OTHER_MEMBER));
             verifyNoInteractions(pointDeductor);
         }
 
@@ -188,7 +188,7 @@ class ImpressionServiceTest {
         void 동시에_와서_먼저_넣은_쪽이_있으면_캠페인이_달라도_세지_않는다() {
             when(serveRecordRepository.findById(SERVE_ID)).thenReturn(Optional.of(RECORD));
             when(impressionLogRepository.insertIgnore(any(), any())).thenReturn(false);
-            when(impressionLogRepository.findByIdForShare(ImpressionLogId.of(SERVE_ID, MEMBER_ID)))
+            when(impressionLogRepository.findForShare(SERVE_ID, MEMBER_ID))
                     .thenReturn(Optional.of(ImpressionLog.valid(SERVE_ID, MEMBER_ID, SERVED_DATE,
                             new ImpressionLog.Placement(101L, 55L, SlotLabels.ALLOCATION, 1),
                             new ImpressionLog.Sighting(LocalDateTime.of(2026, 10, 1, 10, 15), 37.5, 127.0, null), false)));
@@ -242,7 +242,7 @@ class ImpressionServiceTest {
         @Test
         void 쿠폰이_소진된_뒤의_유효_노출은_sold_out_으로_저장하고_차감하지_않는다() {
             when(serveRecordRepository.findById(SERVE_ID)).thenReturn(Optional.of(RECORD));
-            when(adCandidateRepository.existsByIdBusinessDateAndIdCampaignIdAndSoldOutAtIsNotNull(SERVED_DATE, 101L))
+            when(adCandidateRepository.existsByBusinessDateAndCampaignIdAndSoldOutAtIsNotNull(SERVED_DATE, 101L))
                     .thenReturn(true);
 
             ImpressionResponse response = service.record(MEMBER_ID, request(101L));
@@ -266,7 +266,7 @@ class ImpressionServiceTest {
         @Test
         void 자정을_넘겨_받은_노출의_쿠폰_소진은_받은_날의_후보로_본다() {
             givenLateRecord();
-            when(adCandidateRepository.existsByIdBusinessDateAndIdCampaignIdAndSoldOutAtIsNotNull(RECEIVED_DATE, 101L))
+            when(adCandidateRepository.existsByBusinessDateAndCampaignIdAndSoldOutAtIsNotNull(RECEIVED_DATE, 101L))
                     .thenReturn(true);
 
             afterMidnight.record(MEMBER_ID, request(101L));
@@ -298,7 +298,7 @@ class ImpressionServiceTest {
         void 이미_저장된_키면_처음_판정을_돌려주고_저장도_차감도_하지_않는다() {
             ImpressionLog first = ImpressionLog.unknown(SERVE_ID, MEMBER_ID, SERVED_DATE, 101L,
                     new ImpressionLog.Sighting(LocalDateTime.of(2026, 10, 1, 10, 0), 37.5, 127.0, null));
-            when(impressionLogRepository.findById(ImpressionLogId.of(SERVE_ID, MEMBER_ID))).thenReturn(Optional.of(first));
+            when(impressionLogRepository.findByServeIdAndMemberId(SERVE_ID, MEMBER_ID)).thenReturn(Optional.of(first));
 
             ImpressionResponse response = service.record(MEMBER_ID, request(101L));
 
@@ -314,9 +314,9 @@ class ImpressionServiceTest {
             ImpressionLog winner = ImpressionLog.valid(SERVE_ID, MEMBER_ID, SERVED_DATE,
                     new ImpressionLog.Placement(101L, 55L, SlotLabels.ALLOCATION, 1),
                     new ImpressionLog.Sighting(LocalDateTime.of(2026, 10, 1, 10, 15), 37.5, 127.0, null), false);
-            when(impressionLogRepository.findById(ImpressionLogId.of(SERVE_ID, MEMBER_ID))).thenReturn(Optional.empty());
+            when(impressionLogRepository.findByServeIdAndMemberId(SERVE_ID, MEMBER_ID)).thenReturn(Optional.empty());
             // 먼저 넣은 쪽은 이 트랜잭션의 스냅샷 뒤에 커밋돼 잠금 읽기로만 보인다(#781)
-            when(impressionLogRepository.findByIdForShare(ImpressionLogId.of(SERVE_ID, MEMBER_ID))).thenReturn(Optional.of(winner));
+            when(impressionLogRepository.findForShare(SERVE_ID, MEMBER_ID)).thenReturn(Optional.of(winner));
 
             ImpressionResponse response = service.record(MEMBER_ID, request(101L));
 
@@ -365,7 +365,7 @@ class ImpressionServiceTest {
         @Test
         void 쿠폰이_소진된_뒤의_유효_노출도_센다() {
             when(serveRecordRepository.findById(SERVE_ID)).thenReturn(Optional.of(RECORD));
-            when(adCandidateRepository.existsByIdBusinessDateAndIdCampaignIdAndSoldOutAtIsNotNull(SERVED_DATE, 101L))
+            when(adCandidateRepository.existsByBusinessDateAndCampaignIdAndSoldOutAtIsNotNull(SERVED_DATE, 101L))
                     .thenReturn(true);
 
             service.record(MEMBER_ID, request(101L));

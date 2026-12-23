@@ -9,7 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /*
- * 중복 저장을 PK 로 거부하되 예외로 트랜잭션을 깨지 않도록 INSERT IGNORE 로 쓴다(V1 의 impression_log 주석).
+ * 중복 저장을 uk_impression_log_serve_member 로 거부하되 예외로 트랜잭션을 깨지 않도록 INSERT IGNORE 로 쓴다(V1 의 impression_log 주석).
  * JPA 의 persist 는 같은 키에서 제약 위반을 던져 트랜잭션 전체를 되돌린다.
  */
 @RequiredArgsConstructor
@@ -27,7 +27,7 @@ class ImpressionLogInsertImpl implements ImpressionLogInsert {
     @Override
     public boolean insertIgnore(ImpressionLog log, LocalDateTime receivedAt) {
         Timestamp now = Timestamp.valueOf(receivedAt);
-        return jdbcTemplate.update(INSERT, bytes(log.getId().getServeId()), log.getId().getMemberId(),
+        return jdbcTemplate.update(INSERT, bytes(log.getServeId()), log.getMemberId(),
                 log.getBusinessDate(), log.getCampaignId(), log.getStoreId(),
                 log.getSlotType(), log.getSlotPosition(),
                 Timestamp.valueOf(log.getDisplayedAt()), log.getLatRounded(), log.getLngRounded(),

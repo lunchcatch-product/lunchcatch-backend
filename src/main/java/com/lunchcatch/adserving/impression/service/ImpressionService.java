@@ -9,7 +9,6 @@ import com.lunchcatch.adserving.impression.dto.ImpressionResponse;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog.Placement;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog.Sighting;
-import com.lunchcatch.adserving.impression.entity.ImpressionLogId;
 import com.lunchcatch.adserving.impression.entity.InvalidReason;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogRepository;
 import com.lunchcatch.billing.contract.PointDeductor;
@@ -63,8 +62,7 @@ public class ImpressionService {
     @Transactional
     public ImpressionResponse record(Long memberId, ImpressionRequest request) {
         UUID serveId = UUID.fromString(request.serveId());
-        ImpressionLogId id = ImpressionLogId.of(serveId, memberId);
-        Optional<ImpressionLog> existing = impressionLogRepository.findById(id);
+        Optional<ImpressionLog> existing = impressionLogRepository.findByServeIdAndMemberId(serveId, memberId);
         if (existing.isPresent()) {
             return ImpressionResponse.of(existing.get());
         }
@@ -82,7 +80,7 @@ public class ImpressionService {
              * 먼저 넣은 쪽이 위 중복 확인 뒤에 커밋했다. 그 확인이 이 트랜잭션의 스냅샷을 잡아 같은 조회로는 보이지 않는다.
              * 잠금 읽기로 최신 커밋을 읽어 그 판정을 돌려준다(#781).
              */
-            return ImpressionResponse.of(impressionLogRepository.findByIdForShare(id).orElseThrow());
+            return ImpressionResponse.of(impressionLogRepository.findForShare(serveId, memberId).orElseThrow());
         }
         if (log.isValid()) {
             ServeRecord record = found.orElseThrow();
@@ -109,7 +107,7 @@ public class ImpressionService {
         if (!record.memberId().equals(memberId)) {
             return ImpressionLog.notOwner(serveId, memberId, receivedDate, placement, sighting);
         }
-        boolean soldOut = adCandidateRepository.existsByIdBusinessDateAndIdCampaignIdAndSoldOutAtIsNotNull(
+        boolean soldOut = adCandidateRepository.existsByBusinessDateAndCampaignIdAndSoldOutAtIsNotNull(
                 receivedDate, record.campaignId());
         return ImpressionLog.valid(serveId, memberId, receivedDate, placement, sighting, soldOut);
     }

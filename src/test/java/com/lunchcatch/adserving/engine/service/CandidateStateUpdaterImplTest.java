@@ -41,14 +41,14 @@ class CandidateStateUpdaterImplTest {
         updater.markSoldOut(CAMPAIGN_ID, BUSINESS_DATE, SOLD_OUT_AT);
 
         verify(adCandidateRepository).markSoldOut(BUSINESS_DATE, CAMPAIGN_ID, SOLD_OUT_AT, NOW);
-        verify(adCandidateRepository, never()).existsByIdBusinessDateAndIdCampaignId(any(), any());
+        verify(adCandidateRepository, never()).existsByBusinessDateAndCampaignId(any(), any());
         assertThat(missingCount()).isZero();
     }
 
     @Test
     void 이미_소진된_후보면_예외_없이_넘어가고_세지_않는다() {
         when(adCandidateRepository.markSoldOut(BUSINESS_DATE, CAMPAIGN_ID, SOLD_OUT_AT, NOW)).thenReturn(0);
-        when(adCandidateRepository.existsByIdBusinessDateAndIdCampaignId(BUSINESS_DATE, CAMPAIGN_ID)).thenReturn(true);
+        when(adCandidateRepository.existsByBusinessDateAndCampaignId(BUSINESS_DATE, CAMPAIGN_ID)).thenReturn(true);
 
         updater.markSoldOut(CAMPAIGN_ID, BUSINESS_DATE, SOLD_OUT_AT);
 
@@ -58,7 +58,7 @@ class CandidateStateUpdaterImplTest {
     @Test
     void 그_영업일의_후보가_없으면_예외_없이_넘어가고_센다() {
         when(adCandidateRepository.markSoldOut(BUSINESS_DATE, CAMPAIGN_ID, SOLD_OUT_AT, NOW)).thenReturn(0);
-        when(adCandidateRepository.existsByIdBusinessDateAndIdCampaignId(BUSINESS_DATE, CAMPAIGN_ID)).thenReturn(false);
+        when(adCandidateRepository.existsByBusinessDateAndCampaignId(BUSINESS_DATE, CAMPAIGN_ID)).thenReturn(false);
 
         updater.markSoldOut(CAMPAIGN_ID, BUSINESS_DATE, SOLD_OUT_AT);
 

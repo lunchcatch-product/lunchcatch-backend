@@ -43,7 +43,7 @@ public class FeedVisitRepository {
 
     /*
      * 영업일 범위(양 끝 포함)의 접속 위치를 회원과 함께 한 행씩 넘긴다. 같은 회원의 같은 위치는 한 번만 넘긴다.
-     * PK(business_date, member_id)의 앞 열로 범위만 읽는다. 대상 인원 집계(FR-042)가 부른다(#592).
+     * uk_feed_visit_daily_date_member 의 앞 열로 범위를 읽고 위치는 행에서 읽는다. 00:00 묶음의 대상 인원 집계(FR-042)가 하루 한 번 부른다(#592, #156).
      * 결과를 한꺼번에 받지 않고 스트리밍으로 받는다. 7일치를 목록으로 들면 회원 수에 비례해 힙을 크게 쓴다(#774).
      */
     public void forEachPointBetween(LocalDate from, LocalDate to, Consumer<VisitPoint> each) {
