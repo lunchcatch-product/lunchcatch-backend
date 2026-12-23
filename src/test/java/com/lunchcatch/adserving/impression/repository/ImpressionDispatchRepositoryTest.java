@@ -3,7 +3,10 @@ package com.lunchcatch.adserving.impression.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -44,7 +47,25 @@ class ImpressionDispatchRepositoryTest {
         assertThat(marked).isEqualTo(1);
     }
 
+    // 넘긴 표시와 실패 표시는 읽을 때 받은 PK 로 찾는다. (serve_id, member_id) 로 찾으면 UNIQUE 를 거쳐 본 테이블을 한 번 더 찾아간다(#156)
+    @Test
+    void 넘긴_표시는_읽을_때_받은_impression_log_id_로_찾는다() {
+        repository.markDispatched(List.of(pending(1), pending(2)), NOW);
+
+        verify(namedJdbcTemplate).update(contains("impression_log_id IN (:ids)"),
+                argThat((SqlParameterSource params) -> List.of(501L, 502L).equals(params.getValue("ids"))));
+    }
+
+    @Test
+    void 실패_표시도_읽을_때_받은_impression_log_id_로_찾는다() {
+        repository.markFailed(List.of(pending(1)), NOW, 10);
+
+        verify(namedJdbcTemplate).update(contains("impression_log_id IN (:ids)"),
+                argThat((SqlParameterSource params) -> List.of(501L).equals(params.getValue("ids"))));
+    }
+
     private static PendingImpression pending(int n) {
-        return new PendingImpression(new UUID(0, n), 1_000L + n, 101L, LocalDate.of(2026, 11, 11), NOW.minusSeconds(3));
+        return new PendingImpression(500L + n, new UUID(0, n), 1_000L + n, 101L, LocalDate.of(2026, 11, 11),
+                NOW.minusSeconds(3));
     }
 }

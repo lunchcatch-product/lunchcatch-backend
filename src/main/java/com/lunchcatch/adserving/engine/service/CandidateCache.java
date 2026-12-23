@@ -85,7 +85,7 @@ public class CandidateCache {
                 return;
             }
             Map<Long, AdCandidate> next = new LinkedHashMap<>(current.byCampaign());
-            repository.findByIdBusinessDateAndIdCampaignId(businessDate, campaignId)
+            repository.findByBusinessDateAndCampaignId(businessDate, campaignId)
                     .ifPresentOrElse(c -> next.put(campaignId, c), () -> next.remove(campaignId));
             snapshot = new Snapshot(businessDate, Collections.unmodifiableMap(next), current.loadedAt());
         } finally {
@@ -136,7 +136,7 @@ public class CandidateCache {
     private Snapshot reload(LocalDate businessDate, Snapshot previous) {
         try {
             Map<Long, AdCandidate> byCampaign = new LinkedHashMap<>();
-            repository.findByIdBusinessDate(businessDate).forEach(c -> byCampaign.put(c.getCampaignId(), c));
+            repository.findByBusinessDate(businessDate).forEach(c -> byCampaign.put(c.getCampaignId(), c));
             snapshot = new Snapshot(businessDate, Collections.unmodifiableMap(byCampaign), clock.instant());
             return snapshot;
         } catch (DataAccessException e) {
