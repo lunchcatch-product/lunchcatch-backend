@@ -57,7 +57,7 @@ public class WishlistService implements WishlistQueryService {
 
         LocalDate today = LocalDate.ofInstant(clock.instant(), ClockConfig.ZONE);
         Set<Long> campaignIds = wishes.stream().map(Wishlist::getCampaignId).collect(Collectors.toSet());
-        Map<Long, AdCandidate> candidates = adCandidateRepository.findByIdBusinessDateAndIdCampaignIdIn(today, campaignIds)
+        Map<Long, AdCandidate> candidates = adCandidateRepository.findByBusinessDateAndCampaignIdIn(today, campaignIds)
                 .stream().collect(Collectors.toMap(AdCandidate::getCampaignId, Function.identity()));
         return new WishlistResponse(wishes.stream()
                 .map(wish -> WishlistItemResponse.of(wish, candidates.get(wish.getCampaignId())))
@@ -76,7 +76,7 @@ public class WishlistService implements WishlistQueryService {
          * 상태와 소진은 보지 않는다.
          * 스와이프와 같다(#379).
          */
-        AdCandidate candidate = adCandidateRepository.findByIdBusinessDateAndIdCampaignId(today, campaignId)
+        AdCandidate candidate = adCandidateRepository.findByBusinessDateAndCampaignId(today, campaignId)
                 .orElseThrow(() -> new CandidateException(CandidateErrorCode.CAMPAIGN_NOT_SERVING));
 
         boolean created = wishlistRepository.insertIgnore(

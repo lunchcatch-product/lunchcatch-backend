@@ -22,7 +22,7 @@ public class FeedFilterService {
 
     // 저장한 적이 없으면 전체 업종(빈 배열)과 거리순이다. 피드가 필터 없는 회원을 다루는 기본값과 같다.
     public FeedFilterResponse getFilter(Long memberId) {
-        FeedSort sort = feedFilterRepository.findById(memberId).map(FeedFilter::getSortType).orElse(FeedSort.DISTANCE);
+        FeedSort sort = feedFilterRepository.findByMemberId(memberId).map(FeedFilter::getSortType).orElse(FeedSort.DISTANCE);
         return new FeedFilterResponse(feedFilterCategoryRepository.findCategoryCodes(memberId), sort);
     }
 

@@ -1,8 +1,9 @@
 package com.lunchcatch.adserving.impression.repository;
 
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
-import com.lunchcatch.adserving.impression.entity.ImpressionLogId;
 import java.time.LocalDate;
+import java.util.UUID;
+import java.util.Optional;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -10,7 +11,10 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
-public interface ImpressionLogRepository extends JpaRepository<ImpressionLog, ImpressionLogId>, ImpressionLogInsert {
+public interface ImpressionLogRepository extends JpaRepository<ImpressionLog, Long>, ImpressionLogInsert {
+
+    // 같은 노출(serveId, 요청 사용자)이 이미 저장됐는지 본다. uk_impression_log_serve_member 로 찾는다(#156).
+    Optional<ImpressionLog> findByServeIdAndMemberId(UUID serveId, Long memberId);
 
     /*
      * 하루 노출을 캠페인별로 한 번 훑어 판정과 사유를 함께 센다. 같은 행들에서 세어 축끼리의 합이 맞는다.

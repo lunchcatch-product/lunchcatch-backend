@@ -8,7 +8,6 @@ import com.lunchcatch.adserving.impression.dto.ImpressionResponse;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog.Placement;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog.Sighting;
-import com.lunchcatch.adserving.impression.entity.ImpressionLogId;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogRepository;
 import com.lunchcatch.global.config.ClockConfig;
 import java.time.Clock;
@@ -42,7 +41,7 @@ public class ImpressionService {
      */
     public ImpressionResponse record(Long memberId, ImpressionRequest request) {
         UUID serveId = UUID.fromString(request.serveId());
-        Optional<ImpressionLog> existing = impressionLogRepository.findById(ImpressionLogId.of(serveId, memberId));
+        Optional<ImpressionLog> existing = impressionLogRepository.findByServeIdAndMemberId(serveId, memberId);
         if (existing.isPresent()) {
             return ImpressionResponse.of(existing.get());
         }
@@ -73,7 +72,7 @@ public class ImpressionService {
         if (!record.memberId().equals(memberId)) {
             return ImpressionLog.notOwner(serveId, memberId, receivedDate, placement, sighting);
         }
-        boolean soldOut = adCandidateRepository.existsByIdBusinessDateAndIdCampaignIdAndSoldOutAtIsNotNull(
+        boolean soldOut = adCandidateRepository.existsByBusinessDateAndCampaignIdAndSoldOutAtIsNotNull(
                 receivedDate, record.campaignId());
         return ImpressionLog.valid(serveId, memberId, receivedDate, placement, sighting, soldOut);
     }

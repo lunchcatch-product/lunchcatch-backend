@@ -15,7 +15,7 @@ import com.lunchcatch.adserving.feed.repository.ServeRecordRepository;
 import com.lunchcatch.adserving.impression.dto.ImpressionRequest;
 import com.lunchcatch.adserving.impression.dto.ImpressionResponse;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
-import com.lunchcatch.adserving.impression.entity.ImpressionLogId;
+import com.lunchcatch.adserving.impression.entity.ImpressionKey;
 import com.lunchcatch.adserving.impression.entity.ImpressionValidity;
 import com.lunchcatch.adserving.impression.entity.InvalidReason;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogRepository;
@@ -72,7 +72,7 @@ class ImpressionServiceTest {
 
     @BeforeEach
     void noStoredImpression() {
-        when(impressionLogRepository.findById(any())).thenReturn(Optional.empty());
+        when(impressionLogRepository.findByServeIdAndMemberId(any(), any())).thenReturn(Optional.empty());
     }
 
     private QueuedImpression queued() {
@@ -110,7 +110,7 @@ class ImpressionServiceTest {
             ImpressionResponse response = service.record(OTHER_MEMBER, request(999L));
 
             assertThat(response).isEqualTo(new ImpressionResponse(ImpressionValidity.INVALID, InvalidReason.NOT_OWNER));
-            assertThat(saved().getId()).isEqualTo(ImpressionLogId.of(SERVE_ID, OTHER_MEMBER));
+            assertThat(saved().key()).isEqualTo(new ImpressionKey(SERVE_ID, OTHER_MEMBER));
             // 불일치는 유효 노출에서만 센다
             assertThat(queued().campaignMismatch()).isFalse();
         }
@@ -195,7 +195,7 @@ class ImpressionServiceTest {
         @Test
         void 쿠폰이_소진된_뒤의_유효_노출은_sold_out_으로_큐에_넣는다() {
             when(serveRecordRepository.findById(SERVE_ID)).thenReturn(Optional.of(RECORD));
-            when(adCandidateRepository.existsByIdBusinessDateAndIdCampaignIdAndSoldOutAtIsNotNull(SERVED_DATE, 101L))
+            when(adCandidateRepository.existsByBusinessDateAndCampaignIdAndSoldOutAtIsNotNull(SERVED_DATE, 101L))
                     .thenReturn(true);
 
             ImpressionResponse response = service.record(MEMBER_ID, request(101L));
@@ -217,7 +217,7 @@ class ImpressionServiceTest {
         @Test
         void 자정을_넘겨_받은_노출의_쿠폰_소진은_받은_날의_후보로_본다() {
             givenLateRecord();
-            when(adCandidateRepository.existsByIdBusinessDateAndIdCampaignIdAndSoldOutAtIsNotNull(RECEIVED_DATE, 101L))
+            when(adCandidateRepository.existsByBusinessDateAndCampaignIdAndSoldOutAtIsNotNull(RECEIVED_DATE, 101L))
                     .thenReturn(true);
 
             afterMidnight.record(MEMBER_ID, request(101L));
@@ -249,7 +249,7 @@ class ImpressionServiceTest {
         void 이미_저장된_키면_처음_판정을_돌려주고_큐에_넣지_않는다() {
             ImpressionLog first = ImpressionLog.unknown(SERVE_ID, MEMBER_ID, SERVED_DATE, 101L,
                     new ImpressionLog.Sighting(LocalDateTime.of(2026, 10, 1, 10, 0), 37.5, 127.0, null));
-            when(impressionLogRepository.findById(ImpressionLogId.of(SERVE_ID, MEMBER_ID))).thenReturn(Optional.of(first));
+            when(impressionLogRepository.findByServeIdAndMemberId(SERVE_ID, MEMBER_ID)).thenReturn(Optional.of(first));
 
             ImpressionResponse response = service.record(MEMBER_ID, request(101L));
 

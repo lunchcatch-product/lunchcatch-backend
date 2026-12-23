@@ -23,7 +23,7 @@ import org.springframework.stereotype.Repository;
 public class ImpressionDispatchRepository {
 
     private static final String FIND_PENDING = """
-            SELECT serve_id, member_id, campaign_id, business_date, created_at
+            SELECT impression_log_id, serve_id, member_id, campaign_id, business_date, created_at
               FROM impression_log
              WHERE dispatched_at IS NULL
                AND created_at >= ?
@@ -35,11 +35,14 @@ public class ImpressionDispatchRepository {
              LIMIT ?
             """;
 
-    // 키 목록(:keys)은 NamedParameterJdbcTemplate 이 ((?, ?), (?, ?), ...) 로 펼친다. SQL 문자열은 상수로 둔다.
+    /*
+     * 읽을 때 받은 PK 목록(:ids)으로 찾는다. NamedParameterJdbcTemplate 이 (?, ?, ...) 로 펼친다. SQL 문자열은 상수로 둔다.
+     * (serve_id, member_id) 로 찾으면 UNIQUE 를 거쳐 본 테이블을 한 번 더 찾아간다(#156).
+     */
     private static final String MARK_DISPATCHED = """
             UPDATE impression_log
                SET dispatched_at = :at, updated_at = :at
-             WHERE (serve_id, member_id) IN (:keys)
+             WHERE impression_log_id IN (:ids)
             """;
 
     /*
@@ -51,7 +54,7 @@ public class ImpressionDispatchRepository {
                SET next_dispatch_at = :at + INTERVAL FLOOR(RAND() * LEAST(300000000, 1000000 * POW(2, dispatch_attempts))) MICROSECOND,
                    dispatch_attempts = dispatch_attempts + 1,
                    updated_at = :at
-             WHERE (serve_id, member_id) IN (:keys)
+             WHERE impression_log_id IN (:ids)
             """;
 
     /*
@@ -73,7 +76,7 @@ public class ImpressionDispatchRepository {
     // idx_imp_dispatch(dispatched_at, created_at) 로 비어 있는 행만 받은 순서대로 읽는다. 실패해 미뤄진 행은 다시 넘길 시각이 지나야 읽는다.
     public List<PendingImpression> findPending(LocalDateTime from, LocalDateTime now, int maxAttempts, int limit) {
         return jdbcTemplate.query(FIND_PENDING, (rs, row) -> new PendingImpression(
-                        uuid(rs.getBytes("serve_id")), rs.getLong("member_id"), rs.getLong("campaign_id"),
+                        rs.getLong("impression_log_id"), uuid(rs.getBytes("serve_id")), rs.getLong("member_id"), rs.getLong("campaign_id"),
                         rs.getObject("business_date", LocalDate.class), rs.getObject("created_at", LocalDateTime.class)),
                 Timestamp.valueOf(from), Timestamp.valueOf(now), maxAttempts, limit);
     }
@@ -105,14 +108,8 @@ public class ImpressionDispatchRepository {
     }
 
     private static MapSqlParameterSource params(Collection<PendingImpression> impressions, LocalDateTime at) {
-        List<Object[]> keys = impressions.stream()
-                .map(impression -> new Object[] {bytes(impression.serveId()), impression.memberId()})
-                .toList();
-        return new MapSqlParameterSource().addValue("at", Timestamp.valueOf(at)).addValue("keys", keys);
-    }
-
-    private static byte[] bytes(UUID uuid) {
-        return ByteBuffer.allocate(16).putLong(uuid.getMostSignificantBits()).putLong(uuid.getLeastSignificantBits()).array();
+        List<Long> ids = impressions.stream().map(PendingImpression::id).toList();
+        return new MapSqlParameterSource().addValue("at", Timestamp.valueOf(at)).addValue("ids", ids);
     }
 
     private static UUID uuid(byte[] bytes) {
@@ -120,7 +117,8 @@ public class ImpressionDispatchRepository {
         return new UUID(buffer.getLong(), buffer.getLong());
     }
 
-    public record PendingImpression(UUID serveId, Long memberId, Long campaignId, LocalDate businessDate,
+    // createdAt 은 노출 요청을 받은 시각이다(저장 시각이 아니다). 넘긴 시각과의 차이가 발행 지연이라 노출 저장 대기열에서 기다린 시간도 든다
+    public record PendingImpression(Long id, UUID serveId, Long memberId, Long campaignId, LocalDate businessDate,
                                     LocalDateTime createdAt) {
     }
 }
