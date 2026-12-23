@@ -9,7 +9,6 @@ import com.lunchcatch.adserving.exclusion.repository.ExclusionRepository;
 import com.lunchcatch.adserving.feed.dto.SwipeRequest;
 import com.lunchcatch.adserving.feed.dto.SwipeResponse;
 import com.lunchcatch.adserving.feed.entity.SwipeLog;
-import com.lunchcatch.adserving.feed.entity.SwipeLogId;
 import com.lunchcatch.adserving.feed.repository.SwipeLogRepository;
 import com.lunchcatch.adserving.wishlist.entity.Wishlist;
 import com.lunchcatch.adserving.wishlist.repository.WishlistRepository;
@@ -41,14 +40,14 @@ public class SwipeService {
     public SwipeResponse swipe(Long memberId, SwipeRequest request) {
         UUID serveId = UUID.fromString(request.serveId());
         // 이미 넘긴 카드는 찜을 쓰기 전에 거른다. 먼저 패스한 카드를 찜으로 다시 보내도 찜에 들어가지 않는다
-        if (swipeLogRepository.existsById(SwipeLogId.of(serveId, memberId))) {
+        if (swipeLogRepository.existsByServeIdAndMemberId(serveId, memberId)) {
             return new SwipeResponse(false);
         }
 
         Instant now = clock.instant();
         LocalDate today = LocalDate.ofInstant(now, ClockConfig.ZONE);
         // 상태와 소진은 보지 않는다. 카드를 본 뒤 캠페인이 멈춰도 사용자의 스와이프는 남긴다(#379)
-        AdCandidate candidate = adCandidateRepository.findByIdBusinessDateAndIdCampaignId(today, request.campaignId())
+        AdCandidate candidate = adCandidateRepository.findByBusinessDateAndCampaignId(today, request.campaignId())
                 .orElseThrow(() -> new CandidateException(CandidateErrorCode.CAMPAIGN_NOT_SERVING));
 
         boolean wishCreated = false;

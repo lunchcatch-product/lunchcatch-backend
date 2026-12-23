@@ -2,12 +2,15 @@ package com.lunchcatch.adserving.feed.repository;
 
 import com.lunchcatch.adserving.feed.entity.FeedFilter;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface FeedFilterRepository extends JpaRepository<FeedFilter, Long> {
+
+    Optional<FeedFilter> findByMemberId(Long memberId);
 
     /*
      * 행이 없으면 만들고 있으면 정렬만 바꾼다.

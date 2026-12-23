@@ -28,7 +28,7 @@ public class CandidateStateUpdaterImpl implements CandidateStateUpdater {
     @Transactional
     public void markSoldOut(Long campaignId, LocalDate businessDate, LocalDateTime soldOutAt) {
         int updated = adCandidateRepository.markSoldOut(businessDate, campaignId, soldOutAt, LocalDateTime.now(clock));
-        if (updated == 0 && !adCandidateRepository.existsByIdBusinessDateAndIdCampaignId(businessDate, campaignId)) {
+        if (updated == 0 && !adCandidateRepository.existsByBusinessDateAndCampaignId(businessDate, campaignId)) {
             meterRegistry.counter(CANDIDATE_MISSING_METRIC).increment();
         }
     }
