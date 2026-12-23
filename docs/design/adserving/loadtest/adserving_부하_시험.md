@@ -144,7 +144,7 @@ lc-infra 의 `member-env.sh up --sha <커밋>` 으로 운영과 같은 인프라
 - 한 환경에는 한 번에 `reset` 하나만 돌린다. 둘이 함께 돌면 한쪽이 확인한 시드 상태를 다른 쪽이 바꾼다. 데이터베이스를 다시 만드는 `reset` 도 직렬화하지 않았다.
 - 옛 `clean` 을 쓰려면 지난 기록이 든 데이터베이스를 먼저 버리고 새로 만든다. 옛 `clean` 은 노출 표 전체를 비워 시드 표식이 남은 채 기록이 사라진다.
 - 지난 기록은 `dispatched_at` 과 `dispatch_attempts` 열이 있는 이미지(노출 수집 v2 이후)를 기본으로 한다. 그 열이 없는 노출 수집 v1 이미지(서빙 마이그레이션 V7)에서는 `SEED_NO_DISPATCH=1` 을 주어 두 열 없이 넣는다. 꼴 문자열 끝에 `:nd` 가 붙어 열이 있는 시드와 섞이지 않는다.
-- 서빙 마이그레이션 수준이 다른 스냅샷은 `SEED_SNAPSHOT_TAG` 로 이름 끝에 표시를 붙여 가른다. 예를 들어 `SEED_SNAPSHOT_TAG=v7` 이면 `run.sh snapshot-name` 이 `...-v7` 으로 끝난다. V8 에서 V9 로 올라가는 것은 열 하나를 더하는 즉시 변경이라 V8 스냅샷을 그대로 쓰고 앱이 뜰 때 올린다.
+- 서빙 마이그레이션 수준이 다른 스냅샷은 `SEED_SNAPSHOT_TAG` 로 이름 끝에 표시를 붙여 가른다. 예를 들어 `SEED_SNAPSHOT_TAG=v7` 이면 `run.sh snapshot-name` 이 `...-v7` 으로 끝난다. 수준을 가르는 기준은 [다시 만든 버전](#다시-만든-버전) 표의 마지막 열이다.
 - `clean` 은 지난 기록의 노출을 지우지 않고 시험일 이후의 노출만 지운다. 시드 날을 읽지 못하거나 적재가 끝나지 않았으면(`LOADING`) 아무것도 지우지 않고 멈춘다. `drain` 도 시험일의 노출만 세어 앞 회차가 남겼는지 본다.
 
 환경의 조건:
@@ -201,22 +201,24 @@ AWS_PROFILE=<프로필> ./scripts/member-env.sh down
 
 옛 버전(노출 수집 v1 ~ v5, 피드 서빙 v1 ~ v3)은 그 버전 태그의 광고 서빙 코드와 마이그레이션을 develop 위에 다시 얹어 브랜치로 둔다. 코드를 가져온 태그는 아래 표에 있다. 관측 태그(`-obs3`)는 기본 태그에 없어 판정할 수 없던 광고 서빙 쪽 지표(무효 노출 카운터, 후보 적재와 캐시 지표, 릴레이 지표)를 더한 것이다. 노출 수집 v5 는 관측 태그가 없다. 광고 서빙 밖의 도메인은 모든 버전이 develop 의 것을 써서 버전마다 달라지는 것은 광고 서빙뿐이다. 이 브랜치는 develop 에 병합하지 않고 이미지를 만들어 재는 데만 쓴다.
 
+광고 서빙의 저장 구조는 버전마다 다르게 하지 않고 develop 의 것으로 고쳐 둔다(#180). 쓰지 않는 보조 인덱스 지우기(V10 ~ V12, #73)와 PK 를 BIGINT 대리 키로 바꾸고 지금 키를 UNIQUE 로 옮긴 것(V14 ~ V20, #156)이다. 그때 잘못 설계한 것이라 버전의 방식과 상관없이 넣는 비용을 키워, 버전끼리의 차이에 섞이지 않게 한다. 다만 V12 가 지우는 후보 위치 인덱스는 후보 캐시가 없는 넷(노출 수집 v1, v2, v3, v3b)의 피드가 쓰므로 그 넷에는 얹지 않았다. 버전 코드에서 옛 복합 키로 찾던 곳은 같은 열의 UNIQUE 로 찾게 바꾸고 나머지 동작은 그 버전의 것을 둔다. 2026-12-23 전의 결과는 옛 저장 구조로 잰 것이다.
+
 같은 코드에 이름이 둘인 버전(표의 버전 이름 칸)이 있어 브랜치는 일곱 개다.
 
 | 브랜치 | 커밋 | 버전 이름 | 광고 서빙 코드를 가져온 태그 | 광고 서빙 마이그레이션 | 스냅샷 수준 |
 |---|---|---|---|---|---|
-| `rebuild/136-imp-v1` | `5221e375` | 노출 수집 v1 | `adserving-impression-v1-obs3` | V7 | V7 |
-| `rebuild/136-imp-v2` | `f16fac99` | 노출 수집 v2 | `adserving-impression-v2-obs3` | V8 | V8 |
-| `rebuild/136-imp-v3` | `f6e0f406` | 노출 수집 v3 | `adserving-impression-v3-obs3` | V8 | V8 |
-| `rebuild/136-serving-v1` | `9eca5cc1` | 노출 수집 v3b, 피드 서빙 v1 | `adserving-impression-v3b-obs3` | V8 | V8 |
-| `rebuild/136-serving-v2` | `464e2ab6` | 노출 수집 v3c, 피드 서빙 v2 | `adserving-impression-v3c-obs3` | V8 | V8 |
-| `rebuild/136-serving-v3` | `5de0113f` | 노출 수집 v4, 피드 서빙 v3 | `adserving-impression-v4-obs3` | V9 | V9 |
-| `rebuild/136-imp-v5` | `9816598d` | 노출 수집 v5 | `adserving-impression-v5` | V9 | V9 |
+| `rebuild/136-imp-v1` | `04c22619` | 노출 수집 v1 | `adserving-impression-v1-obs3` | V7, V10, V11, V14 ~ V20 | V7 + 수정 |
+| `rebuild/136-imp-v2` | `0cc83c0b` | 노출 수집 v2 | `adserving-impression-v2-obs3` | V8, V10, V11, V14 ~ V20 | V8 + 수정 |
+| `rebuild/136-imp-v3` | `8b6a4f5b` | 노출 수집 v3 | `adserving-impression-v3-obs3` | V8, V10, V11, V14 ~ V20 | V8 + 수정 |
+| `rebuild/136-serving-v1` | `aef8ea13` | 노출 수집 v3b, 피드 서빙 v1 | `adserving-impression-v3b-obs3` | V8, V10, V11, V14 ~ V20 | V8 + 수정 |
+| `rebuild/136-serving-v2` | `7cbcbf23` | 노출 수집 v3c, 피드 서빙 v2 | `adserving-impression-v3c-obs3` | V8, V10 ~ V12, V14 ~ V20 | V8 + 수정 + V12 |
+| `rebuild/136-serving-v3` | `180f0a3d` | 노출 수집 v4, 피드 서빙 v3 | `adserving-impression-v4-obs3` | V9, V10 ~ V12, V14 ~ V20 | V9 + 수정 + V12 |
+| `rebuild/136-imp-v5` | `c052b5d0` | 노출 수집 v5 | `adserving-impression-v5` | V9, V10 ~ V12, V14 ~ V20 | V9 + 수정 + V12 |
 
 - 분석이 받던 `ImpressionServedEvent` 와 `SwipedEvent` 는 develop 에서 받는 곳이 없어 발행을 뺐다. 그 버전 태그에 없는 develop 의 시험(마이그레이션 V10 이상의 인덱스, 충전 재예약)은 지웠다
 - 이미지는 `이미지 공개` 워크플로에 그 브랜치의 커밋을 주어 만든다
 - k6 시나리오는 앱과 같은 커밋에서 받으므로 브랜치마다 달라진다. 버전끼리 같은 시나리오로 재려면 모든 버전에 `LOADTEST_REF` 로 같은 커밋을 준다
-- 스냅샷은 마이그레이션 수준(표의 마지막 열)마다 하나를 두고 수준이 같은 버전이 나눠 쓴다. V7 은 5장대로 `SEED_NO_DISPATCH=1` 로 시드한다
+- 스냅샷은 마이그레이션 수준(표의 마지막 열)마다 하나를 두고 수준이 같은 버전이 나눠 쓴다. V7 은 5장대로 `SEED_NO_DISPATCH=1` 로 시드한다. 수준이 넷이라 스냅샷도 넷이다. Flyway 가 순서 밖 마이그레이션을 받지 않아, 앞 번호(V9, V12)가 빠진 스냅샷에 뒤에서 얹을 수 없다. V14 ~ V20 은 표를 다시 만들어 시드를 넣은 DB 에서는 오래 걸리므로 앱이 뜰 때 올리지 않고 스냅샷에 담는다
 
 ### 측정 순서
 
