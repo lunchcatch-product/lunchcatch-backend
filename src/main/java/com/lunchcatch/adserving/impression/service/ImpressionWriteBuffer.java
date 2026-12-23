@@ -3,7 +3,7 @@ package com.lunchcatch.adserving.impression.service;
 import com.lunchcatch.adserving.config.ImpressionWriteBufferProperties;
 import com.lunchcatch.adserving.feed.repository.ImpressionCountRepository;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
-import com.lunchcatch.adserving.impression.entity.ImpressionLogId;
+import com.lunchcatch.adserving.impression.entity.ImpressionKey;
 import com.lunchcatch.adserving.impression.entity.InvalidReason;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogInsert.Row;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogRepository;
@@ -151,14 +151,14 @@ public class ImpressionWriteBuffer implements SmartLifecycle {
         List<QueuedImpression> fresh;
         try {
             fresh = transactions.execute(status -> {
-                Set<ImpressionLogId> inserted = impressions.insertAllIgnore(batch.stream()
+                Set<ImpressionKey> inserted = impressions.insertAllIgnore(batch.stream()
                         .map(impression -> new Row(impression.log(), impression.receivedAt()))
                         .toList());
                 // 같은 키가 묶음에 둘이면 저장소가 처음 것만 넣으므로 처음 것만 센다.
-                Set<ImpressionLogId> seen = new HashSet<>();
+                Set<ImpressionKey> seen = new HashSet<>();
                 return batch.stream()
-                        .filter(impression -> seen.add(impression.log().getId()))
-                        .filter(impression -> inserted.contains(impression.log().getId()))
+                        .filter(impression -> seen.add(impression.log().key()))
+                        .filter(impression -> inserted.contains(impression.log().key()))
                         .toList();
             });
         } catch (RuntimeException e) {

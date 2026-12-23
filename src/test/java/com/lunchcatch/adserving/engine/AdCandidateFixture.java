@@ -1,7 +1,6 @@
 package com.lunchcatch.adserving.engine;
 
 import com.lunchcatch.adserving.engine.entity.AdCandidate;
-import com.lunchcatch.adserving.engine.entity.AdCandidateId;
 import com.lunchcatch.adserving.engine.entity.CandidateCampaignState;
 import com.lunchcatch.adserving.engine.entity.DiscountTarget;
 import com.lunchcatch.adserving.engine.entity.DiscountType;
@@ -23,10 +22,8 @@ public final class AdCandidateFixture {
     private final AdCandidate candidate = BeanUtils.instantiateClass(AdCandidate.class);
 
     private AdCandidateFixture(long campaignId, double latitude, double longitude) {
-        AdCandidateId id = BeanUtils.instantiateClass(AdCandidateId.class);
-        ReflectionTestUtils.setField(id, "businessDate", BUSINESS_DATE);
-        ReflectionTestUtils.setField(id, "campaignId", campaignId);
-        set("id", id);
+        set("businessDate", BUSINESS_DATE);
+        set("campaignId", campaignId);
         set("storeId", campaignId + 1000);
         set("storeName", "가게" + campaignId);
         set("categoryCode", "KOREAN");

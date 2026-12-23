@@ -19,7 +19,6 @@ import com.lunchcatch.adserving.exclusion.repository.ExclusionRepository;
 import com.lunchcatch.adserving.feed.dto.SwipeRequest;
 import com.lunchcatch.adserving.feed.dto.SwipeResponse;
 import com.lunchcatch.adserving.feed.entity.SwipeLog;
-import com.lunchcatch.adserving.feed.entity.SwipeLogId;
 import com.lunchcatch.adserving.feed.repository.FeedStateRepository;
 import com.lunchcatch.adserving.feed.repository.SwipeLogRepository;
 import com.lunchcatch.adserving.wishlist.entity.Wishlist;
@@ -63,9 +62,9 @@ class SwipeServiceTest {
     @BeforeEach
     void setUp() {
         // 가게는 1101, 업종은 KOREAN 이다(AdCandidateFixture)
-        when(adCandidateRepository.findByIdBusinessDateAndIdCampaignId(TODAY, 101L))
+        when(adCandidateRepository.findByBusinessDateAndCampaignId(TODAY, 101L))
                 .thenReturn(Optional.of(candidate(101, 37.5, 127.0).build()));
-        when(swipeLogRepository.existsById(any())).thenReturn(false);
+        when(swipeLogRepository.existsByServeIdAndMemberId(any(), any())).thenReturn(false);
         when(swipeLogRepository.insertIgnore(any())).thenReturn(true);
     }
 
@@ -98,7 +97,8 @@ class SwipeServiceTest {
         service.swipe(MEMBER_ID, request(SwipeAction.WISH));
 
         SwipeLog log = savedSwipe();
-        assertThat(log.getId()).isEqualTo(SwipeLogId.of(SERVE_ID, MEMBER_ID));
+        assertThat(log.getServeId()).isEqualTo(SERVE_ID);
+        assertThat(log.getMemberId()).isEqualTo(MEMBER_ID);
         assertThat(log.getBusinessDate()).isEqualTo(TODAY);
         assertThat(log.getCampaignId()).isEqualTo(101L);
         assertThat(log.getCategoryCode()).isEqualTo("KOREAN");
@@ -119,7 +119,7 @@ class SwipeServiceTest {
 
     @Test
     void 같은_카드를_이미_넘겼으면_찜도_기록도_하지_않고_applied_false_다() {
-        when(swipeLogRepository.existsById(SwipeLogId.of(SERVE_ID, MEMBER_ID))).thenReturn(true);
+        when(swipeLogRepository.existsByServeIdAndMemberId(SERVE_ID, MEMBER_ID)).thenReturn(true);
 
         SwipeResponse response = service.swipe(MEMBER_ID, request(SwipeAction.WISH));
 
@@ -140,7 +140,7 @@ class SwipeServiceTest {
 
     @Test
     void 당일_광고_후보에_없는_캠페인이면_ADSERVING_004_이고_아무것도_남기지_않는다() {
-        when(adCandidateRepository.findByIdBusinessDateAndIdCampaignId(TODAY, 101L)).thenReturn(Optional.empty());
+        when(adCandidateRepository.findByBusinessDateAndCampaignId(TODAY, 101L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.swipe(MEMBER_ID, request(SwipeAction.WISH)))
                 .isInstanceOf(CandidateException.class)

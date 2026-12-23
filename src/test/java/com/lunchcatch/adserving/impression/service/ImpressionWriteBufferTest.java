@@ -20,7 +20,7 @@ import com.lunchcatch.adserving.config.AdservingTuningDefaults;
 import com.lunchcatch.adserving.engine.SlotLabels;
 import com.lunchcatch.adserving.feed.repository.ImpressionCountRepository;
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
-import com.lunchcatch.adserving.impression.entity.ImpressionLogId;
+import com.lunchcatch.adserving.impression.entity.ImpressionKey;
 import com.lunchcatch.adserving.impression.entity.InvalidReason;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogInsert.Row;
 import com.lunchcatch.adserving.impression.repository.ImpressionLogRepository;
@@ -118,7 +118,7 @@ class ImpressionWriteBufferTest {
     private void insertAll() {
         when(impressions.insertAllIgnore(anyList())).thenAnswer(invocation -> {
             List<Row> rows = invocation.getArgument(0);
-            return rows.stream().map(row -> row.log().getId()).collect(Collectors.toSet());
+            return rows.stream().map(row -> row.log().key()).collect(Collectors.toSet());
         });
     }
 
@@ -195,7 +195,7 @@ class ImpressionWriteBufferTest {
         void 새로_들어간_유효_노출만_커밋_뒤_카운터를_올린다() {
             QueuedImpression fresh = valid(1, false);
             QueuedImpression stored = valid(2, false);
-            when(impressions.insertAllIgnore(anyList())).thenReturn(Set.of(fresh.log().getId(), invalid(3).log().getId()));
+            when(impressions.insertAllIgnore(anyList())).thenReturn(Set.of(fresh.log().key(), invalid(3).log().key()));
             buffer.offer(fresh);
             buffer.offer(stored);
             buffer.offer(invalid(3));
@@ -210,7 +210,7 @@ class ImpressionWriteBufferTest {
         void 같은_묶음에_같은_노출이_둘이면_한_번만_센다() {
             QueuedImpression first = valid(1, true);
             QueuedImpression again = valid(1, true);
-            when(impressions.insertAllIgnore(anyList())).thenReturn(Set.of(first.log().getId()));
+            when(impressions.insertAllIgnore(anyList())).thenReturn(Set.of(first.log().key()));
             buffer.offer(first);
             buffer.offer(again);
 
@@ -225,7 +225,7 @@ class ImpressionWriteBufferTest {
         void 캠페인이_달랐던_노출은_새로_들어갔을_때만_센다() {
             QueuedImpression fresh = valid(1, true);
             QueuedImpression stored = valid(2, true);
-            when(impressions.insertAllIgnore(anyList())).thenReturn(Set.of(fresh.log().getId()));
+            when(impressions.insertAllIgnore(anyList())).thenReturn(Set.of(fresh.log().key()));
             buffer.offer(fresh);
             buffer.offer(stored);
 
@@ -241,7 +241,7 @@ class ImpressionWriteBufferTest {
             QueuedImpression stored = soldOut(2);
             QueuedImpression billable = valid(3, false);
             when(impressions.insertAllIgnore(anyList()))
-                    .thenReturn(Set.of(fresh.log().getId(), billable.log().getId()));
+                    .thenReturn(Set.of(fresh.log().key(), billable.log().key()));
             double before = soldOutCount();
             buffer.offer(fresh);
             buffer.offer(stored);
@@ -278,7 +278,7 @@ class ImpressionWriteBufferTest {
             QueuedImpression stolen = notOwner(3);
             QueuedImpression stolenToo = notOwner(4);
             when(impressions.insertAllIgnore(anyList())).thenReturn(
-                    Set.of(unknown.log().getId(), stolen.log().getId(), stolenToo.log().getId(), valid(5, false).log().getId()));
+                    Set.of(unknown.log().key(), stolen.log().key(), stolenToo.log().key(), valid(5, false).log().key()));
             List.of(unknown, unknown, stored, stolen, stolenToo, valid(5, false)).forEach(buffer::offer);
 
             buffer.flush();
@@ -344,7 +344,7 @@ class ImpressionWriteBufferTest {
         @Test
         void 실패한_묶음을_같은_묶음으로_다시_쓴다() throws InterruptedException {
             QueuedImpression impression = valid(1, false);
-            Set<ImpressionLogId> ids = Set.of(impression.log().getId());
+            Set<ImpressionKey> ids = Set.of(impression.log().key());
             when(impressions.insertAllIgnore(anyList()))
                     .thenThrow(new QueryTimeoutException("DB 가 멈췄다"))
                     .thenReturn(ids);
@@ -370,7 +370,7 @@ class ImpressionWriteBufferTest {
                 if (rows.getFirst().log() == poison.log()) {
                     throw new IllegalStateException("늘 실패하는 행");
                 }
-                return Set.of(next.log().getId());
+                return Set.of(next.log().key());
             });
             buffer.offer(poison);
             buffer.start();

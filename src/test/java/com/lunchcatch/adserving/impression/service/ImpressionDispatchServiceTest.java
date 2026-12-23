@@ -455,7 +455,7 @@ class ImpressionDispatchServiceTest {
     }
 
     private PendingImpression pending(int n) {
-        return new PendingImpression(new UUID(0, n), 1_000L + n, 101L, TODAY, NOW.minusSeconds(3));
+        return new PendingImpression(500L + n, new UUID(0, n), 1_000L + n, 101L, TODAY, NOW.minusSeconds(3));
     }
 
     private static DeductionRequest request(PendingImpression impression) {

@@ -1,7 +1,6 @@
 package com.lunchcatch.adserving.impression.repository;
 
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
-import com.lunchcatch.adserving.impression.entity.ImpressionLogId;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -10,7 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
-public interface ImpressionLogRepository extends JpaRepository<ImpressionLog, ImpressionLogId>, ImpressionLogInsert {
+public interface ImpressionLogRepository extends JpaRepository<ImpressionLog, Long>, ImpressionLogInsert {
 
     /*
      * 하루 노출을 캠페인별로 한 번 훑어 판정과 사유를 함께 센다. 같은 행들에서 세어 축끼리의 합이 맞는다.
@@ -100,7 +99,7 @@ public interface ImpressionLogRepository extends JpaRepository<ImpressionLog, Im
 
     /*
      * 그날 유효 노출을 받은 회원을 중복 없이 읽는다. 유효 노출은 무효 사유가 비어 있는 노출이다(ImpressionLog 의 생성 메서드).
-     * validity 로 거르면 그날 행을 모두 읽는다. idx_imp_date_reason 은 PK 의 member_id 를 함께 담아 인덱스만 읽고 끝난다.
+     * validity 로 거르면 그날 행을 모두 읽는다. idx_imp_date_reason(business_date, invalid_reason, member_id) 만 읽고 끝난다(#156).
      */
     @Query(value = """
             SELECT DISTINCT member_id

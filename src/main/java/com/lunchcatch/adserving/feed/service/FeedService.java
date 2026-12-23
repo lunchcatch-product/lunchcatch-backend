@@ -160,7 +160,7 @@ public class FeedService {
 
     private CachedFilter loadFilter(Long memberId) {
         CachedFilter filter = new CachedFilter(
-                feedFilterRepository.findById(memberId).map(FeedFilter::getSortType).orElse(FeedSort.DISTANCE),
+                feedFilterRepository.findByMemberId(memberId).map(FeedFilter::getSortType).orElse(FeedSort.DISTANCE),
                 Set.copyOf(feedFilterCategoryRepository.findCategoryCodes(memberId)));
         feedStateRepository.cacheFilter(memberId, filter);
         return filter;
