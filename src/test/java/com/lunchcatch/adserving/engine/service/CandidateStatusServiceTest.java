@@ -65,7 +65,7 @@ class CandidateStatusServiceTest {
     void 이미_더_늦은_전이가_반영됐으면_넘어가고_세지_않는다() {
         when(adCandidateRepository.changeState(BUSINESS_DATE, CAMPAIGN_ID, CandidateCampaignState.PAUSED.name(), CHANGED_AT, NOW))
                 .thenReturn(0);
-        when(adCandidateRepository.existsByIdBusinessDateAndIdCampaignId(BUSINESS_DATE, CAMPAIGN_ID)).thenReturn(true);
+        when(adCandidateRepository.existsByBusinessDateAndCampaignId(BUSINESS_DATE, CAMPAIGN_ID)).thenReturn(true);
 
         service.changeServable(CAMPAIGN_ID, BUSINESS_DATE, false, CHANGED_AT);
 
@@ -76,7 +76,7 @@ class CandidateStatusServiceTest {
     void 그_영업일의_후보가_없으면_예외_없이_넘어가고_센다() {
         when(adCandidateRepository.changeState(BUSINESS_DATE, CAMPAIGN_ID, CandidateCampaignState.PAUSED.name(), CHANGED_AT, NOW))
                 .thenReturn(0);
-        when(adCandidateRepository.existsByIdBusinessDateAndIdCampaignId(BUSINESS_DATE, CAMPAIGN_ID)).thenReturn(false);
+        when(adCandidateRepository.existsByBusinessDateAndCampaignId(BUSINESS_DATE, CAMPAIGN_ID)).thenReturn(false);
 
         service.changeServable(CAMPAIGN_ID, BUSINESS_DATE, false, CHANGED_AT);
 

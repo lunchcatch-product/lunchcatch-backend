@@ -1,8 +1,9 @@
 package com.lunchcatch.adserving.engine.entity;
 
 import com.lunchcatch.adserving.engine.FeedCandidate;
+import com.lunchcatch.global.entity.BaseTimeEntity;
+import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.Column;
-import jakarta.persistence.EmbeddedId;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -20,16 +21,20 @@ import lombok.NoArgsConstructor;
 /*
  * 그날의 피드 후보 스냅샷이다. 서빙 경로는 이 테이블만 읽는다(FR-093).
  * 행은 00:00 적재 배치가 만들고 이 엔티티는 아직 읽기만 한다. 그래서 생성 경로를 두지 않았고 피드와 찜 목록이 쓰는 컬럼만 매핑한다.
- * 키가 (영업일, 캠페인) 복합키라 BaseTimeEntity 의 단일 식별자를 상속할 수 없다.
+ * (영업일, 캠페인)마다 한 행이고 그 규칙은 uk_ad_candidate_date_campaign 이 갖는다(#156).
  */
 @Entity
 @Table(name = "ad_candidate")
+@AttributeOverride(name = "id", column = @Column(name = "ad_candidate_id"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class AdCandidate {
+public class AdCandidate extends BaseTimeEntity {
 
-    @EmbeddedId
-    private AdCandidateId id;
+    @Column(name = "business_date", nullable = false, updatable = false)
+    private LocalDate businessDate;
+
+    @Column(name = "campaign_id", nullable = false, updatable = false)
+    private Long campaignId;
 
     @Column(name = "store_id", nullable = false)
     private Long storeId;
@@ -117,10 +122,6 @@ public class AdCandidate {
 
     @Column(name = "unit_price")
     private Long unitPrice;
-
-    public Long getCampaignId() {
-        return id.getCampaignId();
-    }
 
     public FeedCandidate toFeedCandidate() {
         return new FeedCandidate(getCampaignId(), storeId, storeName, categoryCode,

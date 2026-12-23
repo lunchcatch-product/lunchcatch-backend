@@ -1,7 +1,7 @@
 package com.lunchcatch.adserving.impression.repository;
 
 import com.lunchcatch.adserving.impression.entity.ImpressionLog;
-import com.lunchcatch.adserving.impression.entity.ImpressionLogId;
+import com.lunchcatch.adserving.impression.entity.ImpressionKey;
 import java.nio.ByteBuffer;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
@@ -17,7 +17,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 /*
- * 중복 저장을 PK 로 거부하되 예외로 트랜잭션을 깨지 않도록 INSERT IGNORE 로 쓴다(V1 의 impression_log 주석).
+ * 중복 저장을 uk_impression_log_serve_member 로 거부하되 예외로 트랜잭션을 깨지 않도록 INSERT IGNORE 로 쓴다(V1 의 impression_log 주석).
  * JPA 의 persist 는 같은 키에서 제약 위반을 던져 트랜잭션 전체를 되돌린다.
  * 정산에 넘기지 않을 노출은 dispatched_at 을 받은 시각으로 채운다. 비어 있는 행만 릴레이가 넘긴다(V8).
  */
@@ -46,15 +46,15 @@ class ImpressionLogInsertImpl implements ImpressionLogInsert {
      * 같은 키가 묶음 안에 둘이면 먼저 받은 것만 넘긴다.
      */
     @Override
-    public Set<ImpressionLogId> insertAllIgnore(List<Row> rows) {
-        Map<ImpressionLogId, Row> unique = new LinkedHashMap<>();
-        rows.forEach(row -> unique.putIfAbsent(row.log().getId(), row));
+    public Set<ImpressionKey> insertAllIgnore(List<Row> rows) {
+        Map<ImpressionKey, Row> unique = new LinkedHashMap<>();
+        rows.forEach(row -> unique.putIfAbsent(row.log().key(), row));
         List<Row> distinct = List.copyOf(unique.values());
         jdbcTemplate.batchUpdate(INSERT, distinct, distinct.size(), (ps, row) -> {
             ImpressionLog log = row.log();
             Timestamp receivedAt = Timestamp.valueOf(row.receivedAt());
-            ps.setBytes(1, bytes(log.getId().getServeId()));
-            ps.setLong(2, log.getId().getMemberId());
+            ps.setBytes(1, bytes(log.getServeId()));
+            ps.setLong(2, log.getMemberId());
             ps.setObject(3, log.getBusinessDate());
             ps.setLong(4, log.getCampaignId());
             ps.setObject(5, log.getStoreId());
@@ -72,14 +72,14 @@ class ImpressionLogInsertImpl implements ImpressionLogInsert {
             ps.setTimestamp(17, receivedAt);
         });
         List<Object[]> keys = distinct.stream()
-                .map(row -> new Object[] {bytes(row.log().getId().getServeId()), row.log().getId().getMemberId()})
+                .map(row -> new Object[] {bytes(row.log().getServeId()), row.log().getMemberId()})
                 .toList();
-        Set<ImpressionLogId> inserted = new HashSet<>();
+        Set<ImpressionKey> inserted = new HashSet<>();
         namedJdbcTemplate.query(FIND_CREATED_AT, new MapSqlParameterSource("keys", keys), rs -> {
-            ImpressionLogId id = ImpressionLogId.of(uuid(rs.getBytes("serve_id")), rs.getLong("member_id"));
+            ImpressionKey key = new ImpressionKey(uuid(rs.getBytes("serve_id")), rs.getLong("member_id"));
             LocalDateTime createdAt = rs.getTimestamp("created_at").toLocalDateTime();
-            if (createdAt.equals(unique.get(id).receivedAt())) {
-                inserted.add(id);
+            if (createdAt.equals(unique.get(key).receivedAt())) {
+                inserted.add(key);
             }
         });
         return inserted;
