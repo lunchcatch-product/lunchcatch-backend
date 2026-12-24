@@ -135,8 +135,29 @@ QR 변경은 쿠폰 상태나 발급 횟수, 재고와 사용 이력을 변경�
 QR 업무 거절은 `COUPON_QR_GENERATION_FAILED` 이벤트로 WARN 로그를 남긴다. 회원 ID와 쿠폰 ID, 오류 코드만 기록하며 토큰과 이미지는 넣지 않는다.
 성공은 공통 HTTP 접근 로그로 추적한다.
 
-## 당일 쿠폰 발급 한도 조회
+## 쿠폰 핀 사용
 
+`POST /v1/coupons/{memberCouponId}:redeem`은 `CouponCommandService.redeem(memberId, memberCouponId, couponPin)`로 처리한다.
+요청과 응답, 오류는 [명세](../../api-spec/coupon-api-spec.md#쿠폰-핀-사용)를 따른다. 회원이 요청하므로 쿠폰 ID로 바로 찾으며 QR 토큰을 쓰지 않는다.
+
+### 서버가 하는 일
+
+1. `CouponSecurityConfig`는 이 경로에 `MEMBER` 역할을 요구한다. 컨트롤러는 핀이 숫자 4자리인지 검증한다.
+2. 서비스는 READ_COMMITTED 쓰기 트랜잭션에서 `MemberCouponRepository.findByIdAndMemberId`로 본인 쿠폰을 조회하고 행 잠금을 확보한다. 본인 쿠폰이 아니면 `COUPON-011`로 거절한다.
+3. 이미 사용한 쿠폰이면 핀을 보지 않고 `COUPON-012`로 거절한다. 응답을 받지 못한 회원의 재요청이 핀 오류로 바뀌지 않게 하려는 것이다.
+4. `MemberQueryService.findById`로 회원의 현재 상태를 확인한다. ACTIVE가 아니면 `COUPON-003`으로 거절한다.
+5. 잠금을 얻은 뒤 `Clock`으로 현재 시각을 한 번 읽는다. 쿠폰이 `ISSUED`가 아니거나 사용 시간 밖이면 `COUPON-002`로 거절한다.
+6. `CampaignQueryService.matchesCouponPin`에 이벤트의 캠페인 ID와 입력한 핀을 넘긴다. 맞지 않으면 `COUPON-014`로 거절한다.
+7. 이벤트 스냅샷으로 할인액을 계산하고 쿠폰을 `USED`로 바꾼다. 확정한 할인액으로 사용 이력을 저장하고 `CouponRedeemedEvent`를 발행한다.
+8. 쿠폰 상태와 사용 이력이 함께 커밋된 뒤 성공 응답을 반환한다. 하나라도 실패하면 둘 다 되돌린다.
+
+### 동시 요청과 실패 처리
+
+같은 쿠폰의 사용, 삭제, QR 갱신, 만료 저장은 같은 행을 잠근다. 먼저 커밋한 요청의 결과를 다음 요청이 읽으므로 한 쿠폰은 한 번만 사용된다.
+핀 조회가 실패하면 핀이 틀린 것으로 바꾸지 않고 공통 예외 처리로 전달한다. 쿠폰은 사용 전 상태로 남는다.
+업무 거절은 `COUPON_USAGE_FAILED` 이벤트로 회원 ID와 쿠폰 ID, 오류 코드만 기록한다. 입력한 핀은 로그에 남기지 않는다.
+
+## 당일 쿠폰 발급 한도 조회
 `GET /v1/coupons/issuance-limit`은 `CouponLookUpService.getIssuanceLimit(memberId)`로 처리한다.
 클라이언트가 받는 필드와 오류는 [명세](../../api-spec/coupon-api-spec.md#당일-쿠폰-발급-한도-조회)를 따른다.
 요구사항은 FR-080이며 저장 구조는 [쿠폰 V1 마이그레이션](../../../src/main/resources/db/migration/coupon/V1__coupon_init.sql)의 `coupon_daily_limit`이다.
