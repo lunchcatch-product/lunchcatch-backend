@@ -72,6 +72,9 @@ public class Campaign extends BaseTimeEntity {
     @Column(name = "usable_end_time", nullable = false)
     private LocalTime usableEndTime;
 
+    @Column(name = "coupon_pin", nullable = false, length = 4)
+    private String couponPin;
+
     @Column(name = "min_order_amount")
     private Integer minOrderAmount;
 
@@ -118,7 +121,7 @@ public class Campaign extends BaseTimeEntity {
     private Campaign(
             Long ownerId, Long storeId,
             DiscountTargetType discountTargetType, DiscountType discountType, int discountValue, Long targetMenuId,
-            int issueQuantity, LocalTime usableStartTime, LocalTime usableEndTime,
+            int issueQuantity, LocalTime usableStartTime, LocalTime usableEndTime, String couponPin,
             Integer minOrderAmount, String notice,
             int targetRadius, TargetGender targetGender, List<AgeGroup> targetAgeGroups,
             Long dailyBudget, LocalDate startDate, LocalDate endDate,
@@ -140,6 +143,7 @@ public class Campaign extends BaseTimeEntity {
         this.issueQuantity = issueQuantity;
         this.usableStartTime = usableStartTime;
         this.usableEndTime = usableEndTime;
+        this.couponPin = Objects.requireNonNull(couponPin, "couponPin");
         this.minOrderAmount = minOrderAmount;
         this.notice = notice;
         this.targetRadius = targetRadius;
@@ -153,7 +157,7 @@ public class Campaign extends BaseTimeEntity {
     public static Campaign create(
             Long ownerId, Long storeId,
             DiscountTargetType discountTargetType, DiscountType discountType, int discountValue, Long targetMenuId,
-            int issueQuantity, LocalTime usableStartTime, LocalTime usableEndTime,
+            int issueQuantity, LocalTime usableStartTime, LocalTime usableEndTime, String couponPin,
             Integer minOrderAmount, String notice,
             int targetRadius, TargetGender targetGender, List<AgeGroup> targetAgeGroups,
             Long dailyBudget, LocalDate startDate, LocalDate endDate,
@@ -161,7 +165,7 @@ public class Campaign extends BaseTimeEntity {
         return new Campaign(
                 ownerId, storeId,
                 discountTargetType, discountType, discountValue, targetMenuId,
-                issueQuantity, usableStartTime, usableEndTime,
+                issueQuantity, usableStartTime, usableEndTime, couponPin,
                 minOrderAmount, notice,
                 targetRadius, targetGender, targetAgeGroups,
                 dailyBudget, startDate, endDate,
@@ -175,7 +179,7 @@ public class Campaign extends BaseTimeEntity {
      */
     public void updateCouponCondition(
             DiscountTargetType discountTargetType, DiscountType discountType, int discountValue, Long targetMenuId,
-            int issueQuantity, LocalTime usableStartTime, LocalTime usableEndTime,
+            int issueQuantity, LocalTime usableStartTime, LocalTime usableEndTime, String couponPin,
             Integer minOrderAmount, String notice) {
         if (this.status != CampaignStatus.DRAFT) {
             throw new IllegalStateException("only DRAFT campaign can update coupon condition: " + this.status);
@@ -191,6 +195,7 @@ public class Campaign extends BaseTimeEntity {
         this.issueQuantity = issueQuantity;
         this.usableStartTime = usableStartTime;
         this.usableEndTime = usableEndTime;
+        this.couponPin = Objects.requireNonNull(couponPin, "couponPin");
         this.minOrderAmount = minOrderAmount;
         this.notice = notice;
     }

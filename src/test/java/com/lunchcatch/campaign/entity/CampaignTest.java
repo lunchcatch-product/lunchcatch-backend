@@ -58,7 +58,7 @@ class CampaignTest {
         Campaign campaign = Campaign.create(
                 10L, 20L,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10_000L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31),
@@ -66,7 +66,7 @@ class CampaignTest {
 
         campaign.updateCouponCondition(
                 DiscountTargetType.MENU, DiscountType.AMOUNT, 3000, 99L,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "5678",
                 8000, "포장만 가능");
 
         assertThat(campaign.getDiscountTargetType()).isEqualTo(DiscountTargetType.MENU);
@@ -94,7 +94,7 @@ class CampaignTest {
 
         assertThatThrownBy(() -> campaign.updateCouponCondition(
                 DiscountTargetType.ALL, DiscountType.PERCENT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "5678",
                 null, null))
                 .isInstanceOf(IllegalStateException.class);
     }
@@ -106,7 +106,7 @@ class CampaignTest {
 
         assertThatThrownBy(() -> campaign.updateCouponCondition(
                 DiscountTargetType.MENU, DiscountType.PERCENT, 101, 42L,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "5678",
                 null, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
@@ -121,7 +121,7 @@ class CampaignTest {
         assertThatThrownBy(() -> Campaign.create(
                 10L, 20L,
                 DiscountTargetType.ALL, DiscountType.PERCENT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10_000L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31),
@@ -136,7 +136,7 @@ class CampaignTest {
 
         assertThatThrownBy(() -> campaign.updateCouponCondition(
                 DiscountTargetType.ALL, DiscountType.PERCENT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "5678",
                 null, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
@@ -176,7 +176,7 @@ class CampaignTest {
         return Campaign.create(
                 10L, 20L,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 dailyBudget, startDate, endDate,

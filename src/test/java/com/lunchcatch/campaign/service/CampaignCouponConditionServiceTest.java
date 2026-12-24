@@ -499,7 +499,7 @@ class CampaignCouponConditionServiceTest {
         return Campaign.create(
                 ownerId, STORE_ID,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "1234",
                 null, null,
                 2000, TargetGender.MALE, List.of(AgeGroup.AGE_30S),
                 10_000L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31),

@@ -160,7 +160,7 @@ class CampaignOwnerQueryServiceTest {
         Campaign campaign = Campaign.create(
                 ownerId, 20L,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 null, null, null,

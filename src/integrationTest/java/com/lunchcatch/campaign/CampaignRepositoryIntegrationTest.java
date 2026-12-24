@@ -36,7 +36,7 @@ class CampaignRepositoryIntegrationTest extends com.lunchcatch.campaign.Abstract
         Campaign campaign = Campaign.create(
                 10L, 20L,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 null, null, null,
@@ -71,7 +71,7 @@ class CampaignRepositoryIntegrationTest extends com.lunchcatch.campaign.Abstract
         Campaign campaign = Campaign.create(
                 10L, 20L,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10_000L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31),
@@ -318,7 +318,7 @@ class CampaignRepositoryIntegrationTest extends com.lunchcatch.campaign.Abstract
         return Campaign.create(
                 10L, storeId,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10_000L, startDate, endDate,
@@ -329,7 +329,7 @@ class CampaignRepositoryIntegrationTest extends com.lunchcatch.campaign.Abstract
         return Campaign.create(
                 ownerId, storeId,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10_000L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31),
