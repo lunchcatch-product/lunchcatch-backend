@@ -503,6 +503,8 @@ seeded_state" | awk 'NF' | tail -1) || { echo "시드 상태를 읽지 못해 �
 #
 seed_reusable() {
   local target current kept
+  # version 은 회원 수를 받지 않고 reset 의 기본값으로 시드한다. 그 값으로 꼴을 맞춘다
+  local members="${members:-120000}"
   [ "$SEED_HISTORY_DAYS" -gt 0 ] || return 1
   target=$(full_sha "$1") || return 1
   current=$(aws ssm get-parameter --name "/$PROJECT/current-sha" --query Parameter.Value --output text 2> /dev/null) || return 1
