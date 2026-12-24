@@ -522,6 +522,7 @@
     "issueQuantity": 100,
     "usableStartTime": "11:30",
     "usableEndTime": "13:00",
+    "couponPin": "0482",
     "minOrderAmount": 8000,
     "notice": "1인 1매, 포장만 가능",
     "targetRadius": 1000,
@@ -549,6 +550,7 @@
 | issueQuantity | integer | 예 | 아니요 | 발급 수량 |
 | usableStartTime | string | 예 | 아니요 | 쿠폰 이용 가능 시작 시각 |
 | usableEndTime | string | 예 | 아니요 | 쿠폰 이용 가능 종료 시각 |
+| couponPin | string | 예 | 아니요 | 쿠폰을 쓸 때 입력하는 숫자 4자리. 점주가 잊었을 때 다시 볼 수 있게 싣는다 |
 | minOrderAmount | integer | 예 | 예 | 최소 주문 금액. 입력 안 했으면 `null` |
 | notice | string | 예 | 예 | 안내 문구. 입력 안 했으면 `null` |
 | targetRadius | integer | 예 | 아니요 | 노출 반경(m) |
@@ -697,7 +699,7 @@
 }
 ```
 
-점주용 상세 조회와 같은 필드(캠페인 ID부터 `createdAt`까지)에 아래 필드를 더한다.
+점주용 상세 조회와 같은 필드(캠페인 ID부터 `createdAt`까지)에서 `couponPin`을 빼고 아래 필드를 더한다.
 
 | 필드 | 타입 | 필수 | null 허용 | 설명 |
 |---|---|---|---|---|
