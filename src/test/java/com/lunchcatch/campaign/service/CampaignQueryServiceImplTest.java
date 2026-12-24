@@ -242,6 +242,25 @@ class CampaignQueryServiceImplTest {
         assertThat(result).containsExactly(10L);
     }
 
+    @Test
+    @DisplayName("matchesCouponPin은 캠페인의 핀과 같을 때만 true다")
+    void matchesCouponPin은_핀이_같을_때만_true다() {
+        Campaign campaign = campaign();
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.of(campaign));
+
+        assertThat(service.matchesCouponPin(CAMPAIGN_ID, "1234")).isTrue();
+        assertThat(service.matchesCouponPin(CAMPAIGN_ID, "5678")).isFalse();
+    }
+
+    @Test
+    @DisplayName("matchesCouponPin은 캠페인이 없으면 false가 아니라 예외를 던진다")
+    void matchesCouponPin은_캠페인이_없으면_예외를_던진다() {
+        when(campaignRepository.findById(CAMPAIGN_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.matchesCouponPin(CAMPAIGN_ID, "1234"))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
     private Campaign campaign() {
         Campaign campaign = Campaign.create(
                 10L, 20L,
