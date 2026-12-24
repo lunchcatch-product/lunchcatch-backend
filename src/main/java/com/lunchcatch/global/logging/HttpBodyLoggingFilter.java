@@ -99,11 +99,14 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
                     + "|lat|lng|latitude|longitude"
                     + "|initialPassword|currentPassword|newPassword|representativeName|fid"
                     + "|providerUserId|kakaoUserId|user_id|paymentKey"
-                    + "|authorizationCode|state|nonce)\"\\s*:\\s*\")([^\"]*)(\")");
+                    + "|authorizationCode|state|nonce|couponPin)\"\\s*:\\s*\")([^\"]*)(\")");
 
-    // 숫자 좌표와 캐시 끝에서 잘린 숫자 표현도 가려 요청 검증 실패 로그로 실제 위치가 새지 않게 한다.
-    private static final Pattern SENSITIVE_NUMERIC_COORDINATE = Pattern.compile(
-            "(?i)(\"(?:lat|lng|latitude|longitude)\"\\s*:\\s*)([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[-+]?\\d*)?)(?=\\s*(?:[,}\\]]|$))");
+    /*
+     * 숫자 좌표와 캐시 끝에서 잘린 숫자 표현도 가려 요청 검증 실패 로그로 실제 위치가 새지 않게 한다.
+     * 문자열이 아니라 숫자로 잘못 보낸 쿠폰 핀도 가린다.
+     */
+    private static final Pattern SENSITIVE_NUMERIC_FIELD = Pattern.compile(
+            "(?i)(\"(?:lat|lng|latitude|longitude|couponPin)\"\\s*:\\s*)([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[-+]?\\d*)?)(?=\\s*(?:[,}\\]]|$))");
 
     // (OBS-3-04/SEC-4-02) application/x-www-form-urlencoded 바디("password=1234&token=eyJ...")는
     // 위 JSON 전용 패턴("key":"value")에 안 걸려서 그대로 새어나갔다 — 로그인 폼 등 form-urlencoded로
@@ -115,7 +118,7 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
                     + "|lat|lng|latitude|longitude"
                     + "|initialPassword|currentPassword|newPassword|representativeName|fid"
                     + "|providerUserId|kakaoUserId|user_id|paymentKey"
-                    + "|authorizationCode|state|nonce)=)([^&]*)");
+                    + "|authorizationCode|state|nonce|couponPin)=)([^&]*)");
 
     // 위 키-값 패턴에 안 걸린 이메일/전화번호도 한 번 더 잡아서 부분 마스킹(키 이름이 다르거나
     // 문자열 안에 섞여 나오는 경우 대비 catch-all).
@@ -319,7 +322,7 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
         // 오해를 방지), group(4)=닫는 따옴표.
         String masked = SENSITIVE_JSON_FIELD.matcher(body).replaceAll(
                 mr -> mr.group(1) + PiiMasker.redact(mr.group(3)) + mr.group(4));
-        masked = SENSITIVE_NUMERIC_COORDINATE.matcher(masked).replaceAll(
+        masked = SENSITIVE_NUMERIC_FIELD.matcher(masked).replaceAll(
                 mr -> mr.group(1) + "\"" + PiiMasker.redact(mr.group(2)) + "\"");
         // group(1)="&key=" 또는 "key="(구분자+키+등호), group(2)=값. JSON 패턴과 별개로 폼 인코딩
         // 바디에도 동일하게 적용 — 두 패턴은 문법이 달라 서로 겹쳐 매치되지 않는다.
