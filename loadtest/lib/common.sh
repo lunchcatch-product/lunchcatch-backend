@@ -1070,7 +1070,7 @@ fresh_run() {
 
 run_version() {
   local self="$1" name="$2"; shift 2
-  local sha="" from=measure scenario="" nopool="" rate="" hold="" servers="" switch_args=() scen_args=() i rc base
+  local sha="" from=measure scenario="" nopool="" rate="" hold="" servers="" switch_args=() scen_args=() i rc base first_keep=keep
   local baseline="" baseline_sha="" fixed=() runs=1
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1148,12 +1148,14 @@ run_version() {
       if [ -n "${LOCAL:-}" ]; then
         "$self" --local switch --tracing "$name" --fresh-db ${switch_args[@]+"${switch_args[@]}"} || die "$name 의 switch 가 실패했다"
       else
-        "$self" switch "$sha" --tracing "$name" --fresh-db ${switch_args[@]+"${switch_args[@]}"} || die "$name 의 switch 가 실패했다"
+        # 도메인이 시드를 되돌려 쓸 수 있다고 하면(seed_reusable, #182) 데이터베이스를 두고 첫 회차의 reset 이 되돌린다
+        if declare -F seed_reusable > /dev/null && seed_reusable "$sha"; then first_keep=""; else first_keep=keep; fi
+        "$self" switch "$sha" --tracing "$name" ${first_keep:+--fresh-db} ${switch_args[@]+"${switch_args[@]}"} || die "$name 의 switch 가 실패했다"
       fi
       i=0
       for base in "${RUN_BASES[@]:0:$runs}"; do
         i=$((i + 1)); rc=0
-        fresh_run "$self" "$name-run$i" "$([ "$i" -ne 1 ] || echo keep)"
+        fresh_run "$self" "$name-run$i" "$([ "$i" -ne 1 ] || echo "$first_keep")"
         "$self" ${LOCAL:+--local} run "$name-run$i" "$base" ${rate:-100} ${hold:-5m} ${scen_args[@]+"${scen_args[@]}"} || rc=$?
         if [ "$rc" -ne 0 ]; then
           echo "STOP $name-run$i 가 $rc 로 끝났다(3 무효, 4 캡처 실패, 5 프로파일링 실패). 위 출력의 INVALID, SNAPSHOT-FAILED, PROFILE-FAILED 를 본다"

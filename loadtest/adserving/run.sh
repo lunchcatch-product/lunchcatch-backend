@@ -455,7 +455,7 @@ verify_counts"
 }
 
 # 회차의 출발점이다. 지난 기록을 넣은 같은 꼴의 시드가 있으면 서버를 모두 멈추고 기록을 두고 시험일 행만 되돌린다(rewind). 아니면 데이터베이스를 다시 만들어 시드를 처음부터 넣는다.
-# rewind 가 끝나지 않으면 서버를 다시 띄운 뒤 같은 전체 reset 으로 이어 간다. 버전의 첫 회차는 switch --fresh-db 가 방금 데이터베이스를 새로 만들었으니 시드를 처음부터 넣는다
+# rewind 가 끝나지 않으면 서버를 다시 띄운 뒤 같은 전체 reset 으로 이어 간다. 버전의 첫 회차는 switch --fresh-db 가 방금 데이터베이스를 새로 만들었으니 시드를 처음부터 넣는다. seed_reusable 이 데이터베이스를 두게 했으면 다른 회차처럼 되돌린다
 reset_round() {
   local kept="" want slide_days
   [[ "$members" =~ ^[0-9]+$ ]] && [ "$members" -ge 1 ] && [ "$members" -le 999999 ] || die "회원 수는 1 이상 999,999 이하의 정수로 준다"
@@ -494,6 +494,25 @@ seeded_state" | awk 'NF' | tail -1) || { echo "시드 상태를 읽지 못해 �
   fi
   reset_state
   seed
+}
+
+#
+# 버전의 측정이 switch 에서 데이터베이스를 다시 만들지 않아도 되는지 본다(#182). 되면 0 으로 끝나고 첫 회차의 reset 이 시드를 되돌린다.
+# 스냅샷에서 띄운 환경은 이미 시드가 있어 다시 만들면 시드를 처음부터 넣는다. 지금 커밋과 바꿀 커밋의 마이그레이션이 같아야 둔다.
+# 다르면 새 이미지의 Flyway 가 남은 이력을 받지 못할 수 있다. 확인이 하나라도 안 되면 다시 만든다
+#
+seed_reusable() {
+  local target current kept
+  [ "$SEED_HISTORY_DAYS" -gt 0 ] || return 1
+  target=$(full_sha "$1") || return 1
+  current=$(aws ssm get-parameter --name "/$PROJECT/current-sha" --query Parameter.Value --output text 2> /dev/null) || return 1
+  git -C "$ROOT" cat-file -e "$current^{commit}" 2> /dev/null || git -C "$ROOT" fetch -q origin "$current" 2> /dev/null || return 1
+  git -C "$ROOT" cat-file -e "$target^{commit}" 2> /dev/null || git -C "$ROOT" fetch -q origin "$target" 2> /dev/null || return 1
+  [ "$(git -C "$ROOT" rev-parse "$current:src/main/resources/db")" = "$(git -C "$ROOT" rev-parse "$target:src/main/resources/db")" ] || return 1
+  kept=$(db_run "$COUNTS_SH
+seeded_state" | awk 'NF' | tail -1) || return 1
+  [ -n "$kept" ] && [ "${kept%|*}" = "$(seed_shape)" ] || return 1
+  echo "데이터베이스에 같은 꼴의 시드($kept)가 있고 마이그레이션이 같아 다시 만들지 않는다. 첫 회차의 reset 이 되돌린다"
 }
 
 # 버전 폴더는 결과 문서 옆에 시험 이름을 붙여 둔다(부하 시험 문서 8장). 피드 서빙 버전은 이름이 feed-serving- 으로 시작해 그대로 쓴다
