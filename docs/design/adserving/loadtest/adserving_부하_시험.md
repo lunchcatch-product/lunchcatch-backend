@@ -203,14 +203,16 @@ AWS_PROFILE=<프로필> ./scripts/member-env.sh down
 
 광고 서빙의 저장 구조는 버전마다 다르게 하지 않고 develop 의 것으로 고쳐 둔다(#180). 쓰지 않는 보조 인덱스 지우기(V10 ~ V12, #73)와 PK 를 BIGINT 대리 키로 바꾸고 지금 키를 UNIQUE 로 옮긴 것(V14 ~ V20, #156)이다. 그때 잘못 설계한 것이라 버전의 방식과 상관없이 넣는 비용을 키워, 버전끼리의 차이에 섞이지 않게 한다. 다만 V12 가 지우는 후보 위치 인덱스는 후보 캐시가 없는 넷(노출 수집 v1, v2, v3, v3b)의 피드가 쓰므로 그 넷에는 얹지 않았다. 버전 코드에서 옛 복합 키로 찾던 곳은 같은 열의 UNIQUE 로 찾게 바꾸고 나머지 동작은 그 버전의 것을 둔다. 2026-12-23 전의 결과는 옛 저장 구조로 잰 것이다.
 
+노출 수집 v2, v3, v3b 에는 정산 한 번의 시간과 건수 지표(`adserving_impression_dispatch_deduct_seconds`, `adserving_impression_dispatch_deduct_batch`, #997)를 얹었다(#185). 릴레이가 있는데 관측 태그에 이 지표가 빠져 있어 핵심 수치의 정산 칸이 비기 때문이다. 동작은 바꾸지 않았다.
+
 같은 코드에 이름이 둘인 버전(표의 버전 이름 칸)이 있어 브랜치는 일곱 개다.
 
 | 브랜치 | 커밋 | 버전 이름 | 광고 서빙 코드를 가져온 태그 | 광고 서빙 마이그레이션 | 스냅샷 수준 |
 |---|---|---|---|---|---|
 | `rebuild/136-imp-v1` | `04c22619` | 노출 수집 v1 | `adserving-impression-v1-obs3` | V7, V10, V11, V14 ~ V20 | V7 + 수정 |
-| `rebuild/136-imp-v2` | `0cc83c0b` | 노출 수집 v2 | `adserving-impression-v2-obs3` | V8, V10, V11, V14 ~ V20 | V8 + 수정 |
-| `rebuild/136-imp-v3` | `8b6a4f5b` | 노출 수집 v3 | `adserving-impression-v3-obs3` | V8, V10, V11, V14 ~ V20 | V8 + 수정 |
-| `rebuild/136-serving-v1` | `aef8ea13` | 노출 수집 v3b, 피드 서빙 v1 | `adserving-impression-v3b-obs3` | V8, V10, V11, V14 ~ V20 | V8 + 수정 |
+| `rebuild/136-imp-v2` | `8b3cd650` | 노출 수집 v2 | `adserving-impression-v2-obs3` | V8, V10, V11, V14 ~ V20 | V8 + 수정 |
+| `rebuild/136-imp-v3` | `a03a6cd5` | 노출 수집 v3 | `adserving-impression-v3-obs3` | V8, V10, V11, V14 ~ V20 | V8 + 수정 |
+| `rebuild/136-serving-v1` | `99f8c9fa` | 노출 수집 v3b, 피드 서빙 v1 | `adserving-impression-v3b-obs3` | V8, V10, V11, V14 ~ V20 | V8 + 수정 |
 | `rebuild/136-serving-v2` | `7cbcbf23` | 노출 수집 v3c, 피드 서빙 v2 | `adserving-impression-v3c-obs3` | V8, V10 ~ V12, V14 ~ V20 | V8 + 수정 + V12 |
 | `rebuild/136-serving-v3` | `180f0a3d` | 노출 수집 v4, 피드 서빙 v3 | `adserving-impression-v4-obs3` | V9, V10 ~ V12, V14 ~ V20 | V9 + 수정 + V12 |
 | `rebuild/136-imp-v5` | `c052b5d0` | 노출 수집 v5 | `adserving-impression-v5` | V9, V10 ~ V12, V14 ~ V20 | V9 + 수정 + V12 |
@@ -294,7 +296,7 @@ AWS_PROFILE=<프로필> loadtest/adserving/run.sh version feed-serving-v3-nopool
 | `사전_시험/` | 본 측정 전에 조건과 도구를 정하려고 돈 회차들이다. 무엇을 쟀고 무엇을 정했는지는 그 폴더의 README 가 갖는다. 본 측정과 견주지 않는다 |
 
 - 측정한 커밋에 `adserving-{시험}-v{버전}` 태그를 붙인다. `{시험}` 은 결과 문서 하나에 대응하는 시험 이름이다. 노출 수집 부하 시험은 `impression`, 피드 서빙 시험은 `feed-serving` 이다. 무엇을 바꿨든 그 시험에서 잰 다음 커밋이면 다음 버전이다. 이미 붙인 `adserving-impression-v1` ~ `v3c` 는 그대로 둔다.
-- 재측정(#1088)은 그 태그에 측정용 공통 관측 코드만 덧붙인 `-obs{번호}` 태그의 커밋을 `switch` 에 준다. 어느 버전이 어느 태그를 쓰는지는 계획 파일(`loadtest/adserving/plans/1088-remeasure.plan`)이 갖는다. 재려는 코드(릴레이, 노출 저장, 피드)의 동작은 태그와 같고, 태그와의 차이가 덧붙인 내용이다. v4 와 feed-serving-v3 의 두 태그는 같은 커밋이다. 관측 코드를 develop 에 다시 맞출 때마다 `-obs2`(#1443, #1484), `-obs3`(#1546)처럼 번호를 올리고 앞의 태그는 그대로 둔다.
+- 재측정(#1088)은 [다시 만든 버전](#다시-만든-버전) 표의 커밋을 `switch` 에 준다(#185). 어느 버전이 어느 커밋을 쓰는지는 계획 파일(`loadtest/adserving/plans/1088-remeasure.plan`)이 갖는다. 그 표의 브랜치는 `-obs{번호}` 태그에 측정용 공통 관측 코드만 덧붙인 커밋에서 광고 서빙 코드를 가져온다. 재려는 코드(릴레이, 노출 저장, 피드)의 동작은 태그와 같고, 태그와의 차이가 덧붙인 내용이다. v4 와 feed-serving-v3 의 두 태그는 같은 커밋이다. 관측 코드를 develop 에 다시 맞출 때마다 `-obs2`(#1443, #1484), `-obs3`(#1546)처럼 번호를 올리고 앞의 태그는 그대로 둔다.
 - **이 시험은 시험마다 문서 하나를 둔다.** 버전끼리 비교하는 것이 목적이라 버전들이 한 문서에 나란히 있어야 읽힌다. 다른 시험이 이 모양을 따를 이유는 없다. 결과 문서에는 재측정(#1088)의 본 측정부터 적고, 2026-10-27 의 첫 측정(v1 ~ v3c)과 그 뒤의 사전 시험은 `사전_시험/` 이 문서와 그림을 함께 갖는다(#1353, #1480).
 - 서버 한 대당 처리량 시험(`capacity`, #1417)은 버전을 견주지 않고 오토스케일링 목표값을 정하는 시험이라 따로 적는다.
 - 대시보드 PNG 는 버전 폴더(위 표)에 둔다. 재측정부터는 `version` 이 그 아래 회차 폴더(`impression-v1/v1-run1/`)에 캡처를 남기고 결과 문서의 회차별 결과 절에 버전 절을 적는다(#1326). 버전 폴더 이름은 `run.sh` 의 `version_dir` 이 정한다.
