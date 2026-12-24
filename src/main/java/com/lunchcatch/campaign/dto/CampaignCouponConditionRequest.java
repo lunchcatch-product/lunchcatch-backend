@@ -4,6 +4,7 @@ import com.lunchcatch.campaign.contract.DiscountTargetType;
 import com.lunchcatch.campaign.contract.DiscountType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.time.LocalTime;
@@ -40,6 +41,10 @@ public record CampaignCouponConditionRequest(
         @Schema(description = "쿠폰 사용 가능 종료 시각입니다. usableStartTime보다 최소 1시간 뒤여야 합니다.",
                 example = "13:00", requiredMode = Schema.RequiredMode.REQUIRED)
         @NotNull LocalTime usableEndTime,
+
+        @Schema(description = "쿠폰을 쓸 때 손님 휴대폰에 입력하는 숫자 4자리입니다. 0으로 시작할 수 있어 문자열로 보냅니다.",
+                example = "0482", requiredMode = Schema.RequiredMode.REQUIRED)
+        @NotNull @Pattern(regexp = "[0-9]{4}") String couponPin,
 
         @Schema(description = "최소 주문 금액입니다. 선택 입력입니다.", example = "8000")
         Integer minOrderAmount,

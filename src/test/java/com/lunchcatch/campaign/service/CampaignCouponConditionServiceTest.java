@@ -514,19 +514,19 @@ class CampaignCouponConditionServiceTest {
             DiscountTargetType targetType, DiscountType discountType, int discountValue, Long targetMenuId) {
         return new CampaignCouponConditionRequest(
                 STORE_ID, targetType, discountType, discountValue, targetMenuId,
-                100, LocalTime.of(11, 30), LocalTime.of(13, 0), null, null);
+                100, LocalTime.of(11, 30), LocalTime.of(13, 0), "0482", null, null);
     }
 
     private CampaignCouponConditionRequest requestWithQuantity(int issueQuantity) {
         return new CampaignCouponConditionRequest(
                 STORE_ID, DiscountTargetType.ALL, DiscountType.AMOUNT, 15, null,
-                issueQuantity, LocalTime.of(11, 30), LocalTime.of(13, 0), null, null);
+                issueQuantity, LocalTime.of(11, 30), LocalTime.of(13, 0), "0482", null, null);
     }
 
     private CampaignCouponConditionRequest requestWithUsableTime(LocalTime start, LocalTime end) {
         return new CampaignCouponConditionRequest(
                 STORE_ID, DiscountTargetType.ALL, DiscountType.AMOUNT, 15, null,
-                100, start, end, null, null);
+                100, start, end, "0482", null, null);
     }
 
     private void setId(Object entity, Long id) throws Exception {
