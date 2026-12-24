@@ -743,11 +743,15 @@ curl -fs localhost:8081/actuator/health/readiness" &
       #
       batch=$(instances batch | awk '{print $1}') || die "배치 서버를 찾지 못했다"
       [ -n "$batch" ] || die "떠 있는 배치 서버가 없다"
-      out=$(remote "$batch" 1200 "cat > /tmp/lt-prepare.py <<'PY'
+      #
+      # 저장 구조를 고친 뒤(#180) 피드 서빙 v1 의 00:00 묶음이 1,060초 걸려 900초 대기를 넘었다(#182).
+      # 기다림을 1,800초로 두고 원격 명령의 제한을 그보다 길게 둔다
+      #
+      out=$(remote "$batch" 2100 "cat > /tmp/lt-prepare.py <<'PY'
 $PREPARE_PY
 PY
 JWT=\$(docker inspect $PROJECT --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^JWT_SECRET=//p')
-JWT_SECRET=\"\$JWT\" python3 /tmp/lt-prepare.py http://localhost:8080 \$(TZ=Asia/Seoul date +%F) 900") || true
+JWT_SECRET=\"\$JWT\" python3 /tmp/lt-prepare.py http://localhost:8080 \$(TZ=Asia/Seoul date +%F) 1800") || true
     fi
     printf '%s\n' "$out"
     # k6 는 fail() 로도 0 으로 끝나 출력의 표시로 가른다(#1435). 실패한 채 측정하면 후보가 덜 적재된 회차가 valid 로 적힌다
