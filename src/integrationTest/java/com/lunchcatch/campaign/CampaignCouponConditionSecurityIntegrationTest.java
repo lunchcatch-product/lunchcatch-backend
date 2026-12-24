@@ -132,6 +132,8 @@ class CampaignCouponConditionSecurityIntegrationTest extends AbstractCampaignInt
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
                 .andExpect(jsonPath("$.data.campaignId").exists())
                 .andExpect(jsonPath("$.data.status").value("DRAFT"));
+
+        assertThat(savedCouponPin(storeId)).isEqualTo("0482");
     }
 
     @Test
@@ -147,6 +149,8 @@ class CampaignCouponConditionSecurityIntegrationTest extends AbstractCampaignInt
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
                 .andExpect(jsonPath("$.data.campaignId").value(existingId.intValue()));
+
+        assertThat(savedCouponPin(storeId)).isEqualTo("0482");
     }
 
     /*
@@ -318,6 +322,10 @@ class CampaignCouponConditionSecurityIntegrationTest extends AbstractCampaignInt
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("AUTH-006"));
         verifyNoInteractions(campaignCouponConditionService);
+    }
+
+    private String savedCouponPin(long storeId) {
+        return jdbc.queryForObject("select coupon_pin from campaign where store_id = ?", String.class, storeId);
     }
 
     private Cookie ownerToken(Long ownerId) {

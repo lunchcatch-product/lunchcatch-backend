@@ -76,6 +76,7 @@ class CampaignTest {
         assertThat(campaign.getIssueQuantity()).isEqualTo(50);
         assertThat(campaign.getUsableStartTime()).isEqualTo(LocalTime.of(12, 0));
         assertThat(campaign.getUsableEndTime()).isEqualTo(LocalTime.of(13, 30));
+        assertThat(campaign.getCouponPin()).isEqualTo("5678");
         assertThat(campaign.getMinOrderAmount()).isEqualTo(8000);
         assertThat(campaign.getNotice()).isEqualTo("포장만 가능");
         assertThat(campaign.getTargetRadius()).isEqualTo(1000);
