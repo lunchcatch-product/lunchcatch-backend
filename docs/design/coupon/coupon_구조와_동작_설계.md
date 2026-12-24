@@ -171,6 +171,7 @@ V7은 전체 메뉴 정률 조합을 CHECK에서 제외한다. 지원하지 않�
 | 연결됨 | 읽기, member | `MemberQueryService.findCurrentStatuses(Set<Long>)`, `findById(Long)` | 발급은 묶음의 현재 회원 상태를 한 번에 읽고 QR 생성·이벤트 상태·새 사용 확정은 기존 회원 정보를 읽는다 |
 | 연결됨 | 읽기, owner | `OwnerStatusQuery.findCurrentStatus(Long)` | 점주 수량·매장 사용 이력·사용 확정 요청마다 한 번 호출하며 캐시를 우회한다 |
 | 연결됨 | 읽기, campaign | `CampaignQueryService.findByStoreIdIn(List<Long>)` | 이벤트 상태 요청마다 한 번 일괄 호출한다 |
+| 연결됨 | 읽기, campaign | `CampaignQueryService.matchesCouponPin(Long, String)` | 쿠폰 핀 사용 요청마다 회원 쿠폰을 잠근 뒤 한 번 호출한다 |
 | 연결됨 | 읽기, store | `StoreQueryService.canManageStore(Long, Long)`, `findAllById(List<Long>)` | QR 사용은 현재 관리 권한을 확인한다. 이력 조회는 현재 관리 권한, 이벤트 조회는 최종 등록 매장을 확인한다 |
 | 연결됨 | 읽기·쓰기, adserving | `WishlistQueryService`, `CandidateStateUpdater` | 발급·이벤트 조회에서 찜을 읽는다. 소진 통보의 실행 위치와 재시도는 [API 설계](./coupon-api-design.md#찜과-소진-contract-연결)를 따른다 |
 | 연결됨 | 받음, campaign | `CampaignStatusChangedEvent`, `CampaignEndedEvent` | 발행자와 같은 트랜잭션에서 회차 상태를 바꾼다. 전이 기준은 6장의 캠페인 이벤트 반영 절을 따른다 |
@@ -246,7 +247,7 @@ stateDiagram-v2
     ISSUED --> REMOVED: 삭제
     EXPIRED --> REMOVED: 삭제
     REMOVED --> REMOVED: 삭제 재요청
-    ISSUED --> USED: QR 사용 확정
+    ISSUED --> USED: 핀 또는 QR 사용 확정
 ```
 
 | 전이 | 일으키는 쪽 | 현재 검증과 이벤트 |
@@ -255,6 +256,7 @@ stateDiagram-v2
 | ISSUED → EXPIRED | 목록·단건 조회 또는 만료 배치 | `changeToExpired`가 기간 종료를 검사하며 QR·재고·카운터는 유지한다 |
 | ISSUED·EXPIRED → REMOVED | 본인 삭제 요청 | USED 삭제는 거절하며 최초 삭제만 발급 날짜의 카운터를 줄인다 |
 | REMOVED → REMOVED | 본인 삭제 재요청 | 추가 쓰기와 카운터 차감을 하지 않는다 |
+| ISSUED → USED | 회원의 쿠폰 핀 사용 요청 | 쿠폰 상태와 이력을 함께 저장하고 사용 이벤트를 발행한다. 확인하는 순서는 [쿠폰 핀 사용 설계](./coupon-api-design.md#쿠폰-핀-사용)를 따른다 |
 | ISSUED → USED | 점주의 QR 사용 요청 | OwnerCouponService가 상태와 이력을 함께 저장하고 사용 이벤트를 발행한다. QR 식별 기준은 [QR 사용 설계](./coupon-api-design.md#qr-사용-구현-전-확정-사항)를 따른다 |
 
 ```mermaid
@@ -382,12 +384,13 @@ sequenceDiagram
 | 발급 | 묶음에 든 요청들의 카운터 생성·증가, 재고 소비, 회원 쿠폰 INSERT를 묶는다 | 이벤트 ID 순 공유 잠금 → 회원 ID 순 카운터 → 배정한 재고 |
 | 최초 삭제 | 쿠폰 REMOVED, QR 무효화, 발급 날짜 카운터 차감을 묶는다 | 회원 쿠폰 → 카운터 |
 | QR 생성·갱신 | 본인 범위 조회, 회원 상태 확인, QR 교체를 묶는다 | 회원 쿠폰 |
+| 쿠폰 핀 사용 | 본인 범위 조회, 회원 상태와 핀 확인, 쿠폰 USED 전이와 이력 INSERT를 묶는다 | 회원 쿠폰 |
 | QR 사용 | 쿠폰 USED 전이와 이력 INSERT를 묶는다. 이력을 JPA로 저장하며 auditing의 createdAt을 사용 시각으로 쓴다 | 토큰 참조 조회 → 회원 쿠폰 잠금 |
 | 목록·단건 조회 | 스냅샷·이력 조회와 필요할 때 만료 저장을 묶는다 | 본인 범위의 회원 쿠폰 |
 | 한도·통계·이력·이벤트 상태 조회 | 읽기 전용으로 실행한다 | 쓰기 잠금을 잡지 않는다 |
 | 캠페인 상태·종료 수신 | 발행자 트랜잭션에 회차의 조건부 UPDATE를 묶는다 | UPDATE가 대상 회차의 행 잠금을 잡는다 |
 
-발급과 QR 사용은 READ_COMMITTED를 명시한다. 다른 경로는 현재 애플리케이션·DB의 기본 격리 수준을 사용한다.
+발급과 쿠폰 핀 사용, QR 사용은 READ_COMMITTED를 명시한다. 다른 경로는 현재 애플리케이션·DB의 기본 격리 수준을 사용한다.
 발급의 중복 확인에서 기존 회원 쿠폰을 추가로 쓰기 잠그지 않는다. 삭제와 반대 순서로 카운터·회원 쿠폰을 잠그지 않기 위해서다.
 근거는 [발급 트랜잭션 설계](./coupon-api-design.md#트랜잭션과-잠금)와 현재 저장소의 `PESSIMISTIC_WRITE` 조회다.
 
