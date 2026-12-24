@@ -48,6 +48,7 @@
   "issueQuantity": 100,
   "usableStartTime": "11:30",
   "usableEndTime": "13:00",
+  "couponPin": "0482",
   "minOrderAmount": 8000,
   "notice": "1인 1매, 포장만 가능"
 }
@@ -63,8 +64,12 @@
 | issueQuantity | integer | 예 | 아니요 | 1 이상 |
 | usableStartTime | string | 예 | 아니요 | `HH:mm`, 11:30~15:00 안, 30분 단위 |
 | usableEndTime | string | 예 | 아니요 | `HH:mm`, 11:30~15:00 안, 30분 단위, `usableStartTime`보다 최소 1시간 뒤 |
+| couponPin | string | 예 | 아니요 | 숫자 4자리. 손님이 쿠폰을 쓸 때 점주나 직원이 손님 휴대폰에 입력한다 |
 | minOrderAmount | integer | 아니요 | 예 | 입력하면 양수 |
 | notice | string | 아니요 | 예 | 500자 이하 |
+
+`couponPin`은 `0482`처럼 0으로 시작할 수 있어 숫자가 아니라 문자열로 보낸다. 작성 중인
+캠페인을 덮어쓸 때도 보내야 한다. 캠페인이 `DRAFT`일 때만 바꿀 수 있다.
 
 ### 성공 응답
 
@@ -91,7 +96,7 @@
 
 | HTTP | 코드 | 조건 |
 |---|---|---|
-| 400 | COMMON-002 | 필수값 누락(`storeId`, `discountTargetType`이 `MENU`일 때의 `targetMenuId` 포함), `discountTargetType`/`discountType`이 허용값 밖, `usableStartTime`/`usableEndTime` 형식 불일치 등 |
+| 400 | COMMON-002 | 필수값 누락(`storeId`, `discountTargetType`이 `MENU`일 때의 `targetMenuId` 포함), `discountTargetType`/`discountType`이 허용값 밖, `usableStartTime`/`usableEndTime` 형식 불일치, `couponPin`이 숫자 4자리가 아님 등 |
 | 403 | CAMPAIGN-001 | 점주 상태가 ACTIVE가 아님 |
 | 403 | CAMPAIGN-013 | `storeId`를 보냈지만 그 가게가 존재하지 않거나 점주 본인의 최종 등록된 가게가 아님(존재 여부를 알려주지 않으려고 같은 응답) |
 | 422 | CAMPAIGN-002 | `discountType`이 `PERCENT`이고 `discountValue`가 100 초과, 또는 `discountTargetType`이 `ALL`인데 `discountType`이 `PERCENT` |
