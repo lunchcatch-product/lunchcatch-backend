@@ -161,7 +161,7 @@ class CampaignControllerTest {
         CampaignDetailResponse response = new CampaignDetailResponse(
                 501L, 20L, CampaignStatus.ACTIVE, null,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null, 100,
-                LocalTime.of(11, 30), LocalTime.of(13, 0), null, null,
+                LocalTime.of(11, 30), LocalTime.of(13, 0), "0482", null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 null, null, null, LocalDateTime.now(), LocalDateTime.now());
         when(ownerQueryService.detail(7L, 501L)).thenReturn(response);

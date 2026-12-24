@@ -24,6 +24,7 @@ import com.lunchcatch.global.response.PageCursor;
 import com.lunchcatch.global.response.PageTokens;
 import com.lunchcatch.store.contract.StoreInfo;
 import com.lunchcatch.store.contract.StoreQueryService;
+import java.lang.reflect.RecordComponent;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
@@ -146,5 +147,13 @@ class AdminCampaignQueryServiceTest {
         assertThat(response.storeName()).isEqualTo("런치캐치 식당");
         assertThat(response.statusLogs()).isEmpty();
         assertThat(response.poster()).isNull();
+    }
+
+    @Test
+    @DisplayName("관리자 상세 응답에는 쿠폰 핀을 싣지 않는다")
+    void 관리자_상세에는_쿠폰_핀이_없다() {
+        assertThat(AdminCampaignDetailResponse.class.getRecordComponents())
+                .extracting(RecordComponent::getName)
+                .doesNotContain("couponPin");
     }
 }

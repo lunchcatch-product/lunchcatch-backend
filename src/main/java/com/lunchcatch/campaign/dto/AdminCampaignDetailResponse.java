@@ -14,7 +14,7 @@ import java.time.LocalTime;
 import java.util.List;
 
 /*
- * 점주용 상세(CampaignDetailResponse)의 필드에 ownerId, storeName, 상태 이력, 포스터를 더한 모양이다.
+ * 점주용 상세(CampaignDetailResponse)에서 couponPin 을 뺀 필드에 ownerId, storeName, 상태 이력, 포스터를 더한 모양이다.
  * 소진 포인트와 누적 유효 노출은 담지 않는다. 클라이언트가 분석의 캠페인 리포트를 따로 불러 합친다.
  */
 public record AdminCampaignDetailResponse(
