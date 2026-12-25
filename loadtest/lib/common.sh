@@ -3287,11 +3287,17 @@ set -euo pipefail
 run="$1"; secs="$2"; mode="$3"; pyro="$4"; app="$5"; trim="$6"; ver="$7"; svc="$8"
 ap=/tmp/async-profiler/bin
 work=$(mktemp -d)
-if ! docker exec "$app" test -x "$ap/asprof"; then
+# 앱 컨테이너에 async-profiler 를 넣는다. 컨테이너가 다시 뜨면 그 안의 /tmp 가 비어 다시 넣는다
+install_profiler() {
+  docker exec "$app" test -x "$ap/asprof" 2> /dev/null && return 0
   case "$(docker exec "$app" uname -m)" in aarch64) arch=arm64 ;; *) arch=x64 ;; esac
-  curl -fsSL "https://github.com/async-profiler/async-profiler/releases/download/v$ver/async-profiler-$ver-linux-$arch.tar.gz" | tar -xz -C "$work"
+  [ -d "$work/async-profiler-$ver-linux-$arch" ] \
+    || curl -fsSL "https://github.com/async-profiler/async-profiler/releases/download/v$ver/async-profiler-$ver-linux-$arch.tar.gz" | tar -xz -C "$work"
   docker cp "$work/async-profiler-$ver-linux-$arch" "$app:/tmp/async-profiler" > /dev/null
-fi
+}
+install_profiler
+# 뜨거나 나누지 못한 묶음 수다. 하나라도 있으면 받은 묶음을 다 보낸 뒤 실패로 끝난다
+missed=0
 # 한 종류의 collapsed 를 다듬어 보낸다. 인자는 종류(cpu, wall, alloc), 파일, 시작과 끝 시각이다
 # 종류마다 Pyroscope 에 보낼 이름의 끝말과 단위가 다르다. lc-infra 의 scripts/diag-capture/profiles.py 의 KINDS 와 같아야 한다
 send() {
@@ -3324,27 +3330,51 @@ while [ "$(date +%s)" -lt "$stop" ]; do
     both)
       # 이번 실행이 만든 JFR 은 끝날 때 지운다. 나누다 실패해 set -e 로 멈춰도 컨테이너의 /tmp 에 쌓이지 않는다
       # 뜨기 전에 경로를 적어, 뜨다 실패한 묶음의 파일도 지운다
-      [ -n "${jfr_trap:-}" ] || { trap 'while read -r f; do docker exec "$app" rm -f "/tmp/lt-profile-$f.jfr" 2> /dev/null || true; done < "$work/jfr-files" 2> /dev/null' EXIT; jfr_trap=1; }
+      [ -n "${jfr_trap:-}" ] || { trap 'while read -r f; do docker exec -u 0 "$app" rm -f "/tmp/lt-profile-$f.jfr" 2> /dev/null || true; done < "$work/jfr-files" 2> /dev/null' EXIT; jfr_trap=1; }
       echo "$from" >> "$work/jfr-files"
-      # 회차 동안은 JFR 만 뜬다(#1345). 변환(jfrconv, 자바)은 묶음마다 앱 CPU 약 0.47초를 쓰고 그동안 프로파일러가 멈춰, 회차가 끝난 뒤로 미룬다
-      out=$(docker exec "$app" "$ap/asprof" -d 10 -e itimer -i 10ms --wall 50ms --alloc 512k -o jfr -f "/tmp/lt-profile-$from.jfr" 1 2>&1) \
-        || { echo "$out" >&2; exit 1; }
-      echo "$from $(date +%s)" >> "$work/jfr-batches"
+      #
+      # 회차 동안은 JFR 만 뜬다(#1345). 변환(jfrconv, 자바)은 묶음마다 앱 CPU 약 0.47초를 쓰고 그동안 프로파일러가 멈춰, 회차가 끝난 뒤로 미룬다.
+      # 묶음 하나가 실패해도 멈추지 않고 그 묶음만 건너뛴다(#182). 멈추면 그때까지 모은 묶음까지 모두 버려, 앱이 한 번 다시 뜬 회차의 API 서버 프로파일이 0개였다.
+      # 다 뜬 JFR 은 바로 서버로 꺼낸다. 앱 컨테이너가 다시 뜨면 그 안의 /tmp 와 함께 사라지기 때문이다
+      #
+      if out=$(docker exec "$app" "$ap/asprof" -d 10 -e itimer -i 10ms --wall 50ms --alloc 512k -o jfr -f "/tmp/lt-profile-$from.jfr" 1 2>&1) \
+        && docker cp "$app:/tmp/lt-profile-$from.jfr" "$work/$from.jfr" > /dev/null 2>&1; then
+        docker exec "$app" rm -f "/tmp/lt-profile-$from.jfr" 2> /dev/null || true
+        echo "$from $(date +%s)" >> "$work/jfr-batches"
+      else
+        echo "profile $svc 묶음 $from 을 뜨지 못해 건너뛴다: $(printf '%s' "$out" | tail -1)" >&2
+        missed=$((missed + 1))
+        # 앱이 다시 뜨는 중이면 곧바로 다시 실패한다. 조금 쉬고 프로파일러를 다시 넣는다
+        sleep 5
+        install_profiler 2> /dev/null || true
+      fi
       ;;
   esac
 done
-# 회차가 끝나면 모은 JFR 을 묶음마다 cpu, wall, alloc 으로 나눠 원래 from, until 로 보낸다. 다 보낸 JFR 은 지운다
-# 할당은 표본 수가 아니라 할당한 바이트로 나눈다(--total)
+#
+# 회차가 끝나면 서버로 꺼내 둔 JFR 을 묶음마다 컨테이너에 다시 넣어 cpu, wall, alloc 으로 나누고 원래 from, until 로 보낸다. 다 보낸 JFR 은 지운다.
+# 할당은 표본 수가 아니라 할당한 바이트로 나눈다(--total). 나누지 못한 묶음도 건너뛰고 센다
+#
 if [ -f "$work/jfr-batches" ]; then
+  install_profiler
   while read -r from until; do
+    if ! docker cp "$work/$from.jfr" "$app:/tmp/lt-profile-$from.jfr" > /dev/null; then
+      echo "profile $svc 묶음 $from 을 컨테이너에 넣지 못해 건너뛴다" >&2; missed=$((missed + 1)); continue
+    fi
     for kind in cpu wall alloc; do
-      docker exec "$app" env -u JDK_JAVA_OPTIONS "$ap/jfrconv" "--$kind" $([ "$kind" != alloc ] || echo --total) -o collapsed "/tmp/lt-profile-$from.jfr" "/tmp/lt-profile-$kind.txt" > /dev/null
-      docker cp "$app:/tmp/lt-profile-$kind.txt" "$work/raw-$kind.txt" > /dev/null
-      send "$kind" "$work/raw-$kind.txt" "$from" "$until"
+      if docker exec "$app" env -u JDK_JAVA_OPTIONS "$ap/jfrconv" "--$kind" $([ "$kind" != alloc ] || echo --total) -o collapsed "/tmp/lt-profile-$from.jfr" "/tmp/lt-profile-$kind.txt" > /dev/null \
+        && docker cp "$app:/tmp/lt-profile-$kind.txt" "$work/raw-$kind.txt" > /dev/null; then
+        send "$kind" "$work/raw-$kind.txt" "$from" "$until"
+      else
+        echo "profile $svc 묶음 $from 의 $kind 를 나누지 못해 건너뛴다" >&2; missed=$((missed + 1))
+      fi
     done
-    docker exec "$app" rm -f "/tmp/lt-profile-$from.jfr"
+    # 서버에서 다시 넣은 파일은 root 의 것이라 앱 사용자로는 지우지 못한다
+    docker exec -u 0 "$app" rm -f "/tmp/lt-profile-$from.jfr"
   done < "$work/jfr-batches"
 fi
+# 빠진 묶음이 있으면 받은 것을 다 보낸 뒤 실패로 끝난다. 진단 회차는 빠진 묶음이 있으면 진단을 끝난 것으로 적지 않는다(#1345)
+[ "$missed" = 0 ] || { echo "profile $svc 빠진 묶음 $missed 개" >&2; exit 1; }
 SH
 
 #
