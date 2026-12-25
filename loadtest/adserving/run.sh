@@ -197,66 +197,7 @@ $1"
 # 지난 기록 표 셋은 시드의 rewind 가 시험일 이후 행만 지운다. 끝나면 행 수가 남긴 값과 같은지 본다. 다르면 멈춘다.
 # 일부러 달라지는 표(앱이 스스로 쌓는 표)는 REWIND_ALLOW 에 표 이름을 공백으로 준다. 큰 기록 표 셋과 Flyway 이력 표(flyway_), lt_ 로 시작하는 보조 표는 세지 않는다.
 #
-IFS= read -r -d '' COUNTS_SH <<'SH' || true
-# 앱은 도메인마다 flyway_history_{도메인}, 기준 데이터는 flyway_history_base 를 쓴다(DomainFlywayMigrator). 이력 표 전체의 이름과 행 수로 지문을 만든다.
-# 시드 뒤에 마이그레이션이 더해지면 행 수가 늘어 지문이 달라진다. 이력 표가 하나도 없으면 빈 지문이다
-flyway_fp() {
-  local t tabs lines=""
-  tabs=$(mysql -N -e "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE 'flyway\\_%' ORDER BY TABLE_NAME") || return 1
-  for t in $tabs; do
-    lines="$lines$t:$(mysql -N -e "SELECT COUNT(*) FROM \`$t\`") " || return 1
-  done
-  mysql -N -e "SELECT MD5('$lines')"
-}
-count_tables() {
-  mysql -N -e "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'
-    AND TABLE_NAME NOT IN ('serve_log', 'impression_log', 'swipe_log') AND TABLE_NAME NOT LIKE 'lt\\_%' AND TABLE_NAME NOT LIKE 'flyway\\_%'"
-}
-snapshot_counts() {
-  local t tables fp
-  tables=$(count_tables) || return 1
-  # 임시 표에 다 채운 뒤 이름을 바꾼다. 중간에 끊기면 lt_seed_counts 가 없어 다음 reset 이 기준 상태로 쓰지 않는다
-  mysql -e "DROP TABLE IF EXISTS lt_seed_counts; DROP TABLE IF EXISTS lt_seed_counts_tmp; CREATE TABLE lt_seed_counts_tmp (t VARCHAR(64) NOT NULL PRIMARY KEY, n BIGINT NOT NULL)" || return 1
-  for t in $tables; do
-    mysql -e "INSERT INTO lt_seed_counts_tmp VALUES ('$t', (SELECT COUNT(*) FROM \`$t\`))" || return 1
-  done
-  # 시드 뒤에 Flyway 가 마이그레이션을 더했는지 알려고 이력 표의 지문도 남긴다
-  fp=$(flyway_fp) || return 1
-  mysql -e "INSERT INTO lt_seed_counts_tmp VALUES ('~flyway:$fp', 1); RENAME TABLE lt_seed_counts_tmp TO lt_seed_counts" || return 1
-  mysql -N -e "SELECT 'snapshot tables', COUNT(*) FROM lt_seed_counts"
-}
-truncate_empty() {
-  local t n=0 empties
-  empties=$(mysql -N -e "SELECT t FROM lt_seed_counts WHERE n = 0") || return 1
-  for t in $empties; do
-    mysql -e "SET FOREIGN_KEY_CHECKS = 0; TRUNCATE TABLE \`$t\`" || return 1
-    n=$((n + 1))
-  done
-  echo "rewind truncated $n"
-}
-# 지난 기록을 넣은 시드가 끝까지 만들어져 있고 그 뒤 마이그레이션이 없었으면 꼴과 시드 날을 돌려준다. 아니면 아무것도 돌려주지 않는다
-seeded_state() {
-  local fp have
-  have=$(mysql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('lt_seed', 'lt_seed_counts')") || return 1
-  [ "$have" = 2 ] || return 0
-  fp=$(flyway_fp) || return 1
-  mysql -N -e "SELECT CONCAT(s.shape, '|', s.seed_date) FROM lt_seed s WHERE s.state = 'READY' AND EXISTS (SELECT 1 FROM lt_seed_counts WHERE t = '~flyway:$fp')"
-}
-verify_counts() {
-  local t was now bad=0 tables
-  tables=$(count_tables) || return 1
-  for t in $tables; do
-    was=$(mysql -N -e "SELECT n FROM lt_seed_counts WHERE t = '$t'") || return 1
-    # 시드 뒤에 새로 생긴 표는 남긴 값이 없다. 행이 없어야 한다
-    now=$(mysql -N -e "SELECT COUNT(*) FROM \`$t\`") || return 1
-    [ "$now" = "${was:-0}" ] && continue
-    case " ${REWIND_ALLOW:-} " in *" $t "*) echo "rewind allowed $t $was -> $now"; continue ;; esac
-    echo "rewind MISMATCH $t $was -> $now" >&2; bad=1
-  done
-  [ "$bad" = 0 ] || { echo "시험이 쓴 행이 남은 표가 있다. 위 표를 시드의 지우기에 더하거나, 앱이 스스로 쌓는 표면 REWIND_ALLOW 에 준다" >&2; return 1; }
-  echo "rewind verified"
-}
-SH
+COUNTS_SH=$(cat "$ROOT/loadtest/adserving/counts.sh")
 
 # 시험이 쓴 행의 첫 날을 cut 에 둔다. 지난 기록을 넣은 시드(lt_seed)가 있으면 시드 날이다. 없으면 모든 행이 시험의 것이라 아주 이른 날을 둔다
 CUT_SH='cut=1000-01-01
@@ -343,12 +284,12 @@ seed_plan() {
     tags=$(aws rds list-tags-for-resource --resource-name "$arn" --query "TagList[?Key=='SeedShape'||Key=='SeedDate'].[Key,Value]" --output text) || die "$name 의 태그를 읽지 못했다"
     kept_shape=$(awk '$1 == "SeedShape" { print $2 }' <<< "$tags")
     kept_date=$(awk '$1 == "SeedDate" { print $2 }' <<< "$tags")
-    days=$(python3 -I -c 'import datetime, sys; print((datetime.date.fromisoformat(sys.argv[2]) - datetime.date.fromisoformat(sys.argv[1])).days)' "$kept_date" "$today" 2> /dev/null) || days=""
+    days=$(slide_days_for "$kept_date")
     if [ "$kept_shape" != "$shape" ]; then
       verdict="꼴이 다르다($kept_shape). 첫 reset 이 멈춘다"
-    elif [ "$days" = 0 ]; then
+    elif [ "$kept_date" = "$today" ]; then
       verdict="시드 날이 오늘이다. 첫 reset 이 되돌린다(rewind)"; ok=0
-    elif [ -n "$days" ] && [ "$days" -ge 1 ] && [ "$days" -le $((SEED_HISTORY_DAYS / 2)) ]; then
+    elif [ -n "$days" ]; then
       verdict="시드 날($kept_date)이 ${days}일 앞이다. 첫 reset 이 창을 밀어 되돌린다(rewind --slide $days)"; ok=0
     else
       verdict="시드 날(${kept_date:-없음})을 지난 기록 일수의 절반($((SEED_HISTORY_DAYS / 2))일) 안으로 밀 수 없다. 첫 reset 이 멈춘다"
@@ -389,6 +330,15 @@ seeded_state" | awk 'NF' | tail -1) || die "시드 상태를 읽지 못했다"
   echo "스냅샷 $name 을 남겼다(시드 날 ${kept##*|}). 환경을 띄울 때 MEMBER_DB_SNAPSHOT=$name 을 준다"
 }
 
+#
+# 시드를 처음부터 넣고 첫 회차까지 가는 데 필요한 DB 디스크 잔고(%)다. seed 와 계획 단계(version_plan)가 함께 쓴다.
+# 시드가 쓰는 잔고는 넣는 행 수에 비례한다. 표 하나에 100만 행당 2.3%p 로 잡았다(2026-12-17 에 표마다 600만 행을 넣었을 때 11 ~ 14%p).
+# 그 뒤 첫 회차가 run_precheck 를 지나려면 LT_EBS_MIN 이 남아야 한다
+#
+seed_balance_need() {
+  echo $((LT_EBS_MIN + SEED_HISTORY_DAYS * SEED_HISTORY_ROWS * 23 / 10000000))
+}
+
 seed() {
   step seed
   local shape
@@ -410,9 +360,7 @@ snapshot_counts"; fi
   stop_batches
   if [ -n "$long" ]; then
     wait_ssm_online
-    # 시드가 쓰는 잔고는 넣는 행 수에 비례한다. 표 하나에 100만 행당 2.3%p 로 잡았다(2026-12-17 에 표마다 600만 행을 넣었을 때 11 ~ 14%p).
-    # 그 뒤 첫 회차가 run_precheck 를 지나려면 LT_EBS_MIN 이 남아야 한다
-    check_db_balance $((LT_EBS_MIN + SEED_HISTORY_DAYS * SEED_HISTORY_ROWS * 23 / 10000000)) "이 시드와 다음 회차"
+    check_db_balance "$(seed_balance_need)" "이 시드와 다음 회차"
     t0=$(utc_iso "$(date +%s)")
     #
     # 몇십 분 걸리는 시드 동안 API 서버의 교체를 멈춘다. DB 를 낮추면 백업 보존 기간을 바꿀 때 DB 가 재시작해 헬스체크가 실패할 수 있고,
@@ -520,46 +468,70 @@ reseed_or_die() {
 }
 
 #
+# 시드 날에서 오늘까지 창을 밀 일수를 낸다. 인자는 시드 날이다. 1 이상이고 지난 기록 일수의 절반 이하일 때만 내고 아니면 아무것도 내지 않는다.
+# 그보다 많이 밀려 있으면 낮추고 넣는 전체 시드가 더 빠르다. seed_decision 과 seed_plan 이 함께 쓴다
+#
+slide_days_for() {
+  local days
+  days=$(python3 -I -c 'import datetime, sys; print((datetime.date.fromisoformat(sys.argv[2]) - datetime.date.fromisoformat(sys.argv[1])).days)' "$1" "$(TZ=Asia/Seoul date +%F)" 2> /dev/null) || return 0
+  case "$days" in '' | *[!0-9]*) return 0 ;; esac
+  [ "$days" -ge 1 ] && [ "$days" -le $((SEED_HISTORY_DAYS / 2)) ] && echo "$days"
+  return 0
+}
+
+#
+# 남은 시드로 reset 이 무엇을 할지 낸다. 서버와 DB 를 바꾸지 않고 읽기만 한다. 계획 단계(version_plan)와 reset_round 가 함께 쓴다(#182).
+# 낼 수 있는 말은 rewind, slide <일수>, empty(시드가 없어 처음부터 넣는다)이고, 그 밖의 말은 되돌려 쓰지 못하는 까닭이다.
+# 시드 날이 오늘이 아니면 영업일이 바뀌어 전날의 배치 기록이 남고 보관 기간이 지난 접속 위치가 빠지며, 지난 기록의 창이 하루 밀린다. 그래서 창을 밀어 맞춘다
+#
+seed_decision() {
+  local kept want days
+  if [ -n "${RESET_KEEP_SERVERS:-}" ] || [ "$SEED_HISTORY_DAYS" -le 0 ]; then echo empty; return; fi
+  # 출력 끝의 빈 줄은 거른다
+  kept=$(db_run "$COUNTS_SH
+seeded_state" | awk 'NF' | tail -1) || { echo "시드 상태(서버 목록, SSM, DB)를 읽지 못했다"; return; }
+  [ -n "$kept" ] || { echo empty; return; }
+  want="$(seed_shape)|$(TZ=Asia/Seoul date +%F)"
+  [ "$kept" != "$want" ] || { echo rewind; return; }
+  if [ "${kept%|*}" = "${want%|*}" ]; then
+    days=$(slide_days_for "${kept##*|}")
+    [ -z "$days" ] || { echo "slide $days"; return; }
+    echo "남은 시드의 날(${kept##*|})을 지난 기록 일수의 절반($((SEED_HISTORY_DAYS / 2))일) 안으로 밀 수 없다"
+    return
+  fi
+  echo "남은 시드($kept)를 지금 값($want)으로 되돌려 쓰지 못한다. 꼴의 끝 12자리는 gen_history.py 의 해시다"
+}
+
+#
 # 회차의 출발점이다. 지난 기록을 넣은 같은 꼴의 시드가 있으면 서버를 모두 멈추고 기록을 두고 시험일 행만 되돌린다(rewind). 시드가 없으면 데이터베이스를 다시 만들어 시드를 처음부터 넣는다.
-# 시드가 있는데 꼴이 다르거나 rewind 가 끝나지 않으면 reseed_or_die 가 멈춘다. 버전의 첫 회차는 switch --fresh-db 가 방금 데이터베이스를 새로 만들었으니 시드를 처음부터 넣는다.
+# 시드가 있는데 되돌려 쓰지 못하거나 rewind 가 끝나지 않으면 reseed_or_die 가 멈춘다. 버전의 첫 회차는 switch --fresh-db 가 방금 데이터베이스를 새로 만들었으니 시드를 처음부터 넣는다.
 # seed_reusable 이 데이터베이스를 두게 했으면 다른 회차처럼 되돌린다
 #
 reset_round() {
-  local kept="" want slide_days
+  local decision
   [[ "$members" =~ ^[0-9]+$ ]] && [ "$members" -ge 1 ] && [ "$members" -le 999999 ] || die "회원 수는 1 이상 999,999 이하의 정수로 준다"
   # 이전 시드가 DB 를 낮춘 채 끝났으면(되돌리기가 실패해 원래 값이 SSM 에 남았으면) 어느 경로로 가든 먼저 원래 구성으로 되돌린다.
   # rewind 경로는 DB 구성을 보지 않아 그대로 두면 낮춘 DB 로 회차를 잰다
   db_restore_if_left
   # 읽기만 하는 확인이다. DB 와 서버를 바꾸기 전에 입력과 시드 상태를 본다
   case "${REWIND_ALLOW:-}" in *[!A-Za-z0-9_\ ]*) die "REWIND_ALLOW 는 표 이름을 공백으로 나눠 준다" ;; esac
-  if [ -z "${RESET_KEEP_SERVERS:-}" ] && [ "$SEED_HISTORY_DAYS" -gt 0 ]; then
-    # 조회가 실패하면(서버 목록, SSM, DB) 상태를 알 수 없으니 멈춘다. 출력 끝의 빈 줄은 거른다
-    kept=$(db_run "$COUNTS_SH
-seeded_state" | awk 'NF' | tail -1) || { reseed_or_die "시드 상태를 읽지 못했다"; kept=""; }
-  fi
-  # 시드 날이 오늘이 아니면 다시 만든다. 영업일이 바뀌면 전날의 배치 기록이 남고 보관 기간이 지난 접속 위치가 빠지며, 지난 기록의 창이 하루 밀린다
-  want="$(seed_shape)|$(TZ=Asia/Seoul date +%F)"
-  slide_days=""
-  if [ -n "$kept" ] && [ "$kept" != "$want" ] && [ "${kept%|*}" = "${want%|*}" ]; then
-    # 꼴은 같고 시드 날만 다르다. 스냅샷을 며칠 지나 복원했거나 며칠 뒤에 다시 부른 것이다.
-    # 지난 기록의 일수의 절반까지는 창을 밀어 날짜 범위를 오늘에 맞춘다. 그보다 많이 밀려 있으면 낮추고 넣는 전체 시드가 더 빠르다
-    slide_days=$(python3 -I -c 'import datetime, sys; print((datetime.date.fromisoformat(sys.argv[2]) - datetime.date.fromisoformat(sys.argv[1])).days)' "${kept##*|}" "${want##*|}") || slide_days=""
-    case "$slide_days" in '' | *[!0-9]*) slide_days="" ;; esac
-    if [ -n "$slide_days" ] && { [ "$slide_days" -lt 1 ] || [ "$slide_days" -gt $((SEED_HISTORY_DAYS / 2)) ]; }; then slide_days=""; fi
-  fi
-  if [ -n "$kept" ] && { [ "$kept" = "$want" ] || [ -n "$slide_days" ]; }; then
-    if [ -n "$slide_days" ]; then
-      echo "시드 날(${kept##*|})이 오늘과 ${slide_days}일 다르다. 서버를 모두 멈춘 뒤 지난 기록의 창을 ${slide_days}일 밀고 시험일 이후의 행을 되돌린다(rewind --slide)"
-    else
-      echo "reset 은 서버를 모두 멈춘 뒤 지난 기록을 두고 시험일 이후의 행만 되돌린다(rewind)"
-    fi
-    SLIDE_DAYS="$slide_days"
-    reset_state keep-db rewind_seed
-    if [ -z "$RESET_HOOK_FAILED" ]; then return; fi
-    reseed_or_die "rewind 가 끝나지 않아 서버를 다시 띄웠다. 위 출력의 MISMATCH 가 어긋난 표다"
-  elif [ -n "$kept" ]; then
-    reseed_or_die "남은 시드($kept)를 지금 값($want)으로 되돌려 쓰지 못한다. 꼴의 끝 12자리는 gen_history.py 의 해시이고, 시드 날은 지난 기록 일수의 절반까지만 밀 수 있다"
-  fi
+  decision=$(seed_decision)
+  case "$decision" in
+    rewind | slide\ *)
+      SLIDE_DAYS=""
+      if [ "$decision" = rewind ]; then
+        echo "reset 은 서버를 모두 멈춘 뒤 지난 기록을 두고 시험일 이후의 행만 되돌린다(rewind)"
+      else
+        SLIDE_DAYS="${decision#slide }"
+        echo "시드 날이 오늘과 ${SLIDE_DAYS}일 다르다. 서버를 모두 멈춘 뒤 지난 기록의 창을 ${SLIDE_DAYS}일 밀고 시험일 이후의 행을 되돌린다(rewind --slide)"
+      fi
+      reset_state keep-db rewind_seed
+      if [ -z "$RESET_HOOK_FAILED" ]; then return; fi
+      reseed_or_die "rewind 가 끝나지 않아 서버를 다시 띄웠다. 위 출력의 MISMATCH 가 어긋난 표다"
+      ;;
+    empty) ;;
+    *) reseed_or_die "$decision" ;;
+  esac
   reset_state
   seed
 }
@@ -570,6 +542,16 @@ seeded_state" | awk 'NF' | tail -1) || { reseed_or_die "시드 상태를 읽지 
 # 다르면 새 이미지의 Flyway 가 남은 이력을 받지 못할 수 있다. 확인이 하나라도 안 되면 다시 만든다
 #
 seed_reusable() {
+  local rc=0
+  # 계획 단계와 switch 앞에서 두 번 부른다. 그 사이에 DB 와 서버를 바꾸지 않아 처음 구한 결과를 쓴다
+  if [ -z "${SEED_REUSABLE_RC:-}" ]; then
+    seed_reusable_check "$@" || rc=$?
+    SEED_REUSABLE_RC="$rc"
+  fi
+  return "$SEED_REUSABLE_RC"
+}
+
+seed_reusable_check() {
   local target current kept
   # version 은 회원 수를 받지 않고 reset 의 기본값으로 시드한다. 그 값으로 꼴을 맞춘다
   local members="${members:-120000}"
@@ -588,6 +570,37 @@ seeded_state" | awk 'NF' | tail -1) || return 1
     return 1
   fi
   echo "데이터베이스에 같은 꼴의 시드($kept)가 있고 마이그레이션이 같아 다시 만들지 않는다. 첫 회차의 reset 이 되돌린다"
+}
+
+#
+# 버전의 회차를 돌기 전에 비싼 단계에서 멈출 일이 없는지 본다(#182). run_version 이 서버나 DB 를 바꾸기 전에 부른다.
+# 시드를 처음부터 넣어야 하는지, DB 디스크 잔고가 남은 단계를 버티는지, 캡처 포트가 비었는지를 본다. 하나라도 걸리면 멈춘다.
+# 2026-12-25 에 시드를 두 번 처음부터 넣었고, 잔고가 모자란 것을 1시간 뒤의 회차 앞 점검에서야 알 상황이었다
+#
+version_plan() {
+  local from="$1" sha="$2" decision what need bal wait_min port="${LOCAL_PORT:-13000}"
+  step plan
+  # 회차가 끝나면 lc-infra 의 loadtest-snapshot.sh 가 이 포트에 Grafana 터널을 열어 캡처한다. 다른 것이 쓰고 있으면 캡처가 실패한다
+  if lsof -nP -iTCP:"$port" -sTCP:LISTEN > /dev/null 2>&1; then
+    die "캡처 포트 $port 를 다른 프로세스가 쓴다(lsof -nP -iTCP:$port -sTCP:LISTEN). LOCAL_PORT 로 빈 포트를 준다"
+  fi
+  # 측정은 seed_reusable 이 아니라고 하면 switch --fresh-db 가 데이터베이스를 새로 만들어 첫 회차가 시드를 처음부터 넣는다
+  if [ "$from" = measure ] && ! seed_reusable "$sha"; then decision=empty; else decision=$(seed_decision); fi
+  case "$decision" in
+    rewind) what="되돌린다(rewind)"; need="$LT_EBS_MIN" ;;
+    slide\ *) what="창을 ${decision#slide }일 밀어 되돌린다(rewind --slide)"; need="$LT_EBS_MIN" ;;
+    empty) what="처음부터 넣는다(시드 없음)"; need=$(seed_balance_need) ;;
+    *) reseed_or_die "$decision"; what="처음부터 넣는다(SEED_RESEED=1)"; need=$(seed_balance_need) ;;
+  esac
+  bal=$(db_balance)
+  if [ -n "$bal" ] && [ "$bal" -lt "$need" ]; then
+    wait_min=$(((need - bal) * 60 / DB_BALANCE_RECOVER_PER_HOUR + 5))
+    # 처음부터 넣는 시드는 넣기 전에 잔고가 찰 때까지 DB_BALANCE_WAIT_MAX 분 안에서 기다린다. 되돌리는 회차는 기다리지 않고 회차 앞 점검에서 멈춘다
+    if [ "$need" = "$LT_EBS_MIN" ] || [ "$wait_min" -gt "$DB_BALANCE_WAIT_MAX" ]; then
+      die "DB 디스크 잔고가 ${bal}% 로 이 회차(시드를 $what)에 필요한 ${need}% 에 못 미친다. 회복에 ${wait_min}분쯤 걸린다. 기다리거나 환경을 새로 띄운다(LT_EBS_MIN 으로 기준을 바꾼다)"
+    fi
+  fi
+  echo "plan 시드를 $what, DB 디스크 잔고 ${bal:-읽지 못함(새 DB)}% 이고 필요한 잔고 ${need}%, 캡처 포트 $port 비어 있음"
 }
 
 # 버전 폴더는 결과 문서 옆에 시험 이름을 붙여 둔다(부하 시험 문서 8장). 피드 서빙 버전은 이름이 feed-serving- 으로 시작해 그대로 쓴다

@@ -51,7 +51,7 @@ done
 [ "$COUPON_PERCENT" -le 100 ] || die "COUPON_PERCENT 는 100 이하다: $COUPON_PERCENT"
 [ "$WISHLIST_VIEWS" -lt "$EVENT_ROWS" ] || die "WISHLIST_VIEWS 는 EVENT_ROWS 보다 작아야 한다"
 
-# 시드의 번호 대역이다(gen_history.py 의 B). 캠페인, 가게, 점주는 같은 번호다
+# 시드의 번호 대역이다(gen_data.py 의 B). 캠페인, 가게, 점주는 같은 번호다
 LO=30000001
 HI=30999999
 

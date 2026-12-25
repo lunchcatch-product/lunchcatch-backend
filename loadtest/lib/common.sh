@@ -1094,6 +1094,8 @@ run_version() {
     esac
   done
   [ -n "${LOCAL:-}" ] || [ -n "$sha" ] || die "부하 시험 환경의 version 은 --sha 로 이미지 커밋을 준다"
+  # 도메인이 계획 단계를 두면 서버 대수, 이미지, DB 를 바꾸기 전에 부른다(#182). 비싼 단계에서 멈출 일이 있으면 여기서 멈춘다
+  if [ -z "${LOCAL:-}" ] && declare -F version_plan > /dev/null; then version_plan "$from" "$sha"; fi
   if [ -n "$servers" ]; then
     [[ "$servers" =~ ^[1-9][0-9]*$ ]] && [ "$servers" -le "$APP_MAX" ] || die "--servers 는 1 부터 $APP_MAX 까지다(lc-infra 오토스케일링 설계 4절)"
     # 회차마다 fresh_run 의 start_app_count 가 이 대수로 묶는다. 멈추든 끝나든 운영 값으로 되돌리게 EXIT 에 건다
