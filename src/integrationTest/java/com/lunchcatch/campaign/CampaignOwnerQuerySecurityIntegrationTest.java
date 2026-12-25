@@ -65,7 +65,7 @@ class CampaignOwnerQuerySecurityIntegrationTest extends AbstractCampaignIntegrat
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
                 .andExpect(jsonPath("$.data.items.length()").value(1))
                 .andExpect(jsonPath("$.data.items[0].campaignId").value(mine.getId().intValue()))
-                .andExpect(jsonPath("$.data.items[0].couponPin").doesNotExist());
+                .andExpect(jsonPath("$.data.items[0].couponPin").doesNotHaveJsonPath());
     }
 
     @Test
