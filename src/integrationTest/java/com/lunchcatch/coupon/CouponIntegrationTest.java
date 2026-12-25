@@ -4625,6 +4625,198 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
             assertThat(historyCount()).isZero();
         }
     }
+
+    @Nested
+    @DisplayName("쿠폰 핀 사용")
+    class PinRedeem {
+
+        private static final String PATH = "/v1/coupons/1001:redeem";
+        private static final String PIN = "0482";
+        private static final LocalDateTime NOW = LocalDateTime.of(2026, 10, 10, 12, 0);
+
+        @BeforeEach
+        void setUp() {
+            CLOCK.set(NOW.atZone(ClockConfig.ZONE).toInstant());
+            redis.delete("coupon:pinRateLimit:17");
+            when(campaignQueryService.matchesCouponPin(81L, PIN)).thenReturn(true);
+            jdbcTemplate.update("""
+                    INSERT INTO member (member_id, provider_user_id, nickname, status, created_at, updated_at)
+                    VALUES (17, 'coupon-pin-test', '점심헌터', 'ACTIVE', ?, ?)
+                    """, NOW, NOW);
+            jdbcTemplate.update("""
+                    INSERT INTO coupon_event (coupon_event_id, campaign_id, business_date, issue_quantity,
+                        usable_start_at, usable_end_at, status, store_id, store_name, discount_target_type,
+                        discount_type, discount_value, created_at, updated_at)
+                    VALUES (81, 81, ?, 100, ?, ?, 'ACTIVE', 10, '런치식당', 'ALL', 'AMOUNT', 3000, ?, ?)
+                    """, NOW.toLocalDate(), NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
+            // QR 을 만든 적 없는 쿠폰이다.
+            jdbcTemplate.update("""
+                    INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code,
+                        status, usable_start_at, usable_end_at, created_at, updated_at)
+                    VALUES (1001, 81, 17, UUID_TO_BIN(UUID()), 'ISSUED', ?, ?, ?, ?)
+                    """, NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
+        }
+
+        @AfterEach
+        void cleanUp() {
+            redis.delete("coupon:pinRateLimit:17");
+            jdbcTemplate.update("DELETE FROM coupon_usage_history");
+            jdbcTemplate.update("DELETE FROM member_coupon");
+            jdbcTemplate.update("DELETE FROM coupon_event");
+            jdbcTemplate.update("DELETE FROM member WHERE member_id=17");
+        }
+
+        @Test
+        void 핀이_맞으면_쿠폰과_이력을_확정하고_사용_이벤트를_발행한다() throws Exception {
+            redeem(PIN).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value("SUCCESS"))
+                    .andExpect(jsonPath("$.data.memberCouponId").value(1001))
+                    .andExpect(jsonPath("$.data.usageHistoryId").isNumber())
+                    .andExpect(jsonPath("$.data.discountAmount").value(3000))
+                    .andExpect(jsonPath("$.data.useTime").value("2026-10-10T12:00:00+09:00"));
+
+            assertThat(state()).isEqualTo("USED");
+            assertThat(historyCount()).isEqualTo(1);
+            assertThat(funnel.received).singleElement().isInstanceOf(CouponRedeemedEvent.class);
+        }
+
+        @Test
+        void 핀이_틀리면_쿠폰이_그대로이고_맞는_핀으로_다시_사용한다() throws Exception {
+            redeem("5678").andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("COUPON-014"));
+            assertUnchanged();
+
+            redeem(PIN).andExpect(status().isOk());
+            assertThat(state()).isEqualTo("USED");
+        }
+
+        @Test
+        void 이미_사용한_쿠폰은_핀이_틀려도_사용_완료로_거절한다() throws Exception {
+            redeem(PIN).andExpect(status().isOk());
+
+            redeem("5678").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("COUPON-012"));
+            assertThat(historyCount()).isEqualTo(1);
+        }
+
+        @ParameterizedTest
+        @CsvSource(delimiter = '|', value = {
+                "UPDATE member_coupon SET member_id=18 | 403 | COUPON-011",
+                "UPDATE member SET status='SUSPENDED', suspended_at=created_at WHERE member_id=17 | 403 | COUPON-003",
+                "UPDATE member_coupon SET status='EXPIRED' | 409 | COUPON-002",
+                "UPDATE member_coupon SET usable_end_at='2026-10-10 12:00:00' | 409 | COUPON-002"
+        })
+        void 사용할_수_없는_쿠폰을_거절한다(String change, int expectedStatus, String code) throws Exception {
+            jdbcTemplate.update(change);
+
+            redeem(PIN).andExpect(status().is(expectedStatus)).andExpect(jsonPath("$.code").value(code));
+            assertThat(state()).isNotEqualTo("USED");
+            assertThat(historyCount()).isZero();
+        }
+
+        @Test
+        void 캠페인이_없으면_핀_오류가_아니라_서버_오류다() throws Exception {
+            when(campaignQueryService.matchesCouponPin(81L, PIN)).thenThrow(new IllegalStateException("campaign not found"));
+
+            redeem(PIN).andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("COMMON-001"));
+            assertUnchanged();
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"{}", "{\"couponPin\":null}", "{\"couponPin\":\"\"}", "{\"couponPin\":\"482\"}",
+                "{\"couponPin\":\"04821\"}", "{\"couponPin\":\"12a4\"}"})
+        void 핀이_숫자_4자리가_아니면_400이고_횟수를_세지_않는다(String body) throws Exception {
+            mockMvc.perform(post(PATH).with(user(MEMBER)).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON-002"));
+            assertThat(redis.hasKey("coupon:pinRateLimit:17")).isFalse();
+            assertUnchanged();
+        }
+
+        @Test
+        void 여섯번째_요청은_핀이_맞아도_남은_시간과_함께_429다() throws Exception {
+            for (int i = 0; i < 5; i++) {
+                redeem("5678").andExpect(status().isUnprocessableContent());
+            }
+
+            String retryAfter = redeem(PIN).andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.code").value("COUPON-015"))
+                    .andReturn().getResponse().getHeader("Retry-After");
+            assertThat(Long.parseLong(retryAfter)).isBetween(200L, 300L);
+            assertUnchanged();
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = CouponEventStatus.class, names = {"PAUSED", "ENDED"})
+        void 캠페인이_중단되거나_끝나고_점주가_정지돼도_사용한다(CouponEventStatus eventStatus) throws Exception {
+            jdbcTemplate.update("UPDATE coupon_event SET status=?", eventStatus.name());
+            when(ownerStatusQuery.findCurrentStatus(any())).thenReturn(Optional.of(OwnerAccountStatus.SUSPENDED));
+
+            redeem(PIN).andExpect(status().isOk());
+            assertThat(state()).isEqualTo("USED");
+        }
+
+        @Test
+        void 같은_쿠폰의_실제_HTTP_동시_요청은_한_건만_성공한다() throws Exception {
+            CountDownLatch start = new CountDownLatch(1);
+            HttpRequest request = httpRequest("POST", PATH, body(PIN), accessToken(Role.MEMBER, 17L));
+            try (HttpClient client = HttpClient.newHttpClient(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                List<Future<HttpResponse<String>>> futures = IntStream.range(0, 3).mapToObj(index -> executor.submit(() -> {
+                    assertThat(start.await(5, TimeUnit.SECONDS)).isTrue();
+                    return client.send(request, HttpResponse.BodyHandlers.ofString());
+                })).toList();
+                start.countDown();
+                List<String> codes = new ArrayList<>();
+                for (var future : futures) {
+                    codes.add(objectMapper.readTree(future.get(20, TimeUnit.SECONDS).body()).path("code").asText());
+                }
+                assertThat(codes).containsExactlyInAnyOrder("SUCCESS", "COUPON-012", "COUPON-012");
+            }
+            assertThat(historyCount()).isEqualTo(1);
+            assertThat(funnel.received).hasSize(1);
+        }
+
+        @Test
+        void 이력_저장이_실패하면_쿠폰도_사용_전으로_되돌린다() throws Exception {
+            jdbcTemplate.execute("ALTER TABLE coupon_usage_history ADD CONSTRAINT chk_pin_usage_failure CHECK (discount_amount=0)");
+            try {
+                redeem(PIN).andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("COMMON-001"));
+                assertUnchanged();
+                assertThat(funnel.received).isEmpty();
+            } finally {
+                jdbcTemplate.execute("ALTER TABLE coupon_usage_history DROP CHECK chk_pin_usage_failure");
+            }
+        }
+
+        @Test
+        void 토큰이_없으면_401이고_점주면_403이다() throws Exception {
+            mockMvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(body(PIN)))
+                    .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("AUTH-005"));
+            mockMvc.perform(post(PATH).with(user(new CustomUserDetails(9L, Role.OWNER)))
+                            .contentType(MediaType.APPLICATION_JSON).content(body(PIN)))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("AUTH-006"));
+            assertUnchanged();
+        }
+
+        private ResultActions redeem(String pin) throws Exception {
+            return mockMvc.perform(post(PATH).with(user(MEMBER)).contentType(MediaType.APPLICATION_JSON).content(body(pin)));
+        }
+
+        private String body(String pin) {
+            return "{\"couponPin\":\"" + pin + "\"}";
+        }
+
+        private String state() {
+            return jdbcTemplate.queryForObject("SELECT status FROM member_coupon WHERE member_coupon_id=1001", String.class);
+        }
+
+        private int historyCount() {
+            return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM coupon_usage_history", Integer.class);
+        }
+
+        private void assertUnchanged() {
+            assertThat(state()).isEqualTo("ISSUED");
+            assertThat(historyCount()).isZero();
+        }
+    }
+
     static class FunnelRecorder {
         final List<Object> received = new java.util.concurrent.CopyOnWriteArrayList<>();
 
