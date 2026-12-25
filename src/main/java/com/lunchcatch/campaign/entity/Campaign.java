@@ -130,6 +130,7 @@ public class Campaign extends BaseTimeEntity {
         requireDiscountValue(discountTargetType, discountType, discountValue);
         requirePeriod(startDate, endDate);
         requireUsableTime(usableStartTime, usableEndTime);
+        requireCouponPin(couponPin);
         requireQuantity(issueQuantity);
         requireDailyBudget(dailyBudget);
         this.ownerId = Objects.requireNonNull(ownerId, "ownerId");
@@ -143,7 +144,7 @@ public class Campaign extends BaseTimeEntity {
         this.issueQuantity = issueQuantity;
         this.usableStartTime = usableStartTime;
         this.usableEndTime = usableEndTime;
-        this.couponPin = Objects.requireNonNull(couponPin, "couponPin");
+        this.couponPin = couponPin;
         this.minOrderAmount = minOrderAmount;
         this.notice = notice;
         this.targetRadius = targetRadius;
@@ -187,6 +188,7 @@ public class Campaign extends BaseTimeEntity {
         requireDiscountTarget(discountTargetType, targetMenuId);
         requireDiscountValue(discountTargetType, discountType, discountValue);
         requireUsableTime(usableStartTime, usableEndTime);
+        requireCouponPin(couponPin);
         requireQuantity(issueQuantity);
         this.discountTargetType = discountTargetType;
         this.discountType = discountType;
@@ -195,7 +197,7 @@ public class Campaign extends BaseTimeEntity {
         this.issueQuantity = issueQuantity;
         this.usableStartTime = usableStartTime;
         this.usableEndTime = usableEndTime;
-        this.couponPin = Objects.requireNonNull(couponPin, "couponPin");
+        this.couponPin = couponPin;
         this.minOrderAmount = minOrderAmount;
         this.notice = notice;
     }
@@ -371,6 +373,13 @@ public class Campaign extends BaseTimeEntity {
     private static void requireUsableTime(LocalTime usableStartTime, LocalTime usableEndTime) {
         if (!usableEndTime.isAfter(usableStartTime)) {
             throw new IllegalArgumentException("usableEndTime must be after usableStartTime");
+        }
+    }
+
+    // 예외 메시지가 로그에 남으므로 핀 값은 넣지 않는다.
+    private static void requireCouponPin(String couponPin) {
+        if (couponPin == null || !couponPin.matches("[0-9]{4}")) {
+            throw new IllegalArgumentException("couponPin must be 4 digits");
         }
     }
 

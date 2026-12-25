@@ -14,6 +14,9 @@ import java.time.LocalTime;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class CampaignTest {
 
@@ -110,6 +113,32 @@ class CampaignTest {
                 100, LocalTime.of(11, 0), LocalTime.of(14, 0), "5678",
                 null, null))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "482", "04821", "12a4"})
+    @DisplayName("쿠폰 핀이 숫자 4자리가 아니면 만들 때와 덮어쓸 때 모두 거부하고 핀 값은 메시지에 남기지 않는다")
+    void 숫자_4자리가_아닌_쿠폰_핀은_거부한다(String couponPin) {
+        assertThatThrownBy(() -> Campaign.create(
+                10L, 20L,
+                DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), couponPin,
+                null, null,
+                1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
+                null, null, null,
+                NOW))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("couponPin must be 4 digits");
+
+        Campaign campaign = campaign(null, null, null);
+        assertThatThrownBy(() -> campaign.updateCouponCondition(
+                DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), couponPin,
+                null, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("couponPin must be 4 digits");
+        assertThat(campaign.getCouponPin()).isEqualTo("1234");
     }
 
     /*
