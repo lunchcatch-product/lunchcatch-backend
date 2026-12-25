@@ -121,6 +121,24 @@ public class MemberCoupon extends BaseTimeEntity {
         status = MemberCouponStatus.USED;
     }
 
+    // 미사용이고 사용 시간 안인 쿠폰인지 확인한다.
+    public void validateUsable(LocalDateTime now) {
+        Objects.requireNonNull(now);
+        if (status == MemberCouponStatus.USED) {
+            throw new CouponException(CouponErrorCode.COUPON_ALREADY_USED);
+        }
+        if (status != MemberCouponStatus.ISSUED
+                || now.isBefore(usableStartAt) || !now.isBefore(usableEndAt)) {
+            throw new CouponException(CouponErrorCode.COUPON_NOT_AVAILABLE);
+        }
+    }
+
+    // 핀을 확인한 호출자가 행 잠금 아래에서 사용 처리한다.
+    public void redeem(LocalDateTime now) {
+        validateUsable(now);
+        status = MemberCouponStatus.USED;
+    }
+
     public void validateQrToken(UUID token, int version) {
         if (!Objects.equals(token, qrToken) || version != qrVersion) {
             throw new CouponException(CouponErrorCode.QR_NOT_VALID);
