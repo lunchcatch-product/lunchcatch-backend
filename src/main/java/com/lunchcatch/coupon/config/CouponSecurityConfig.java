@@ -32,6 +32,7 @@ public class CouponSecurityConfig {
     private static final String SUMMARY_PATH = "/v1/coupons/summary";
     private static final String DETAIL_PATH = "/v1/coupons/{memberCouponId}";
     private static final String QR_PATH = "/v1/coupons/{memberCouponId}:generateQr";
+    private static final String REDEEM_PATH = "/v1/coupons/{memberCouponId}:redeem";
 
     @Bean
     @Order(ApiSecurityDefaults.DOMAIN_CHAIN_ORDER)
@@ -52,7 +53,7 @@ public class CouponSecurityConfig {
                         .requestMatchers(HttpMethod.GET, OWNER_DAILY_USAGE_PATH).hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, OWNER_SUMMARY_PATH).hasRole("OWNER")
                         .requestMatchers(HttpMethod.POST, OWNER_REDEEM_PATH).hasRole("OWNER")
-                        .requestMatchers(HttpMethod.POST, QR_PATH, EVENT_STATUS_PATH, LIST_PATH)
+                        .requestMatchers(HttpMethod.POST, QR_PATH, REDEEM_PATH, EVENT_STATUS_PATH, LIST_PATH)
                         .hasRole("MEMBER")
                         .anyRequest().denyAll())
                 .build();

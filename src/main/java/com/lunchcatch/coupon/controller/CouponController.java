@@ -9,9 +9,13 @@ import com.lunchcatch.coupon.dto.CouponIssuanceLimitResponse;
 import com.lunchcatch.coupon.dto.CouponIssueRequest;
 import com.lunchcatch.coupon.dto.CouponIssueResponse;
 import com.lunchcatch.coupon.dto.CouponQrResponse;
+import com.lunchcatch.coupon.dto.CouponRedeemRequest;
 import com.lunchcatch.coupon.dto.CouponSummaryResponse;
+import com.lunchcatch.coupon.dto.CouponUseResponse;
+import com.lunchcatch.coupon.exception.CouponPinRateLimitedException;
 import com.lunchcatch.coupon.service.CouponCommandService;
 import com.lunchcatch.coupon.service.CouponLookUpService;
+import com.lunchcatch.coupon.service.CouponPinRateLimiter;
 import com.lunchcatch.global.logging.AccessLogSignal;
 import com.lunchcatch.global.response.CursorPageResponse;
 import com.lunchcatch.global.response.ResponseEnvelope;
@@ -29,10 +33,12 @@ import jakarta.validation.constraints.Positive;
 import java.util.concurrent.CompletionException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -50,6 +56,7 @@ public class CouponController {
 
     private final CouponLookUpService couponLookUpService;
     private final CouponCommandService couponCommandService;
+    private final CouponPinRateLimiter couponPinRateLimiter;
 
     // 인증된 회원에게 요청한 매장의 오늘 이벤트와 발급 가능 상태를 입력 순서대로 반환한다.
     @PostMapping("/coupon-events:getStatus")
@@ -95,6 +102,22 @@ public class CouponController {
             @PathVariable @Positive Long memberCouponId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(ResponseEnvelope.success(couponCommandService.generateQr(user.getId(), memberCouponId)));
+    }
+
+    // 쿠폰을 사용하는 트랜잭션이 DB 커넥션을 잡기 전에 핀 입력 횟수를 센다.
+    @PostMapping("/coupons/{memberCouponId}:redeem")
+    @Operation(summary = "쿠폰 핀 사용", description = "점주나 직원이 입력한 핀이 캠페인의 핀과 같으면 본인 쿠폰을 사용 완료로 바꾼다. 회원마다 5분에 5번까지 요청할 수 있다.")
+    @ApiResponse(responseCode = "200", description = "쿠폰 사용과 사용 이력을 함께 확정한 결과다.",
+            useReturnTypeSchema = true)
+    public ResponseEnvelope<CouponUseResponse> redeem(
+            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails user,
+            @Parameter(description = "사용할 본인 쿠폰 ID다.", example = "1001",
+                    schema = @Schema(type = "integer", format = "int64", minimum = "1"))
+            @PathVariable @Positive Long memberCouponId,
+            @Valid @RequestBody CouponRedeemRequest request) {
+        couponPinRateLimiter.checkLimit(user.getId(), memberCouponId);
+        return ResponseEnvelope.success(
+                couponCommandService.redeem(user.getId(), memberCouponId, request.couponPin()));
     }
 
     // 인증된 회원의 쿠폰을 필터와 커서로 조회한다.
@@ -181,6 +204,14 @@ public class CouponController {
             @PathVariable @Positive Long memberCouponId) {
         couponCommandService.deleteCoupon(user.getId(), memberCouponId);
         return ResponseEntity.noContent().build();
+    }
+
+    // 공통 예외 처리는 Retry-After 에 고정값을 넣으므로 카운터의 남은 시간을 싣는 이 예외만 여기서 받는다.
+    @ExceptionHandler(CouponPinRateLimitedException.class)
+    public ResponseEntity<ResponseEnvelope<Void>> handlePinRateLimited(CouponPinRateLimitedException e) {
+        return ResponseEntity.status(e.getErrorCode().getHttpStatus())
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(e.getRetryAfterSeconds()))
+                .body(ResponseEnvelope.fail(e.getErrorCode()));
     }
 
 }
