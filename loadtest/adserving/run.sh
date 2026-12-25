@@ -14,6 +14,7 @@
 #   AWS_PROFILE=<프로필> loadtest/adserving/run.sh reset [회원 수]         Valkey 를 비우고 시험 데이터를 다시 넣는다
 #   AWS_PROFILE=<프로필> loadtest/adserving/run.sh snapshot [회원 수]      시드를 넣은 DB 를 스냅샷으로 남긴다. 이름은 snapshot-name 이 낸다(lc-infra #25)
 #   AWS_PROFILE=<프로필> loadtest/adserving/run.sh snapshot-name [회원 수] 그 꼴의 스냅샷 이름을 낸다. MEMBER_DB_SNAPSHOT 에 주고 member-env.sh up 하면 DB 를 그 스냅샷에서 만든다
+#   AWS_PROFILE=<프로필> loadtest/adserving/run.sh seed-plan [회원 수]     환경을 띄우기 전에 스냅샷마다 첫 reset 이 되돌리는지 멈추는지 낸다. MEMBER_DB_SNAPSHOT 을 주면 그 하나만 본다
 #   AWS_PROFILE=<프로필> loadtest/adserving/run.sh profile <이름> [초] [cpu|wall|both]  API 서버에 프로파일링을 붙인다
 #   AWS_PROFILE=<프로필> loadtest/adserving/run.sh version <버전> --sha <sha> [--from measure|diag] [--scenario feed] [--no-pool] [--env|--app-env|--batch-env KEY=VALUE]... [--rate 초당 피드] [--hold 유지 시간] [--servers 대수] [--runs 측정 회차 수]
 #                      버전 하나를 switch, 측정 1회(--runs 로 3회까지 늘린다, 회차마다 API 서버 2대에서 시작, --servers 를 주면 그 대수로 묶음)까지 돌고 멈춘다. 회차마다 reset, prepare 를 먼저 부른다. --from diag 는 진단 회차를 돈다(#1306, #1361)
@@ -265,10 +266,13 @@ if [ "$has_seed" = 1 ]; then
   [ -n "$cut" ] || { echo "지난 기록의 적재가 끝나지 않았다. seed 를 처음부터 다시 돌린다" >&2; exit 1; }
 fi'
 
-# 꼴에는 생성기 파일의 해시도 넣는다. 다른 생성기가 만든 기록 위에 이 생성기가 만든 회원과 캠페인을 섞지 않는다
+#
+# 꼴에는 지난 기록 생성기(gen_history.py)의 해시도 넣는다. 다른 생성기가 만든 기록 위에 이 생성기가 만든 회원과 캠페인을 섞지 않는다.
+# rewind 가 두는 것은 그 파일이 만든 행뿐이라 gen_data.py 의 해시는 넣지 않는다. 되돌리는 SQL 을 고쳐도 스냅샷을 그대로 쓴다(#182)
+#
 seed_shape() {
   local sum
-  sum=$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:12])' "$ROOT/loadtest/adserving/gen_data.py") || die "생성기의 해시를 읽지 못했다"
+  sum=$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:12])' "$ROOT/loadtest/adserving/gen_history.py") || die "생성기의 해시를 읽지 못했다"
   echo "$members:$SEED_STORES:$SEED_AREA_KM:$SEED_HISTORY_DAYS:$SEED_HISTORY_ROWS:$SEED_FILTER_PERCENT:$sum${GEN_NO_DISPATCH:+:nd}"
 }
 
@@ -317,6 +321,44 @@ seed_snapshot_name() {
 }
 
 #
+# 환경을 띄우기 전에 그 스냅샷으로 띄우면 첫 reset 이 무엇을 하는지 낸다(#182). 환경 없이 RDS 의 스냅샷과 그 태그(SeedShape, SeedDate)만 읽는다.
+# MEMBER_DB_SNAPSHOT 을 주면 그 스냅샷 하나를, 주지 않으면 이 환경의 시드 스냅샷을 모두 본다. 되돌려 쓸 스냅샷이 없으면 1 로 끝난다.
+# 마이그레이션이 같은지는 띄운 뒤에야 알 수 있어 보지 않는다(seed_reusable)
+#
+seed_plan() {
+  local shape today names name arn tags kept_shape kept_date days verdict ok=1
+  shape=$(seed_shape)
+  today=$(TZ=Asia/Seoul date +%F)
+  echo "지금 꼴 $shape, 오늘 $today"
+  if [ -n "${MEMBER_DB_SNAPSHOT:-}" ]; then
+    names="$MEMBER_DB_SNAPSHOT"
+  else
+    names=$(aws rds describe-db-snapshots --snapshot-type manual \
+      --query "DBSnapshots[?starts_with(DBSnapshotIdentifier, '$PROJECT-seed-')].DBSnapshotIdentifier" --output text) || die "스냅샷 목록을 읽지 못했다"
+  fi
+  [ -n "$names" ] || { echo "이 환경의 시드 스냅샷이 없다. 띄우면 첫 reset 이 시드를 처음부터 넣는다"; return 1; }
+  for name in $names; do
+    arn=$(aws rds describe-db-snapshots --db-snapshot-identifier "$name" --query 'DBSnapshots[0].DBSnapshotArn' --output text 2> /dev/null) \
+      || { echo "$name: 스냅샷이 없다"; continue; }
+    tags=$(aws rds list-tags-for-resource --resource-name "$arn" --query "TagList[?Key=='SeedShape'||Key=='SeedDate'].[Key,Value]" --output text) || die "$name 의 태그를 읽지 못했다"
+    kept_shape=$(awk '$1 == "SeedShape" { print $2 }' <<< "$tags")
+    kept_date=$(awk '$1 == "SeedDate" { print $2 }' <<< "$tags")
+    days=$(python3 -I -c 'import datetime, sys; print((datetime.date.fromisoformat(sys.argv[2]) - datetime.date.fromisoformat(sys.argv[1])).days)' "$kept_date" "$today" 2> /dev/null) || days=""
+    if [ "$kept_shape" != "$shape" ]; then
+      verdict="꼴이 다르다($kept_shape). 첫 reset 이 멈춘다"
+    elif [ "$days" = 0 ]; then
+      verdict="시드 날이 오늘이다. 첫 reset 이 되돌린다(rewind)"; ok=0
+    elif [ -n "$days" ] && [ "$days" -ge 1 ] && [ "$days" -le $((SEED_HISTORY_DAYS / 2)) ]; then
+      verdict="시드 날($kept_date)이 ${days}일 앞이다. 첫 reset 이 창을 밀어 되돌린다(rewind --slide $days)"; ok=0
+    else
+      verdict="시드 날(${kept_date:-없음})을 지난 기록 일수의 절반($((SEED_HISTORY_DAYS / 2))일) 안으로 밀 수 없다. 첫 reset 이 멈춘다"
+    fi
+    echo "$name: $verdict"
+  done
+  return "$ok"
+}
+
+#
 # 시드가 끝나 운영과 같은 구성으로 돌아온 DB 를 스냅샷으로 남긴다. 직접 만든 스냅샷이라 member-env.sh down 이 지우지 않는다.
 # 시드 날을 태그로 남긴다. 복원한 날이 시드 날과 다르면 reset 이 창을 민다(gen_data.py 의 --slide).
 #
@@ -355,7 +397,7 @@ seed() {
   # 로컬은 지금 작업 트리의 생성기로 로컬 MySQL 에 넣는다
   if [ -n "$LOCAL" ]; then
     stop_batches
-    python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
+    python3 -B "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
       --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --filter-percent "$SEED_FILTER_PERCENT" --shape "$shape" $GEN_NO_DISPATCH | local_mysql
     if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then db_run "$COUNTS_SH
 snapshot_counts"; fi
@@ -389,6 +431,9 @@ $COUNTS_SH
 rm -rf /tmp/lt && mkdir -p /tmp/lt && cd /tmp/lt
 cat > gen.py <<'PY'
 $(cat "$ROOT/loadtest/adserving/gen_data.py")
+PY
+cat > gen_history.py <<'PY'
+$(cat "$ROOT/loadtest/adserving/gen_history.py")
 PY
 docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" --members $members --stores $SEED_STORES --area-km $SEED_AREA_KM \
   --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --filter-percent $SEED_FILTER_PERCENT --shape $shape $GEN_NO_DISPATCH > seed.sql
@@ -430,7 +475,7 @@ rewind_seed() {
   if [ -n "$LOCAL" ]; then
     db_run "$COUNTS_SH
 truncate_empty" || return 1
-    python3 "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
+    python3 -B "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
       --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --filter-percent "$SEED_FILTER_PERCENT" --shape "$shape" $GEN_NO_DISPATCH --rewind ${SLIDE_DAYS:+--slide "$SLIDE_DAYS"} | local_mysql || return 1
     db_run "$COUNTS_SH
 verify_counts"
@@ -448,14 +493,37 @@ rm -rf /tmp/lt && mkdir -p /tmp/lt && cd /tmp/lt
 cat > gen.py <<'PY'
 $(cat "$ROOT/loadtest/adserving/gen_data.py")
 PY
+cat > gen_history.py <<'PY'
+$(cat "$ROOT/loadtest/adserving/gen_history.py")
+PY
 docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" --members $members --stores $SEED_STORES --area-km $SEED_AREA_KM \
   --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --filter-percent $SEED_FILTER_PERCENT --shape $shape $GEN_NO_DISPATCH --rewind${SLIDE_DAYS:+ --slide $SLIDE_DAYS} > seed.sql
 mysql < seed.sql
 verify_counts"
 }
 
-# 회차의 출발점이다. 지난 기록을 넣은 같은 꼴의 시드가 있으면 서버를 모두 멈추고 기록을 두고 시험일 행만 되돌린다(rewind). 아니면 데이터베이스를 다시 만들어 시드를 처음부터 넣는다.
-# rewind 가 끝나지 않으면 서버를 다시 띄운 뒤 같은 전체 reset 으로 이어 간다. 버전의 첫 회차는 switch --fresh-db 가 방금 데이터베이스를 새로 만들었으니 시드를 처음부터 넣는다. seed_reusable 이 데이터베이스를 두게 했으면 다른 회차처럼 되돌린다
+#
+# 시드가 남아 있는데 되돌려 쓰지 못할 때 부른다. 인자는 쓰지 못하는 까닭이다.
+# AWS 에서 처음부터 넣는 시드는 약 1시간 걸리고 DB 디스크 잔고를 써서 말없이 넣지 않고 멈춘다(#182). SEED_RESEED=1 을 주면 넣는다.
+# 로컬은 몇 분이면 끝나 묻지 않고 넣는다
+#
+reseed_or_die() {
+  if [ -n "$LOCAL" ]; then
+    echo "$1. 로컬이라 데이터베이스를 다시 만들어 시드를 처음부터 넣는다" >&2
+    return
+  fi
+  if [ "${SEED_RESEED:-}" = 1 ]; then
+    echo "$1. SEED_RESEED=1 이라 데이터베이스를 다시 만들어 시드를 처음부터 넣는다" >&2
+    return
+  fi
+  die "$1. 시드를 처음부터 넣으면 약 1시간 걸리고 DB 디스크 잔고를 쓴다. 넣으려면 SEED_RESEED=1 을 주고 다시 부른다"
+}
+
+#
+# 회차의 출발점이다. 지난 기록을 넣은 같은 꼴의 시드가 있으면 서버를 모두 멈추고 기록을 두고 시험일 행만 되돌린다(rewind). 시드가 없으면 데이터베이스를 다시 만들어 시드를 처음부터 넣는다.
+# 시드가 있는데 꼴이 다르거나 rewind 가 끝나지 않으면 reseed_or_die 가 멈춘다. 버전의 첫 회차는 switch --fresh-db 가 방금 데이터베이스를 새로 만들었으니 시드를 처음부터 넣는다.
+# seed_reusable 이 데이터베이스를 두게 했으면 다른 회차처럼 되돌린다
+#
 reset_round() {
   local kept="" want slide_days
   [[ "$members" =~ ^[0-9]+$ ]] && [ "$members" -ge 1 ] && [ "$members" -le 999999 ] || die "회원 수는 1 이상 999,999 이하의 정수로 준다"
@@ -465,9 +533,9 @@ reset_round() {
   # 읽기만 하는 확인이다. DB 와 서버를 바꾸기 전에 입력과 시드 상태를 본다
   case "${REWIND_ALLOW:-}" in *[!A-Za-z0-9_\ ]*) die "REWIND_ALLOW 는 표 이름을 공백으로 나눠 준다" ;; esac
   if [ -z "${RESET_KEEP_SERVERS:-}" ] && [ "$SEED_HISTORY_DAYS" -gt 0 ]; then
-    # 조회가 실패하면(서버 목록, SSM, DB) 상태를 알 수 없으니 전체 reset 으로 간다. 출력 끝의 빈 줄은 거른다
+    # 조회가 실패하면(서버 목록, SSM, DB) 상태를 알 수 없으니 멈춘다. 출력 끝의 빈 줄은 거른다
     kept=$(db_run "$COUNTS_SH
-seeded_state" | awk 'NF' | tail -1) || { echo "시드 상태를 읽지 못해 전체 reset 으로 간다" >&2; kept=""; }
+seeded_state" | awk 'NF' | tail -1) || { reseed_or_die "시드 상태를 읽지 못했다"; kept=""; }
   fi
   # 시드 날이 오늘이 아니면 다시 만든다. 영업일이 바뀌면 전날의 배치 기록이 남고 보관 기간이 지난 접속 위치가 빠지며, 지난 기록의 창이 하루 밀린다
   want="$(seed_shape)|$(TZ=Asia/Seoul date +%F)"
@@ -488,9 +556,9 @@ seeded_state" | awk 'NF' | tail -1) || { echo "시드 상태를 읽지 못해 �
     SLIDE_DAYS="$slide_days"
     reset_state keep-db rewind_seed
     if [ -z "$RESET_HOOK_FAILED" ]; then return; fi
-    echo "rewind 가 끝나지 않아 서버를 다시 띄웠다. 데이터베이스를 다시 만들어 시드를 처음부터 넣는다" >&2
+    reseed_or_die "rewind 가 끝나지 않아 서버를 다시 띄웠다. 위 출력의 MISMATCH 가 어긋난 표다"
   elif [ -n "$kept" ]; then
-    echo "남은 시드($kept)가 지금 값($want)과 달라 데이터베이스를 다시 만든다"
+    reseed_or_die "남은 시드($kept)를 지금 값($want)으로 되돌려 쓰지 못한다. 꼴의 끝 12자리는 gen_history.py 의 해시이고, 시드 날은 지난 기록 일수의 절반까지만 밀 수 있다"
   fi
   reset_state
   seed
@@ -513,7 +581,12 @@ seed_reusable() {
   [ "$(git -C "$ROOT" rev-parse "$current:src/main/resources/db")" = "$(git -C "$ROOT" rev-parse "$target:src/main/resources/db")" ] || return 1
   kept=$(db_run "$COUNTS_SH
 seeded_state" | awk 'NF' | tail -1) || return 1
-  [ -n "$kept" ] && [ "${kept%|*}" = "$(seed_shape)" ] || return 1
+  [ -n "$kept" ] || return 1
+  # 마이그레이션은 같은데 남은 시드의 꼴만 다르면 말없이 다시 만들지 않는다(reseed_or_die)
+  if [ "${kept%|*}" != "$(seed_shape)" ]; then
+    reseed_or_die "남은 시드($kept)의 꼴이 지금($(seed_shape))과 달라 되돌려 쓰지 못한다. 꼴의 끝 12자리는 gen_history.py 의 해시다"
+    return 1
+  fi
   echo "데이터베이스에 같은 꼴의 시드($kept)가 있고 마이그레이션이 같아 다시 만들지 않는다. 첫 회차의 reset 이 되돌린다"
 }
 
@@ -608,7 +681,7 @@ case "${LOCAL:+local-}${1:-}" in
     shift
     run_version "$0" "${1:?버전 이름을 준다(예: v1)}" "${@:2}"
     ;;
-  local-snapshot|local-snapshot-name)
+  local-snapshot|local-snapshot-name|local-seed-plan)
     die "스냅샷은 AWS 에서만 쓴다" ;;
   local-rows|local-drain|local-clean)
     die "로컬에서는 seed, reset, prepare, run, metrics, profile, switch 만 쓴다" ;;
@@ -721,6 +794,10 @@ curl -fs localhost:8081/actuator/health/readiness" &
   snapshot-name)
     members="${2:-120000}"
     seed_snapshot_name
+    ;;
+  seed-plan)
+    members="${2:-120000}"
+    seed_plan
     ;;
   snapshot)
     members="${2:-120000}"

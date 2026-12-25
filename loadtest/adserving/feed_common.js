@@ -20,7 +20,7 @@ const SECRET = __ENV.JWT_SECRET;
 const FEED_RATE = Number(__ENV.FEED_RATE || 100);
 const MEMBERS = Number(__ENV.MEMBERS || 12000);
 const MEMBER_BASE = Number(__ENV.MEMBER_BASE || 30000001);
-// gen_data.py 의 CENTER 와 같다
+// gen_history.py 의 CENTER 와 같다
 const CENTER = [37.5563, 126.9220];
 // 요청 위치를 흩을 정사각형의 한 변(km)이다. 시드를 넓게 흩으면(gen_data.py --area-km) 같은 값을 준다(#1589)
 const AREA_KM = Number(__ENV.AREA_KM || 1);
