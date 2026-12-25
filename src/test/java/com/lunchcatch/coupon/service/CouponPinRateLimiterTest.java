@@ -1,0 +1,81 @@
+package com.lunchcatch.coupon.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+
+import com.lunchcatch.coupon.exception.CouponErrorCode;
+import com.lunchcatch.coupon.exception.CouponPinRateLimitedException;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
+
+@ExtendWith(MockitoExtension.class)
+class CouponPinRateLimiterTest {
+
+    private static final Long MEMBER_ID = 17L;
+    private static final Long COUPON_ID = 1001L;
+    private static final String KEY = CouponPinRateLimiter.KEY_PREFIX + MEMBER_ID;
+
+    @Mock StringRedisTemplate redisTemplate;
+    @InjectMocks CouponPinRateLimiter rateLimiter;
+
+    @Test
+    void 다섯번째까지는_통과한다() {
+        when(redisTemplate.execute(any(RedisScript.class), eq(List.of(KEY)), eq("300000"))).thenReturn(5L);
+
+        assertThatCode(() -> rateLimiter.checkLimit(MEMBER_ID, COUPON_ID)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void 여섯번째부터는_남은_시간을_싣고_거절한다() {
+        when(redisTemplate.execute(any(RedisScript.class), eq(List.of(KEY)), eq("300000"))).thenReturn(6L);
+        when(redisTemplate.getExpire(KEY, TimeUnit.SECONDS)).thenReturn(120L);
+
+        assertThatThrownBy(() -> rateLimiter.checkLimit(MEMBER_ID, COUPON_ID))
+                .isInstanceOfSatisfying(CouponPinRateLimitedException.class, e -> {
+                    assertThat(e.getErrorCode()).isEqualTo(CouponErrorCode.PIN_RATE_LIMITED);
+                    assertThat(e.getRetryAfterSeconds()).isEqualTo(120L);
+                });
+    }
+
+    @Test
+    void 남은_시간이_1초보다_짧으면_1초로_답한다() {
+        when(redisTemplate.execute(any(RedisScript.class), anyList(), anyString())).thenReturn(6L);
+        when(redisTemplate.getExpire(KEY, TimeUnit.SECONDS)).thenReturn(0L);
+
+        assertThatThrownBy(() -> rateLimiter.checkLimit(MEMBER_ID, COUPON_ID))
+                .isInstanceOfSatisfying(CouponPinRateLimitedException.class,
+                        e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(1L));
+    }
+
+    @Test
+    void 남은_시간을_읽지_못하면_5분으로_답한다() {
+        when(redisTemplate.execute(any(RedisScript.class), anyList(), anyString())).thenReturn(6L);
+        when(redisTemplate.getExpire(KEY, TimeUnit.SECONDS)).thenThrow(new RedisConnectionFailureException("down"));
+
+        assertThatThrownBy(() -> rateLimiter.checkLimit(MEMBER_ID, COUPON_ID))
+                .isInstanceOfSatisfying(CouponPinRateLimitedException.class,
+                        e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(300L));
+    }
+
+    @Test
+    void Redis가_멈추면_세지_못한_채_통과시킨다() {
+        when(redisTemplate.execute(any(RedisScript.class), anyList(), anyString()))
+                .thenThrow(new RedisConnectionFailureException("down"));
+
+        assertThatCode(() -> rateLimiter.checkLimit(MEMBER_ID, COUPON_ID)).doesNotThrowAnyException();
+    }
+}

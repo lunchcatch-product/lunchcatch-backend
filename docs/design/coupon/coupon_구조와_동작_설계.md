@@ -62,10 +62,11 @@ coupon/
 │   ├── CouponEventStateService
 │   ├── CouponIssueBatcher
 │   ├── CouponLookUpService
+│   ├── CouponPinRateLimiter
 │   ├── CouponStatsQueryServiceImpl
 │   ├── CouponUsageRecorder
 │   └── OwnerCouponService
-└── exception/     CouponException, CouponErrorCode
+└── exception/     CouponErrorCode, CouponException, CouponPinRateLimitedException
 ```
 
 엔티티는 다른 엔티티를 객체 연관으로 쥐지 않고 ID로 참조한다.
@@ -199,6 +200,7 @@ flowchart LR
     subgraph Coupon["coupon 도메인 루트"]
         Controller --> Command[CouponCommandService]
         Controller --> Lookup[CouponLookUpService]
+        Controller --> PinLimiter[CouponPinRateLimiter]
         OwnerController --> Owner[OwnerCouponService]
         Listener[CampaignEventListener] --> EventState[CouponEventStateService]
         EventState --> Events
@@ -211,6 +213,8 @@ flowchart LR
         Lookup --> Inventory[(CouponInventoryRepository)]
         Command --> Members[(MemberCouponRepository)]
         Command --> Image[CouponQrImageEncoder]
+        Command --> Events
+        Command --> Recorder[CouponUsageRecorder]
         Lookup --> Daily
         Lookup --> Events
         Lookup --> Members
@@ -218,6 +222,8 @@ flowchart LR
         Owner --> Events
         Owner --> Members
         Owner --> History
+        Owner --> Recorder
+        Recorder --> History
         Owner --> Discount[CouponEvent.calculateDiscount]
     end
     Command --> MemberQuery["member.contract.MemberQueryService"]
@@ -231,6 +237,7 @@ flowchart LR
     Lookup --> Wishlist
     Command --> Candidate["adserving.contract.CandidateStateUpdater"]
     Lookup --> CampaignQuery["campaign.contract.CampaignQueryService"]
+    Command --> CampaignQuery
     Owner --> CampaignQuery
     classDef outside fill:#f5f5f5,stroke:#999,stroke-dasharray:4 3
     class MemberQuery,OwnerQuery,CampaignQuery,StoreQuery,Wishlist,Candidate outside
