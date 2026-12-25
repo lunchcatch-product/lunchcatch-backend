@@ -63,6 +63,7 @@ coupon/
 │   ├── CouponIssueBatcher
 │   ├── CouponLookUpService
 │   ├── CouponStatsQueryServiceImpl
+│   ├── CouponUsageRecorder
 │   └── OwnerCouponService
 └── exception/     CouponException, CouponErrorCode
 ```
@@ -419,7 +420,7 @@ QR 생성·삭제·만료 저장은 같은 회원 쿠폰 행을 잠근다. 잠�
 | 같은 트랜잭션의 outbox를 폴링한다 | 커밋한 이벤트를 재전달할 수 있다 | 저장·폴링·보존을 관리해야 한다 |
 
 아키텍처와 #355가 퍼널 유실을 허용하므로 첫 번째 방식을 쓴다.
-발급의 `CouponBatchIssuanceService`와 사용 확정의 `OwnerCouponService`가 `ApplicationEventPublisher`를 직접 주입받는다. 각 업무 트랜잭션 안에서 이벤트 record를 생성해 `publishEvent`를 호출한다.
+발급의 `CouponBatchIssuanceService`와 사용 확정의 `CouponUsageRecorder`가 `ApplicationEventPublisher`를 직접 주입받는다. 각 업무 트랜잭션 안에서 이벤트 record를 생성해 `publishEvent`를 호출한다.
 퍼널 전달을 위한 별도 커밋 콜백과 실행기, DB 조회, outbox는 추가하지 않는다.
 분석 수신자가 `@Async`와 `@TransactionalEventListener(AFTER_COMMIT)`로 처리하며 롤백된 작업은 수신하지 않는다.
 발행된 이벤트에 일반 동기 리스너를 붙이면 트랜잭션 안에서 실행되므로 분석 저장에는 그 방식을 쓰지 않는다.
