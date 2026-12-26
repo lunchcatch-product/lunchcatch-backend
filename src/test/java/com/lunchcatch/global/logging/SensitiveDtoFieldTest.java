@@ -15,7 +15,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /*
- * 요청과 응답에 민감해 보이는 필드가 생기면 실패한다(LOG-7-10).
+ * 요청과 응답에 민감해 보이는 필드가 생기면 실패한다.
  * 새 필드가 걸렸을 때 민감하면 application.yml 의 app.logging.sensitive-keys.extra 에 더하고, 아니면 REVIEWED 에 이유와 함께 더한다.
  */
 class SensitiveDtoFieldTest {
@@ -23,7 +23,7 @@ class SensitiveDtoFieldTest {
     private static final List<String> SUSPICIOUS = List.of(
             "password", "token", "secret", "credential", "address", "phone", "email", "name", "birth", "card",
             "account", "resident", "lat", "lng", "location", "sub", "userid", "providerid", "deviceid",
-            "paymentkey", "businessnumber", "registrationnumber");
+            "paymentkey", "businessnumber", "registrationnumber", "pin");
 
     // 가리지 않기로 검토한 이름이다. 이름은 정규화한 모양으로 적는다.
     private static final Map<String, String> REVIEWED = Map.ofEntries(

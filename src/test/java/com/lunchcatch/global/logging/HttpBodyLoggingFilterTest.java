@@ -140,7 +140,7 @@ class HttpBodyLoggingFilterTest {
                 "lat", "lng", "latitude", "longitude",
                 "initialPassword", "currentPassword", "newPassword", "representativeName", "fid",
                 "providerUserId", "kakaoUserId", "user_id", "paymentKey",
-                "authorizationCode", "state", "nonce");
+                "authorizationCode", "state", "nonce", "couponPin");
     }
 
     private MockHttpServletRequest post(String contentType, String body) {
@@ -195,12 +195,12 @@ class HttpBodyLoggingFilterTest {
                 .doesNotContain(SECRET);
     }
 
-    // 폼 바디도 같은 키로 판정한다.
+    // 폼 형식이 아닌 text/plain 으로 보내도 같은 키로 판정한다.
     @ParameterizedTest
     @MethodSource("sensitiveKeys")
     void 키_등호_값_바디의_민감_키는_값이_가려진다(String key) throws Exception {
         // given
-        MockHttpServletRequest request = post("application/x-www-form-urlencoded", "memo=1&" + key + "=" + SECRET);
+        MockHttpServletRequest request = post("text/plain", "memo=1&" + key + "=" + SECRET);
 
         // when
         run(request, respond(400, "{}"));

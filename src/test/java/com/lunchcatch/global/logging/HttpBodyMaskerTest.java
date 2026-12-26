@@ -91,8 +91,20 @@ class HttpBodyMaskerTest {
                 .isEqualTo("token=" + MASKED + "&password=&memo=ab****@test.com fake");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {FORM, "text/plain", "text/html"})
+    void JSON이_아니면_Content_Type과_관계없이_폼처럼_키로_가린다(String contentType) {
+        assertThat(mask("memo=1&password=SECRET", contentType)).isEqualTo("memo=1&password=" + MASKED);
+    }
+
     @Test
-    void 풀지_못한_폼은_전체를_가린다() {
-        assertThat(mask("memo=1&password=SECRET%4", FORM)).isEqualTo(HttpBodyMasker.UNPARSEABLE);
+    void 줄이_나뉜_텍스트의_민감_키도_가린다() {
+        assertThat(mask("memo\npassword=SECRET\nSECRET", "text/plain")).isEqualTo("memo password=" + MASKED);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {FORM, "text/plain"})
+    void 풀지_못한_바디는_전체를_가린다(String contentType) {
+        assertThat(mask("memo=1&password=SECRET%4", contentType)).isEqualTo(HttpBodyMasker.UNPARSEABLE);
     }
 }

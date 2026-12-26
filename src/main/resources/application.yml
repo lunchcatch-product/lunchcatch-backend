@@ -271,6 +271,7 @@ app:
       extra:
         - businessNumber
         - businessRegistrationNumber
+        - couponPin
         - fid
         - kakaoUserId
         - locationNickname

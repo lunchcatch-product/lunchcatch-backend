@@ -16,7 +16,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /*
  * 요청과 응답의 바디를 로그에 남길 수 있게 가린다.
- * JSON 과 폼은 문법대로 읽어 민감 키의 값을 통째로 가린다. 읽지 못한 바디는 어디까지가 민감한 값인지 알 수 없어 전체를 가린다.
+ * JSON 이 아닌 바디는 모두 폼으로 본다. 문법대로 읽어 민감 키의 값을 통째로 가린다. 읽지 못한 바디는 어디까지가 민감한 값인지 알 수 없어 전체를 가린다.
  * 이메일과 휴대폰 번호는 키와 관계없이 바디 전체에서 찾아 일부를 가린다.
  */
 final class HttpBodyMasker {
@@ -45,10 +45,8 @@ final class HttpBodyMasker {
         if (isJson(contentType, body)) {
             return maskJson(body);
         }
-        if (contentType != null && contentType.toLowerCase(Locale.ROOT).startsWith("application/x-www-form-urlencoded")) {
-            return maskForm(body);
-        }
-        return maskPatterns(body);
+        // text/plain 에도 password=... 가 올 수 있어 JSON 이 아니면 모두 폼으로 읽는다.
+        return maskForm(body);
     }
 
     // Content-Type 이 없거나 text/plain 이어도 바디가 JSON 모양이면 키로 가려야 한다.
