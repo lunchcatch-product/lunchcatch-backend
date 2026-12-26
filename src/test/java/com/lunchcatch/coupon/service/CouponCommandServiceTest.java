@@ -590,6 +590,12 @@ class CouponCommandServiceTest {
             assertRejected(PIN, CouponErrorCode.MEMBER_ACCOUNT_NOT_ALLOWED);
         }
 
+        @Test
+        void 회원을_찾을_수_없으면_계정_오류로_거절한다() {
+            when(memberQuery.findById(MEMBER_ID)).thenReturn(Optional.empty());
+            assertRejected(PIN, CouponErrorCode.MEMBER_ACCOUNT_NOT_ALLOWED);
+        }
+
         @ParameterizedTest
         @EnumSource(value = MemberCouponStatus.class, names = {"EXPIRED", "REMOVED"})
         void 만료되거나_삭제된_쿠폰은_핀이_틀려도_사용_불가로_거절한다(MemberCouponStatus status) {
