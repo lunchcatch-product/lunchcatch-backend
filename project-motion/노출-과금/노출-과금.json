@@ -1,0 +1,544 @@
+{
+ "name": "노출 과금",
+ "title": "예약액 안의 노출만 한 번씩 과금",
+ "logo": "LUNCHCATCH",
+ "speed": 0.6,
+ "loop": 25000,
+ "elements": [
+  {
+   "type": "panel",
+   "id": "relay",
+   "x": 100,
+   "y": 190,
+   "w": 330,
+   "h": 532,
+   "title": "노출 릴레이",
+   "sub": "커밋된 노출을 1초마다 모아 넘긴다"
+  },
+  {
+   "type": "label",
+   "id": "b1",
+   "parent": "relay",
+   "x": 24,
+   "y": 112,
+   "text": "첫 묶음 (묶음 최대 1,000건)",
+   "color": "dim",
+   "size": "s"
+  },
+  {
+   "type": "rows",
+   "id": "in",
+   "parent": "relay",
+   "x": 24,
+   "y": 144,
+   "w": 282,
+   "rowH": 42,
+   "gap": 8,
+   "items": [
+    {
+     "label": "7f3a",
+     "meta": "대기"
+    },
+    {
+     "label": "c218",
+     "meta": "대기"
+    },
+    {
+     "label": "9b04",
+     "meta": "대기"
+    },
+    {
+     "label": "e61d",
+     "meta": "대기"
+    }
+   ]
+  },
+  {
+   "type": "label",
+   "id": "b2",
+   "parent": "relay",
+   "x": 24,
+   "y": 372,
+   "text": "다음 묶음에 다시 온 노출",
+   "color": "dim",
+   "size": "s"
+  },
+  {
+   "type": "rows",
+   "id": "in2",
+   "parent": "relay",
+   "x": 24,
+   "y": 404,
+   "w": 282,
+   "rowH": 42,
+   "gap": 8,
+   "items": [
+    {
+     "label": "7f3a",
+     "meta": "대기"
+    }
+   ]
+  },
+  {
+   "type": "panel",
+   "id": "deduct",
+   "x": 470,
+   "y": 190,
+   "w": 560,
+   "h": 532,
+   "title": "deductAll",
+   "sub": "묶음 하나를 트랜잭션 하나로 처리한다"
+  },
+  {
+   "type": "box",
+   "id": "s1",
+   "parent": "deduct",
+   "x": 24,
+   "y": 96,
+   "w": 512,
+   "h": 92,
+   "title": "1  마감 확인",
+   "sub": "그날 계획 행을 FOR SHARE 로 읽고 released_at 을 본다",
+   "size": "s"
+  },
+  {
+   "type": "box",
+   "id": "s2",
+   "parent": "deduct",
+   "x": 24,
+   "y": 212,
+   "w": 512,
+   "h": 188,
+   "title": "2  Lua 판정",
+   "sub": "비교와 소진 증가를 Valkey 에서 한 번에 한다",
+   "size": "s"
+  },
+  {
+   "type": "meter",
+   "id": "spend",
+   "parent": "s2",
+   "x": 22,
+   "y": 70,
+   "w": 468,
+   "h": 76,
+   "label": "소진 (spend)",
+   "value": 70,
+   "max": 120,
+   "threshold": 100,
+   "thresholdLabel": "reserved 100"
+  },
+  {
+   "type": "label",
+   "id": "verdict",
+   "parent": "s2",
+   "x": 22,
+   "y": 154,
+   "text": "소진 + 단가 <= 예약액 이면 과금",
+   "color": "fg",
+   "size": "s"
+  },
+  {
+   "type": "box",
+   "id": "s3",
+   "parent": "deduct",
+   "x": 24,
+   "y": 424,
+   "w": 512,
+   "h": 92,
+   "title": "3  판정 저장",
+   "sub": "serve_id 가 이미 있으면 첫 판정을 그대로 둔다",
+   "size": "s"
+  },
+  {
+   "type": "panel",
+   "id": "result",
+   "x": 1070,
+   "y": 190,
+   "w": 430,
+   "h": 532,
+   "title": "deduction_result",
+   "sub": "BILLED 행의 단가 합이 확정 소진이다"
+  },
+  {
+   "type": "rows",
+   "id": "rows",
+   "parent": "result",
+   "x": 24,
+   "y": 112,
+   "w": 382,
+   "rowH": 42,
+   "gap": 8,
+   "items": [
+    {
+     "label": "",
+     "meta": ""
+    },
+    {
+     "label": "",
+     "meta": ""
+    },
+    {
+     "label": "",
+     "meta": ""
+    },
+    {
+     "label": "",
+     "meta": ""
+    }
+   ]
+  },
+  {
+   "type": "stat",
+   "id": "sum",
+   "parent": "result",
+   "x": 24,
+   "y": 340,
+   "label": "첫 묶음의 BILLED 단가 합",
+   "value": 0,
+   "size": "l",
+   "w": 380,
+   "h": 100
+  },
+  {
+   "type": "label",
+   "id": "keep",
+   "parent": "result",
+   "x": 24,
+   "y": 460,
+   "text": "다시 와도 행이 늘지 않는다",
+   "color": "mid",
+   "size": "s"
+  },
+  {
+   "type": "panel",
+   "id": "foot",
+   "x": 100,
+   "y": 742,
+   "w": 1400,
+   "h": 84
+  },
+  {
+   "type": "label",
+   "id": "f1",
+   "parent": "foot",
+   "x": 26,
+   "y": 20,
+   "text": "같은 노출은 두 번 막는다",
+   "color": "fg",
+   "size": "s"
+  },
+  {
+   "type": "label",
+   "id": "f2",
+   "parent": "foot",
+   "x": 26,
+   "y": 48,
+   "text": "Valkey 의 billing:served:{serveId} 가 소진이 또 오르는 것을 막고, MySQL 의 serve_id UNIQUE 가 판정 행이 또 생기는 것을 막는다",
+   "color": "dim",
+   "size": "s"
+  },
+  {
+   "type": "label",
+   "id": "src",
+   "x": 100,
+   "y": 838,
+   "text": "serveId, 단가 10, 예약액 100, 시작 소진 70 은 예시다",
+   "color": "dim",
+   "size": "xs"
+  }
+ ],
+ "wires": [
+  {
+   "id": "w1",
+   "points": [
+    [
+     430,
+     332
+    ],
+    "s1.l"
+   ],
+   "arrow": true
+  },
+  {
+   "id": "w2",
+   "points": [
+    "s1.b",
+    "s2.t"
+   ],
+   "arrow": true
+  },
+  {
+   "id": "w3",
+   "points": [
+    "s2.b",
+    "s3.t"
+   ],
+   "arrow": true
+  }
+ ],
+ "timeline": [
+  {
+   "at": 700,
+   "steps": [
+    {
+     "active": "s1"
+    },
+    {
+     "stream": [
+      {
+       "wire": "w1"
+      }
+     ],
+     "count": 4,
+     "gap": 130
+    },
+    {
+     "wait": 1440
+    },
+    {
+     "active": "s1",
+     "on": false
+    },
+    {
+     "dot": [
+      {
+       "wire": "w2"
+      }
+     ]
+    },
+    {
+     "active": "s2"
+    },
+    {
+     "row": "in",
+     "index": 0,
+     "meta": "판정 중"
+    },
+    {
+     "write": "verdict",
+     "field": "value",
+     "value": "70 + 10 <= 100  ->  BILLED"
+    },
+    {
+     "meter": "spend",
+     "to": 80,
+     "ms": 840
+    },
+    {
+     "row": "in",
+     "index": 0,
+     "meta": "BILLED",
+     "tone": "good"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "row": "in",
+     "index": 1,
+     "meta": "판정 중"
+    },
+    {
+     "write": "verdict",
+     "field": "value",
+     "value": "80 + 10 <= 100  ->  BILLED"
+    },
+    {
+     "meter": "spend",
+     "to": 90,
+     "ms": 840
+    },
+    {
+     "row": "in",
+     "index": 1,
+     "meta": "BILLED",
+     "tone": "good"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "row": "in",
+     "index": 2,
+     "meta": "판정 중"
+    },
+    {
+     "write": "verdict",
+     "field": "value",
+     "value": "90 + 10 <= 100  ->  BILLED"
+    },
+    {
+     "meter": "spend",
+     "to": 100,
+     "ms": 840
+    },
+    {
+     "row": "in",
+     "index": 2,
+     "meta": "BILLED",
+     "tone": "good"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "row": "in",
+     "index": 3,
+     "meta": "판정 중"
+    },
+    {
+     "write": "verdict",
+     "field": "value",
+     "value": "100 + 10 > 100  ->  NOT_BILLED_BUDGET"
+    },
+    {
+     "wait": 1440
+    },
+    {
+     "row": "in",
+     "index": 3,
+     "meta": "예산 초과",
+     "tone": "bad"
+    },
+    {
+     "wait": 1440
+    },
+    {
+     "active": "s2",
+     "on": false
+    },
+    {
+     "dot": [
+      {
+       "wire": "w3"
+      }
+     ]
+    },
+    {
+     "active": "s3"
+    },
+    {
+     "wait": 480
+    },
+    {
+     "row": "rows",
+     "index": 0,
+     "label": "7f3a",
+     "meta": "BILLED",
+     "tone": "good",
+     "focus": false
+    },
+    {
+     "row": "rows",
+     "index": 1,
+     "label": "c218",
+     "meta": "BILLED",
+     "tone": "good",
+     "focus": false
+    },
+    {
+     "row": "rows",
+     "index": 2,
+     "label": "9b04",
+     "meta": "BILLED",
+     "tone": "good",
+     "focus": false
+    },
+    {
+     "row": "rows",
+     "index": 3,
+     "label": "e61d",
+     "meta": "NOT_BILLED_BUDGET",
+     "tone": "bad",
+     "focus": false
+    },
+    {
+     "count": "sum",
+     "to": 30,
+     "ms": 960
+    },
+    {
+     "wait": 1920
+    },
+    {
+     "active": "s3",
+     "on": false
+    },
+    {
+     "row": "in",
+     "index": -1
+    },
+    {
+     "write": "verdict",
+     "field": "value",
+     "value": "소진 + 단가 <= 예약액 이면 과금"
+    },
+    {
+     "dim": [
+      "in",
+      "b1"
+     ]
+    },
+    {
+     "wait": 1120
+    },
+    {
+     "row": "in2",
+     "index": 0,
+     "meta": "재전송"
+    },
+    {
+     "active": "s1"
+    },
+    {
+     "wait": 1440
+    },
+    {
+     "active": "s1",
+     "on": false
+    },
+    {
+     "active": "s2"
+    },
+    {
+     "write": "verdict",
+     "field": "value",
+     "value": "처리 표시 있음  ->  REPLAY:BILLED"
+    },
+    {
+     "wait": 3040
+    },
+    {
+     "active": "s2",
+     "on": false
+    },
+    {
+     "dot": [
+      {
+       "wire": "w3"
+      }
+     ]
+    },
+    {
+     "active": "s3"
+    },
+    {
+     "row": "rows",
+     "index": 0
+    },
+    {
+     "row": "in2",
+     "index": 0,
+     "meta": "BILLED",
+     "tone": "good"
+    }
+   ]
+  }
+ ],
+ "sources": [
+  "lc-backend develop a2927663: adserving/impression/job/ImpressionDispatchJob.java",
+  "lc-backend develop a2927663: adserving/impression/service/ImpressionDispatchService.java",
+  "lc-backend develop a2927663: billing/deduction/service/PointDeductorImpl.java",
+  "lc-backend develop a2927663: scripts/billing_deduct.lua"
+ ]
+}
