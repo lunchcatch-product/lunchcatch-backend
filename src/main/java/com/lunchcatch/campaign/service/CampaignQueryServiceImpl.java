@@ -106,6 +106,13 @@ public class CampaignQueryServiceImpl implements CampaignQueryService {
         });
     }
 
+    @Override
+    public boolean matchesCouponPin(Long campaignId, String couponPin) {
+        return campaignRepository.findById(campaignId)
+                .orElseThrow(() -> new IllegalStateException("campaign not found: campaignId=" + campaignId))
+                .getCouponPin().equals(couponPin);
+    }
+
     /*
      * newPriorityUntil은 ad_candidate 테이블에만 있고 campaign에는 아직 백업 컬럼이 없다
      * (#156 결정 사항). "신규 우선 노출" 계산 규칙도 문서화된 곳이 없어 지금은 null로 둔다.

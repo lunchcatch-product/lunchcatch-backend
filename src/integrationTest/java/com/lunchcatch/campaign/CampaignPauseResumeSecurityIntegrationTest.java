@@ -267,7 +267,7 @@ class CampaignPauseResumeSecurityIntegrationTest extends AbstractCampaignIntegra
         return Campaign.create(
                 ownerId, storeId,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10_000L, startDate, startDate.plusDays(3),
@@ -286,7 +286,7 @@ class CampaignPauseResumeSecurityIntegrationTest extends AbstractCampaignIntegra
         Campaign campaign = Campaign.create(
                 ownerId, storeId,
                 DiscountTargetType.MENU, DiscountType.PERCENT, 10, targetMenuId,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10_000L, startDate, startDate.plusDays(3),

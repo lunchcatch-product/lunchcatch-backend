@@ -47,6 +47,9 @@ public record CampaignDetailResponse(
         @Schema(description = "쿠폰 이용 가능 종료 시각입니다.", example = "13:00")
         LocalTime usableEndTime,
 
+        @Schema(description = "쿠폰을 쓸 때 입력하는 숫자 4자리입니다.", example = "0482")
+        String couponPin,
+
         @Schema(description = "최소 주문 금액입니다. 입력하지 않았으면 null입니다.")
         Integer minOrderAmount,
 
@@ -82,7 +85,7 @@ public record CampaignDetailResponse(
                 campaign.getId(), campaign.getStoreId(), campaign.getStatus(), campaign.getPausedReason(),
                 campaign.getDiscountTargetType(), campaign.getDiscountType(), campaign.getDiscountValue(),
                 campaign.getTargetMenuId(), campaign.getIssueQuantity(),
-                campaign.getUsableStartTime(), campaign.getUsableEndTime(),
+                campaign.getUsableStartTime(), campaign.getUsableEndTime(), campaign.getCouponPin(),
                 campaign.getMinOrderAmount(), campaign.getNotice(),
                 campaign.getTargetRadius(), campaign.getTargetGender(), campaign.getTargetAgeGroups(),
                 campaign.getDailyBudget(), campaign.getStartDate(), campaign.getEndDate(),

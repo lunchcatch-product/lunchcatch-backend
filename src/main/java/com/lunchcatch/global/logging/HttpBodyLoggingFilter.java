@@ -103,7 +103,7 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
                     + "|lat|lng|latitude|longitude"
                     + "|initialPassword|currentPassword|newPassword|representativeName|fid"
                     + "|providerUserId|kakaoUserId|user_id|paymentKey"
-                    + "|authorizationCode|state|nonce)\"\\s*:\\s*");
+                    + "|authorizationCode|state|nonce|couponPin)\"\\s*:\\s*");
 
     // (OBS-3-04/SEC-4-02) application/x-www-form-urlencoded 바디("password=1234&token=eyJ...")는
     // 위 JSON 전용 패턴("key":"value")에 안 걸려서 그대로 새어나갔다 — 로그인 폼 등 form-urlencoded로
@@ -115,7 +115,7 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
                     + "|lat|lng|latitude|longitude"
                     + "|initialPassword|currentPassword|newPassword|representativeName|fid"
                     + "|providerUserId|kakaoUserId|user_id|paymentKey"
-                    + "|authorizationCode|state|nonce)=)([^&]*)");
+                    + "|authorizationCode|state|nonce|couponPin)=)([^&]*)");
 
     // 위 키-값 패턴에 안 걸린 이메일/전화번호도 한 번 더 잡아서 부분 마스킹(키 이름이 다르거나
     // 문자열 안에 섞여 나오는 경우 대비 catch-all).

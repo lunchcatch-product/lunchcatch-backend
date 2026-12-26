@@ -356,7 +356,7 @@ class CampaignActivationServiceTest {
         Campaign campaign = Campaign.create(
                 OWNER_ID, 20L,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 dailyBudget, startDate, endDate,
@@ -369,7 +369,7 @@ class CampaignActivationServiceTest {
         Campaign campaign = Campaign.create(
                 ownerId, 20L,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10_000L, LocalDateTime.now(FIXED_CLOCK).toLocalDate().plusDays(1),

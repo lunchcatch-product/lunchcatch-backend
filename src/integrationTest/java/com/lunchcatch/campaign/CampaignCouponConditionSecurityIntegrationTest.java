@@ -25,6 +25,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -62,7 +63,8 @@ class CampaignCouponConditionSecurityIntegrationTest extends AbstractCampaignInt
               "discountValue": 15,
               "issueQuantity": 100,
               "usableStartTime": "11:30",
-              "usableEndTime": "13:00"
+              "usableEndTime": "13:00",
+              "couponPin": "0482"
             }
             """;
     private static final String MENU_BODY = """
@@ -74,7 +76,8 @@ class CampaignCouponConditionSecurityIntegrationTest extends AbstractCampaignInt
               "targetMenuId": %d,
               "issueQuantity": 100,
               "usableStartTime": "11:30",
-              "usableEndTime": "13:00"
+              "usableEndTime": "13:00",
+              "couponPin": "0482"
             }
             """;
     private static final String MISSING_DISCOUNT_VALUE_BODY = """
@@ -84,7 +87,8 @@ class CampaignCouponConditionSecurityIntegrationTest extends AbstractCampaignInt
               "discountType": "PERCENT",
               "issueQuantity": 100,
               "usableStartTime": "11:30",
-              "usableEndTime": "13:00"
+              "usableEndTime": "13:00",
+              "couponPin": "0482"
             }
             """;
 
@@ -128,6 +132,8 @@ class CampaignCouponConditionSecurityIntegrationTest extends AbstractCampaignInt
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
                 .andExpect(jsonPath("$.data.campaignId").exists())
                 .andExpect(jsonPath("$.data.status").value("DRAFT"));
+
+        assertThat(savedCouponPin(storeId)).isEqualTo("0482");
     }
 
     @Test
@@ -143,6 +149,8 @@ class CampaignCouponConditionSecurityIntegrationTest extends AbstractCampaignInt
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
                 .andExpect(jsonPath("$.data.campaignId").value(existingId.intValue()));
+
+        assertThat(savedCouponPin(storeId)).isEqualTo("0482");
     }
 
     /*
@@ -269,6 +277,33 @@ class CampaignCouponConditionSecurityIntegrationTest extends AbstractCampaignInt
         verifyNoInteractions(campaignCouponConditionService);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "\"\"", "\"482\"", "\"04821\"", "\"12a4\"", "482"})
+    void 쿠폰_핀이_숫자_4자리가_아니면_400이다(String couponPin) throws Exception {
+        Long ownerId = createActiveOwner();
+
+        mvc.perform(post(PATH)
+                        .cookie(ownerToken(ownerId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_BODY.formatted(17).replace("\"0482\"", couponPin)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON-002"));
+        verifyNoInteractions(campaignCouponConditionService);
+    }
+
+    @Test
+    void 쿠폰_핀이_빠지면_기본값으로_채우지_않고_400이다() throws Exception {
+        Long ownerId = createActiveOwner();
+
+        mvc.perform(post(PATH)
+                        .cookie(ownerToken(ownerId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_BODY.formatted(17).replace("\"couponPin\"", "\"unknown\"")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON-002"));
+        verifyNoInteractions(campaignCouponConditionService);
+    }
+
     @Test
     void 토큰이_없으면_401이다() throws Exception {
         mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(VALID_BODY.formatted(17)))
@@ -287,6 +322,10 @@ class CampaignCouponConditionSecurityIntegrationTest extends AbstractCampaignInt
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("AUTH-006"));
         verifyNoInteractions(campaignCouponConditionService);
+    }
+
+    private String savedCouponPin(long storeId) {
+        return jdbc.queryForObject("select coupon_pin from campaign where store_id = ?", String.class, storeId);
     }
 
     private Cookie ownerToken(Long ownerId) {
@@ -345,7 +384,7 @@ class CampaignCouponConditionSecurityIntegrationTest extends AbstractCampaignInt
         return Campaign.create(
                 ownerId, storeId,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 null, null, null,

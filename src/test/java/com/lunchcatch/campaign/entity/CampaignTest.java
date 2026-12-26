@@ -14,6 +14,9 @@ import java.time.LocalTime;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class CampaignTest {
 
@@ -58,7 +61,7 @@ class CampaignTest {
         Campaign campaign = Campaign.create(
                 10L, 20L,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10_000L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31),
@@ -66,7 +69,7 @@ class CampaignTest {
 
         campaign.updateCouponCondition(
                 DiscountTargetType.MENU, DiscountType.AMOUNT, 3000, 99L,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "5678",
                 8000, "포장만 가능");
 
         assertThat(campaign.getDiscountTargetType()).isEqualTo(DiscountTargetType.MENU);
@@ -76,6 +79,7 @@ class CampaignTest {
         assertThat(campaign.getIssueQuantity()).isEqualTo(50);
         assertThat(campaign.getUsableStartTime()).isEqualTo(LocalTime.of(12, 0));
         assertThat(campaign.getUsableEndTime()).isEqualTo(LocalTime.of(13, 30));
+        assertThat(campaign.getCouponPin()).isEqualTo("5678");
         assertThat(campaign.getMinOrderAmount()).isEqualTo(8000);
         assertThat(campaign.getNotice()).isEqualTo("포장만 가능");
         assertThat(campaign.getTargetRadius()).isEqualTo(1000);
@@ -94,7 +98,7 @@ class CampaignTest {
 
         assertThatThrownBy(() -> campaign.updateCouponCondition(
                 DiscountTargetType.ALL, DiscountType.PERCENT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "5678",
                 null, null))
                 .isInstanceOf(IllegalStateException.class);
     }
@@ -106,9 +110,35 @@ class CampaignTest {
 
         assertThatThrownBy(() -> campaign.updateCouponCondition(
                 DiscountTargetType.MENU, DiscountType.PERCENT, 101, 42L,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "5678",
                 null, null))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "482", "04821", "12a4"})
+    @DisplayName("쿠폰 핀이 숫자 4자리가 아니면 만들 때와 덮어쓸 때 모두 거부하고 핀 값은 메시지에 남기지 않는다")
+    void 숫자_4자리가_아닌_쿠폰_핀은_거부한다(String couponPin) {
+        assertThatThrownBy(() -> Campaign.create(
+                10L, 20L,
+                DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), couponPin,
+                null, null,
+                1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
+                null, null, null,
+                NOW))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("couponPin must be 4 digits");
+
+        Campaign campaign = campaign(null, null, null);
+        assertThatThrownBy(() -> campaign.updateCouponCondition(
+                DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), couponPin,
+                null, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("couponPin must be 4 digits");
+        assertThat(campaign.getCouponPin()).isEqualTo("1234");
     }
 
     /*
@@ -121,7 +151,7 @@ class CampaignTest {
         assertThatThrownBy(() -> Campaign.create(
                 10L, 20L,
                 DiscountTargetType.ALL, DiscountType.PERCENT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10_000L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31),
@@ -136,7 +166,7 @@ class CampaignTest {
 
         assertThatThrownBy(() -> campaign.updateCouponCondition(
                 DiscountTargetType.ALL, DiscountType.PERCENT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "5678",
                 null, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
@@ -176,7 +206,7 @@ class CampaignTest {
         return Campaign.create(
                 10L, 20L,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 dailyBudget, startDate, endDate,

@@ -142,7 +142,7 @@ class HttpBodyLoggingFilterTest {
                 "lat", "lng", "latitude", "longitude",
                 "initialPassword", "currentPassword", "newPassword", "representativeName", "fid",
                 "providerUserId", "kakaoUserId", "user_id", "paymentKey",
-                "authorizationCode", "state", "nonce");
+                "authorizationCode", "state", "nonce", "couponPin");
     }
 
     private MockHttpServletRequest post(String contentType, String body) {
@@ -215,6 +215,21 @@ class HttpBodyLoggingFilterTest {
         assertThat(logs.only().getFormattedMessage())
                 .contains("&" + key + "=" + MASKED)
                 .doesNotContain(SECRET);
+    }
+
+    @Test
+    void 숫자로_보낸_쿠폰_핀도_가려진다() throws Exception {
+        // given
+        MockHttpServletRequest request = jsonPost("{\"couponPin\": 1234, \"issueQuantity\": 100}");
+
+        // when
+        run(request, respond(400, "{}"));
+
+        // then
+        assertThat(logs.only().getFormattedMessage())
+                .contains("\"couponPin\": \"" + MASKED + "\"")
+                .contains("\"issueQuantity\": 100")
+                .doesNotContain("1234");
     }
 
     @Test
