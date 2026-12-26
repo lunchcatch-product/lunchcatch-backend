@@ -58,6 +58,10 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
             "/v1/admin/admins" // 초기 비밀번호를 포함하므로 요청/응답 본문 로깅 제외
     );
 
+    // 점주 로그인과 가입은 본문에 비밀번호가 있어 상태와 소요 시간만 남긴다.
+    private static final String OWNER_AUTH_PATH_PREFIX = "/v1/owner/auth/";
+    private static final String OWNER_SIGNUP_PATH = "/v1/owners";
+
     // (OBS-3-05) 이 목록에 없는 Content-Type은 캐싱/로깅 대상에서 뺀다. 텍스트 계열이 아닌
     // 요청(이미지 업로드 등 multipart/octet-stream)까지 무조건 ContentCachingRequestWrapper로
     // 감싸면, 4xx 응답에서 바이너리를 UTF-8로 억지로 디코드해 깨진 문자를 그대로 로그에 남기게
@@ -90,25 +94,21 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
      * 사업자등록번호는 증빙 서류와 같은 급으로 다룬다. 닉네임은 넣지 않는다. 본인이 정하는
      * 공개 표시용 값이라 개인정보로 볼 근거가 약하다.
      *
-     * 값 부분을 별도 캡처 그룹으로 빼서 PiiMasker.redact() 에 넘긴다. 마스킹 리터럴을 여기
-     * 직접 적으면 표기를 바꿀 때 고칠 곳이 여러 군데로 흩어진다.
+     * 정규식은 키까지만 찾고 값의 끝은 jsonValueEnd() 가 찾는다. 값을 정규식으로 읽으면 이스케이프한
+     * 따옴표, 숫자, 닫히지 않은 문자열에서 값이 로그에 남는다.
      */
-    private static final Pattern SENSITIVE_JSON_FIELD = Pattern.compile(
-            "(?i)(\"(password|accessToken|refreshToken|token|qrToken|secret|authorization|idToken|clientSecret"
+    private static final Pattern SENSITIVE_JSON_KEY = Pattern.compile(
+            "(?i)\"(?:password|accessToken|refreshToken|token|qrToken|secret|authorization|idToken|clientSecret"
                     + "|phone|address|roadAddress|locationNickname|name|sub|businessRegistrationNumber|businessNumber"
                     + "|lat|lng|latitude|longitude"
                     + "|initialPassword|currentPassword|newPassword|representativeName|fid"
                     + "|providerUserId|kakaoUserId|user_id|paymentKey"
-                    + "|authorizationCode|state|nonce)\"\\s*:\\s*\")([^\"]*)(\")");
-
-    // 숫자 좌표와 캐시 끝에서 잘린 숫자 표현도 가려 요청 검증 실패 로그로 실제 위치가 새지 않게 한다.
-    private static final Pattern SENSITIVE_NUMERIC_COORDINATE = Pattern.compile(
-            "(?i)(\"(?:lat|lng|latitude|longitude)\"\\s*:\\s*)([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[-+]?\\d*)?)(?=\\s*(?:[,}\\]]|$))");
+                    + "|authorizationCode|state|nonce)\"\\s*:\\s*");
 
     // (OBS-3-04/SEC-4-02) application/x-www-form-urlencoded 바디("password=1234&token=eyJ...")는
     // 위 JSON 전용 패턴("key":"value")에 안 걸려서 그대로 새어나갔다 — 로그인 폼 등 form-urlencoded로
     // 오는 요청의 민감 키도 동일한 키 목록으로 잡아서 "key=" 뒤 값(다음 "&" 전까지) 전체를 REDACTED 처리한다.
-    // SENSITIVE_JSON_FIELD와 같은 키 목록을 쓴다 — 인코딩만 다를 뿐 같은 값이 새면 위험도가 같다.
+    // SENSITIVE_JSON_KEY와 같은 키 목록을 쓴다. 인코딩만 다를 뿐 같은 값이 새면 위험도가 같다.
     private static final Pattern SENSITIVE_FORM_FIELD = Pattern.compile(
             "(?i)((?:^|&)(?:password|accessToken|refreshToken|token|qrToken|secret|authorization|idToken|clientSecret"
                     + "|phone|address|roadAddress|locationNickname|name|sub|businessRegistrationNumber|businessNumber"
@@ -276,10 +276,11 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
          * 싣는다. 세는 일은 coupon_issue_results_total 이 더 정확히 한다.
          */
         boolean expected = AccessLogSignal.isExpected(request);
-        boolean needsBody = (status >= 400 && !expected) || log.isDebugEnabled();
+        boolean needsBody = !isOwnerCredentialPath(request.getRequestURI())
+                && ((status >= 400 && !expected) || log.isDebugEnabled());
 
-        String reqBody = needsBody ? maskedBody(request.getContentAsByteArray()) : null;
-        String resBody = needsBody ? maskedBody(response.getContentAsByteArray()) : null;
+        String reqBody = needsBody ? maskedBody(request.getContentAsByteArray()) : "";
+        String resBody = needsBody ? maskedBody(response.getContentAsByteArray()) : "";
 
         if (expected) {
             if (log.isDebugEnabled()) {
@@ -300,6 +301,10 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
         }
     }
 
+    private boolean isOwnerCredentialPath(String uri) {
+        return uri.startsWith(OWNER_AUTH_PATH_PREFIX) || uri.equals(OWNER_SIGNUP_PATH);
+    }
+
     private String maskedBody(byte[] content) {
         if (content == null || content.length == 0) {
             return "";
@@ -315,12 +320,7 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
         if (body.isBlank()) {
             return body;
         }
-        // group(3)=값(빈 문자열이면 PiiMasker.redact()가 그대로 통과시킴 — "값이 있는데 가렸다"는
-        // 오해를 방지), group(4)=닫는 따옴표.
-        String masked = SENSITIVE_JSON_FIELD.matcher(body).replaceAll(
-                mr -> mr.group(1) + PiiMasker.redact(mr.group(3)) + mr.group(4));
-        masked = SENSITIVE_NUMERIC_COORDINATE.matcher(masked).replaceAll(
-                mr -> mr.group(1) + "\"" + PiiMasker.redact(mr.group(2)) + "\"");
+        String masked = maskJsonFields(body);
         // group(1)="&key=" 또는 "key="(구분자+키+등호), group(2)=값. JSON 패턴과 별개로 폼 인코딩
         // 바디에도 동일하게 적용 — 두 패턴은 문법이 달라 서로 겹쳐 매치되지 않는다.
         masked = SENSITIVE_FORM_FIELD.matcher(masked).replaceAll(
@@ -328,6 +328,52 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
         masked = maskPattern(masked, EMAIL_PATTERN, PiiMasker::maskEmail);
         masked = maskPattern(masked, PHONE_PATTERN, PiiMasker::maskPhone);
         return masked;
+    }
+
+    private String maskJsonFields(String body) {
+        Matcher matcher = SENSITIVE_JSON_KEY.matcher(body);
+        StringBuilder sb = new StringBuilder();
+        int copied = 0;
+        while (matcher.find(copied)) {
+            int valueStart = matcher.end();
+            int valueEnd = jsonValueEnd(body, valueStart);
+            String value = body.substring(valueStart, valueEnd);
+            String stripped = value.strip();
+            // 빈 값과 null 은 그대로 둬야 "값이 있는데 가렸다" 는 오해가 없다.
+            boolean absent = stripped.isEmpty() || stripped.equals("\"\"") || stripped.equals("null");
+            sb.append(body, copied, valueStart)
+                    .append(absent ? value : "\"" + PiiMasker.redact(value) + "\"");
+            copied = valueEnd;
+        }
+        return sb.append(body, copied, body.length()).toString();
+    }
+
+    /*
+     * 값 바깥의 쉼표나 닫는 괄호가 나오는 자리를 값의 끝으로 본다.
+     * 그런 자리가 없으면 깨졌거나 캐시 상한에서 잘린 본문이라, 본문의 끝까지를 값으로 본다.
+     */
+    private int jsonValueEnd(String body, int start) {
+        int depth = 0;
+        boolean inString = false;
+        for (int i = start; i < body.length(); i++) {
+            char c = body.charAt(i);
+            if (inString) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == '"') {
+                    inString = false;
+                }
+            } else if (c == '"') {
+                inString = true;
+            } else if (c == '{' || c == '[') {
+                depth++;
+            } else if (depth == 0 && (c == ',' || c == '}' || c == ']')) {
+                return i;
+            } else if (c == '}' || c == ']') {
+                depth--;
+            }
+        }
+        return body.length();
     }
 
     private String maskPattern(String body, Pattern pattern, UnaryOperator<String> masker) {
