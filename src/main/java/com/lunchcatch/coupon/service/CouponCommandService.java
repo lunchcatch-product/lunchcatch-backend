@@ -1,19 +1,25 @@
 package com.lunchcatch.coupon.service;
 
+import com.lunchcatch.campaign.contract.CampaignQueryService;
 import com.lunchcatch.coupon.CouponQrImageEncoder;
 import com.lunchcatch.coupon.config.CouponIssuanceMetrics;
 import com.lunchcatch.coupon.config.CouponProperties;
 import com.lunchcatch.coupon.dto.CouponIssueResponse;
 import com.lunchcatch.coupon.dto.CouponQrResponse;
+import com.lunchcatch.coupon.dto.CouponUseResponse;
+import com.lunchcatch.coupon.entity.CouponEvent;
 import com.lunchcatch.coupon.entity.MemberCoupon;
+import com.lunchcatch.coupon.entity.MemberCouponStatus;
 import com.lunchcatch.coupon.exception.CouponErrorCode;
 import com.lunchcatch.coupon.exception.CouponException;
 import com.lunchcatch.coupon.repository.CouponDailyLimitRepository;
+import com.lunchcatch.coupon.repository.CouponEventRepository;
 import com.lunchcatch.coupon.repository.MemberCouponRepository;
 import com.lunchcatch.coupon.model.CouponIssuanceResult;
 import com.lunchcatch.coupon.model.CouponIssuanceRequest;
 import com.lunchcatch.global.config.BacklogMetrics;
 import com.lunchcatch.global.config.ClockConfig;
+import com.lunchcatch.global.exception.CommonErrorCode;
 import com.lunchcatch.member.contract.MemberInfo;
 import com.lunchcatch.member.contract.MemberQueryService;
 import com.lunchcatch.member.contract.MemberStatus;
@@ -34,6 +40,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -57,6 +64,9 @@ public class CouponCommandService {
     private final CouponSequenceRecoveryService sequenceRecoveryService;
     private final CouponIssueBatcher batcher;
     private final CouponIssuanceMetrics issuanceMetrics;
+    private final CouponEventRepository couponEventRepository;
+    private final CampaignQueryService campaignQueryService;
+    private final CouponUsageRecorder couponUsageRecorder;
 
     private final AtomicInteger activeIssueRequests = new AtomicInteger();
 
@@ -71,7 +81,9 @@ public class CouponCommandService {
             CouponDailyLimitRepository couponDailyLimitRepository, MemberQueryService memberQueryService,
             CouponQrImageEncoder imageEncoder, Clock clock, CouponSoldOutNotificationService soldOutNotifications,
             CouponSequenceService sequenceService, CouponSequenceRecoveryService sequenceRecoveryService,
-            CouponIssueBatcher batcher, CouponIssuanceMetrics issuanceMetrics, BacklogMetrics backlogMetrics) {
+            CouponIssueBatcher batcher, CouponIssuanceMetrics issuanceMetrics, BacklogMetrics backlogMetrics,
+            CouponEventRepository couponEventRepository, CampaignQueryService campaignQueryService,
+            CouponUsageRecorder couponUsageRecorder) {
         this.properties = properties;
         this.memberCouponRepository = memberCouponRepository;
         this.couponDailyLimitRepository = couponDailyLimitRepository;
@@ -83,6 +95,9 @@ public class CouponCommandService {
         this.sequenceRecoveryService = sequenceRecoveryService;
         this.batcher = batcher;
         this.issuanceMetrics = issuanceMetrics;
+        this.couponEventRepository = couponEventRepository;
+        this.campaignQueryService = campaignQueryService;
+        this.couponUsageRecorder = couponUsageRecorder;
         issuanceRecovery = new ThreadPoolExecutor(properties.issue().recovery().workers(),
                 properties.issue().recovery().workers(), 0, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(properties.issue().batch().queueCapacity()),
@@ -316,6 +331,41 @@ public class CouponCommandService {
         } catch (CouponException e) {
             log.info("event=COUPON_QR_GENERATION_FAILED memberId={} memberCouponId={} errorCode={}",
                     memberId, memberCouponId, e.getErrorCode().getCode());
+            throw e;
+        }
+    }
+
+    /*
+     * 본인 쿠폰을 잠그고 매장에서 입력한 핀이 맞으면 쿠폰 상태와 사용 이력을 함께 확정한다.
+     * 이미 사용한 쿠폰을 가장 먼저 거절해야 응답을 받지 못한 회원의 재요청이 다른 오류로 바뀌지 않는다.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public CouponUseResponse redeem(Long memberId, Long memberCouponId, String couponPin) {
+        try {
+            MemberCoupon coupon = findOwnedCoupon(memberId, memberCouponId);
+            if (coupon.getStatus() == MemberCouponStatus.USED) {
+                throw new CouponException(CouponErrorCode.COUPON_ALREADY_USED);
+            }
+            checkMemberStatusActive(coupon);
+            // 잠금을 기다린 뒤의 현재 시각으로 사용 시간을 판정한다.
+            LocalDateTime now = LocalDateTime.now(clock.withZone(ClockConfig.ZONE));
+            coupon.validateUsable(now);
+            CouponEvent event = couponEventRepository.findById(coupon.getCouponEventId())
+                    .orElseThrow(() -> new CouponException(CommonErrorCode.INTERNAL_ERROR));
+            if (!campaignQueryService.matchesCouponPin(event.getCampaignId(), couponPin)) {
+                throw new CouponException(CouponErrorCode.COUPON_PIN_MISMATCH);
+            }
+            int discount = event.calculateDiscount();
+            coupon.redeem(now);
+            return couponUsageRecorder.record(coupon, event, discount);
+        } catch (CouponException e) {
+            if (e.getErrorCode().getHttpStatus().is5xxServerError()) {
+                log.error("event=COUPON_USAGE_FAILED reason=DATA_INVALID memberId={} memberCouponId={} errorCode={}",
+                        memberId, memberCouponId, e.getErrorCode().getCode());
+            } else {
+                log.info("event=COUPON_USAGE_FAILED memberId={} memberCouponId={} errorCode={}",
+                        memberId, memberCouponId, e.getErrorCode().getCode());
+            }
             throw e;
         }
     }
