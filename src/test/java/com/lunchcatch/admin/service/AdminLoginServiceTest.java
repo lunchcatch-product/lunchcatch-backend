@@ -10,9 +10,11 @@ import com.lunchcatch.admin.dto.AdminLoginResult;
 import com.lunchcatch.admin.entity.Admin;
 import com.lunchcatch.admin.entity.AdminStatus;
 import com.lunchcatch.admin.repository.AdminRepository;
+import com.lunchcatch.auth.LoginAttemptLimiter;
 import com.lunchcatch.auth.Role;
 import com.lunchcatch.auth.exception.AuthErrorCode;
 import com.lunchcatch.auth.exception.AuthException;
+import com.lunchcatch.auth.exception.LoginLockedException;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,13 +28,14 @@ class AdminLoginServiceTest {
     private final PasswordEncoder encoder = mock(PasswordEncoder.class);
     private final AdminSessionService sessions = mock(AdminSessionService.class);
     private final AdminLoginAuditService audit = mock(AdminLoginAuditService.class);
+    private final LoginAttemptLimiter attempts = mock(LoginAttemptLimiter.class);
     private final AdminLoginRequest request = new AdminLoginRequest("admin01", "Freshman!2026");
     private AdminLoginService service;
 
     @BeforeEach
     void setUp() {
         when(encoder.encode(any())).thenReturn("dummy");
-        service = new AdminLoginService(admins, encoder, sessions, audit);
+        service = new AdminLoginService(admins, encoder, sessions, audit, attempts);
     }
 
     @ParameterizedTest
@@ -45,6 +48,16 @@ class AdminLoginServiceTest {
         when(sessions.issue(1L, "password-hash")).thenReturn(expected);
         assertThat(service.login(request)).isEqualTo(expected);
         verify(audit).record(1L, true);
+        verify(attempts).clear(Role.ADMIN, "admin01");
+    }
+
+    @Test
+    void 잠긴_계정은_비밀번호를_비교하지_않고_감사_저장소에_쓰지_않는다() {
+        when(admins.findByLoginId("admin01")).thenReturn(Optional.of(admin(Role.ADMIN)));
+        doThrow(new LoginLockedException(900)).when(attempts).acquire(Role.ADMIN, "admin01");
+        assertThatThrownBy(() -> service.login(request)).isInstanceOf(LoginLockedException.class);
+        verify(encoder, never()).matches(any(), any());
+        verifyNoInteractions(audit, sessions);
     }
 
     @Test
@@ -61,6 +74,7 @@ class AdminLoginServiceTest {
         failure(request);
         verify(audit).record(1L, false, 401);
         verifyNoInteractions(sessions);
+        verify(attempts, never()).clear(any(), any());
     }
 
     @Test
