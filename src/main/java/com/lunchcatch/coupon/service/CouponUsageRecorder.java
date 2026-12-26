@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 
 /*
  * 사용 처리한 쿠폰의 이력을 저장하고 사용 이벤트를 발행한다.
- * 핀 사용과 QR 사용이 함께 쓰며 쿠폰을 USED 로 바꾼 호출자의 트랜잭션 안에서 부른다.
+ * 쿠폰을 USED 로 바꾼 호출자의 트랜잭션 안에서 부른다.
  */
 @Component
 @RequiredArgsConstructor

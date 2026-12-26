@@ -4,32 +4,21 @@ import com.lunchcatch.auth.exception.AuthErrorCode;
 import com.lunchcatch.campaign.contract.CampaignQueryService;
 import com.lunchcatch.coupon.CouponQueryLimits;
 import com.lunchcatch.coupon.dto.CouponUsageHistoryResponse;
-import com.lunchcatch.coupon.dto.CouponUseRequest;
-import com.lunchcatch.coupon.dto.CouponUseResponse;
 import com.lunchcatch.coupon.dto.OwnerCouponDailyUsageResponse;
 import com.lunchcatch.coupon.dto.OwnerCouponSummaryResponse;
-import com.lunchcatch.coupon.entity.CouponEvent;
 import com.lunchcatch.coupon.entity.CouponUsageHistory;
-import com.lunchcatch.coupon.entity.MemberCoupon;
-import com.lunchcatch.coupon.entity.MemberCouponStatus;
 import com.lunchcatch.coupon.exception.CouponErrorCode;
 import com.lunchcatch.coupon.exception.CouponException;
 import com.lunchcatch.coupon.repository.CouponEventRepository;
 import com.lunchcatch.coupon.repository.CouponUsageHistoryRepository;
-import com.lunchcatch.coupon.repository.MemberCouponRepository.QrReference;
-import com.lunchcatch.coupon.repository.MemberCouponRepository;
 import com.lunchcatch.global.config.ClockConfig;
 import com.lunchcatch.global.exception.CommonErrorCode;
 import com.lunchcatch.global.response.CursorPageResponse;
 import com.lunchcatch.global.response.PageCursor;
 import com.lunchcatch.global.response.PageTokens;
-import com.lunchcatch.member.contract.MemberInfo;
-import com.lunchcatch.member.contract.MemberQueryService;
-import com.lunchcatch.member.contract.MemberStatus;
 import com.lunchcatch.owner.contract.OwnerAccountStatus;
 import com.lunchcatch.owner.contract.OwnerStatusQuery;
 import com.lunchcatch.store.contract.StoreQueryService;
-import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -39,7 +28,6 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -51,12 +39,8 @@ public class OwnerCouponService {
     private final OwnerStatusQuery ownerStatusQuery;
     private final CampaignQueryService campaignQueryService;
     private final CouponEventRepository couponEventRepository;
-    private final MemberCouponRepository memberCouponRepository;
     private final CouponUsageHistoryRepository couponUsageHistoryRepository;
-    private final MemberQueryService memberQueryService;
     private final StoreQueryService storeQueryService;
-    private final Clock clock;
-    private final CouponUsageRecorder couponUsageRecorder;
 
     public OwnerCouponSummaryResponse summary(Long ownerId, long campaignId, LocalDate from, LocalDate to) {
         if (campaignId <= 0 || from == null || to == null || from.isAfter(to)
@@ -135,63 +119,6 @@ public class OwnerCouponService {
         String nextPageToken = createNextPageToken(page, storeId, from, to, hasNext);
 
         return CursorPageResponse.of(items, nextPageToken);
-    }
-
-    /*
-     * 점주의 QR 사용 요청을 검증하고 쿠폰 상태와 사용 이력을 함께 확정한다.
-     * 사용한 마지막 토큰을 보존하여 같은 QR의 재시도와 교체된 QR을 구분한다.
-     */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
-    public CouponUseResponse redeem(Long ownerId, CouponUseRequest request) {
-        try {
-            // 1. 현재 점주 상태를 확인한 뒤 토큰으로 쿠폰 ID와 QR 버전만 조회한다.
-            checkOwner(ownerId);
-            QrReference reference = memberCouponRepository.findQrReference(request.qrToken())
-                    .orElseThrow(() -> new CouponException(CouponErrorCode.QR_NOT_VALID));
-            // 2. QR 갱신·삭제·사용이 같은 쿠폰 행 잠금으로 직렬화되도록 최신 상태를 읽는다.
-            MemberCoupon coupon = memberCouponRepository.findByIdForUpdate(reference.getId())
-                    .orElseThrow(() -> new CouponException(CouponErrorCode.QR_NOT_VALID));
-            CouponEvent event = couponEventRepository.findById(coupon.getCouponEventId())
-                    .orElseThrow(() -> new CouponException(CommonErrorCode.INTERNAL_ERROR));
-            if (!storeQueryService.canManageStore(ownerId, event.getStoreId())) {
-                throw new CouponException(CouponErrorCode.COUPON_ACCESS_DENIED);
-            }
-            // 3. 현재 매장 권한을 확인한 점주에게만 실제 사용한 QR의 재요청을 구분한다.
-            if (coupon.getStatus() == MemberCouponStatus.USED) {
-                coupon.validateQrToken(request.qrToken(), reference.getQrVersion());
-                throw new CouponException(CouponErrorCode.COUPON_ALREADY_USED);
-            }
-            checkMemberStatusActive(coupon);
-            // 4. 잠금 대기 후 현재 시각으로 유효 시간을 판정한다.
-            LocalDateTime now = LocalDateTime.now(clock.withZone(ClockConfig.ZONE)).truncatedTo(ChronoUnit.MICROS);
-            // 5. 쿠폰 스냅샷으로 메뉴 한 개의 할인액을 계산하고 쿠폰을 사용 처리한다.
-            int discount = event.calculateDiscount();
-            coupon.redeem(request.qrToken(), reference.getQrVersion(), now);
-            // 6. 사용 이력을 JPA로 저장하고 쿠폰 상태도 함께 반영하며 실패하면 둘 다 롤백한다.
-            return couponUsageRecorder.record(coupon, event, discount);
-        } catch (CouponException error) {
-            if (error.getErrorCode().getHttpStatus().is5xxServerError()) {
-                log.error("event=COUPON_USAGE_FAILED reason=DATA_INVALID ownerId={} errorCode={}", ownerId, error.getErrorCode().getCode());
-            } else {
-                log.info("event=COUPON_USAGE_FAILED ownerId={} errorCode={}", ownerId, error.getErrorCode().getCode());
-            }
-            throw error;
-        }
-    }
-
-    private void checkOwner(Long ownerId) {
-        if (ownerStatusQuery.findCurrentStatus(ownerId).orElse(null) != OwnerAccountStatus.ACTIVE) {
-            throw new CouponException(CouponErrorCode.OWNER_ACCOUNT_NOT_ALLOWED);
-        }
-    }
-
-    private void checkMemberStatusActive(MemberCoupon coupon) {
-        MemberInfo memberInfo = memberQueryService.findById(coupon.getMemberId())
-                .orElseThrow(() -> new CouponException(CouponErrorCode.MEMBER_ACCOUNT_NOT_ALLOWED));
-
-        if (memberInfo.status() != MemberStatus.ACTIVE) {
-            throw new CouponException(CouponErrorCode.MEMBER_ACCOUNT_NOT_ALLOWED);
-        }
     }
 
     private void validateActiveOwner(Long ownerId) {

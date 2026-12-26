@@ -649,6 +649,13 @@ class CouponCommandServiceTest {
         }
 
         @Test
+        void 전체_메뉴_정률은_사용하지_않고_서버_오류로_거절한다() {
+            ReflectionTestUtils.setField(event, "discountType", DiscountType.PERCENT);
+            assertRejected(PIN, CommonErrorCode.INTERNAL_ERROR);
+            assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.ISSUED);
+        }
+
+        @Test
         void 핀_조회_실패를_핀_불일치로_바꾸지_않는다() {
             var failure = new IllegalStateException("campaign not found");
             when(campaigns.matchesCouponPin(91L, PIN)).thenThrow(failure);

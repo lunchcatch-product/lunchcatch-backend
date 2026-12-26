@@ -14,7 +14,6 @@ public class CouponSecurityConfig {
 
     private static final String OWNER_USAGE_PATH = "/v1/owner/stores/{storeId}/coupon-usages";
     private static final String OWNER_DAILY_USAGE_PATH = "/v1/owner/stores/{storeId}/coupon-usages/daily";
-    private static final String OWNER_REDEEM_PATH = "/v1/owner/coupon-usages";
     private static final String OWNER_SUMMARY_PATH = "/v1/owner/campaigns/{campaignId}/coupons/summary";
     private static final String EVENT_STATUS_PATH = "/v1/coupon-events:getStatus";
 
@@ -23,7 +22,6 @@ public class CouponSecurityConfig {
             EVENT_STATUS_PATH,
             OWNER_USAGE_PATH,
             OWNER_DAILY_USAGE_PATH,
-            OWNER_REDEEM_PATH,
             OWNER_SUMMARY_PATH
     };
 
@@ -52,7 +50,6 @@ public class CouponSecurityConfig {
                         .requestMatchers(HttpMethod.GET, OWNER_USAGE_PATH).hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, OWNER_DAILY_USAGE_PATH).hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, OWNER_SUMMARY_PATH).hasRole("OWNER")
-                        .requestMatchers(HttpMethod.POST, OWNER_REDEEM_PATH).hasRole("OWNER")
                         .requestMatchers(HttpMethod.POST, QR_PATH, REDEEM_PATH, EVENT_STATUS_PATH, LIST_PATH)
                         .hasRole("MEMBER")
                         .anyRequest().denyAll())
