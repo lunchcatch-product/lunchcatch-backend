@@ -11,11 +11,12 @@ import static org.mockito.Mockito.when;
 
 import com.lunchcatch.coupon.exception.CouponErrorCode;
 import com.lunchcatch.coupon.exception.CouponPinRateLimitedException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.RedisConnectionFailureException;
@@ -30,13 +31,21 @@ class CouponPinRateLimiterTest {
     private static final String KEY = CouponPinRateLimiter.KEY_PREFIX + MEMBER_ID;
 
     @Mock StringRedisTemplate redisTemplate;
-    @InjectMocks CouponPinRateLimiter rateLimiter;
+
+    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+    private CouponPinRateLimiter rateLimiter;
+
+    @BeforeEach
+    void setUp() {
+        rateLimiter = new CouponPinRateLimiter(redisTemplate, meterRegistry);
+    }
 
     @Test
     void 다섯번째까지는_통과한다() {
         when(redisTemplate.execute(any(RedisScript.class), eq(List.of(KEY)), eq("300000"))).thenReturn(5L);
 
         assertThatCode(() -> rateLimiter.checkLimit(MEMBER_ID, COUPON_ID)).doesNotThrowAnyException();
+        assertThat(bypassedCount()).isZero();
     }
 
     @Test
@@ -72,10 +81,15 @@ class CouponPinRateLimiterTest {
     }
 
     @Test
-    void Redis가_멈추면_세지_못한_채_통과시킨다() {
+    void Redis가_멈추면_통과시키고_그_횟수를_센다() {
         when(redisTemplate.execute(any(RedisScript.class), anyList(), anyString()))
                 .thenThrow(new RedisConnectionFailureException("down"));
 
         assertThatCode(() -> rateLimiter.checkLimit(MEMBER_ID, COUPON_ID)).doesNotThrowAnyException();
+        assertThat(bypassedCount()).isEqualTo(1);
+    }
+
+    private double bypassedCount() {
+        return meterRegistry.get(CouponPinRateLimiter.METRIC).tag("result", "bypassed").counter().count();
     }
 }
