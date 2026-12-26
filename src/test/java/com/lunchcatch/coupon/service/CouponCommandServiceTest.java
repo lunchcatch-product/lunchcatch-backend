@@ -91,8 +91,6 @@ class CouponCommandServiceTest {
     private static final Long MEMBER_ID = 17L;
     private static final Long COUPON_ID = 1001L;
     private static final LocalDate ISSUE_DATE = LocalDate.of(2026, 10, 10);
-    private static final LocalDateTime QR_EXPIRES_AT = LocalDateTime.of(2026, 10, 11, 12, 1);
-    private static final UUID QR_TOKEN = UUID.randomUUID();
 
     @Mock MemberCouponRepository memberCouponRepository;
     @Mock CouponDailyLimitRepository couponDailyLimitRepository;
@@ -387,7 +385,7 @@ class CouponCommandServiceTest {
 
     @ParameterizedTest
     @EnumSource(value = MemberCouponStatus.class, names = {"ISSUED", "EXPIRED"})
-    void 미사용과_만료_쿠폰을_삭제하고_QR_무효화와_발급_횟수_차감을_반영한다(MemberCouponStatus status) {
+    void 미사용과_만료_쿠폰을_삭제하고_발급_횟수_차감을_반영한다(MemberCouponStatus status) {
         MemberCoupon coupon = coupon(status);
         CouponDailyLimit dailyLimit = dailyLimit(3);
         when(memberCouponRepository.findByIdAndMemberId(COUPON_ID, MEMBER_ID)).thenReturn(Optional.of(coupon));
@@ -397,9 +395,6 @@ class CouponCommandServiceTest {
         service.deleteCoupon(MEMBER_ID, COUPON_ID);
 
         assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.REMOVED);
-        assertThat(coupon.getQrVersion()).isEqualTo(4);
-        assertThat(coupon.getQrToken()).isNull();
-        assertThat(coupon.getQrExpiresAt()).isNull();
         assertThat(dailyLimit.getIssuedCount()).isEqualTo(2);
         assertThat(logs.list).isEmpty();
     }
@@ -416,9 +411,6 @@ class CouponCommandServiceTest {
         service.deleteCoupon(MEMBER_ID, COUPON_ID);
 
         assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.REMOVED);
-        assertThat(coupon.getQrVersion()).isEqualTo(4);
-        assertThat(coupon.getQrToken()).isNull();
-        assertThat(coupon.getQrExpiresAt()).isNull();
         assertThat(dailyLimit.getIssuedCount()).isEqualTo(1);
         assertThat(logs.list).isEmpty();
     }
@@ -448,20 +440,16 @@ class CouponCommandServiceTest {
         service.deleteCoupon(MEMBER_ID, COUPON_ID);
 
         assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.REMOVED);
-        assertThat(coupon.getQrToken()).isNull();
     }
 
     @Test
-    void 사용_완료_쿠폰은_상태와_QR을_변경하지_않고_삭제를_거절한다() {
+    void 사용_완료_쿠폰은_상태를_변경하지_않고_삭제를_거절한다() {
         MemberCoupon coupon = coupon(MemberCouponStatus.USED);
         when(memberCouponRepository.findByIdAndMemberId(COUPON_ID, MEMBER_ID)).thenReturn(Optional.of(coupon));
 
         assertError(CouponErrorCode.COUPON_ALREADY_USED);
 
         assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.USED);
-        assertThat(coupon.getQrVersion()).isEqualTo(3);
-        assertThat(coupon.getQrToken()).isEqualTo(QR_TOKEN);
-        assertThat(coupon.getQrExpiresAt()).isEqualTo(QR_EXPIRES_AT);
         assertDeletionFailure("COUPON-012");
     }
 
@@ -519,13 +507,10 @@ class CouponCommandServiceTest {
                         exception -> assertThat(exception.getErrorCode()).isEqualTo(errorCode));
     }
 
-    // 삭제 요청에 사용할 쿠폰 상태와 기존 QR 정보를 구성한다.
+    // 삭제 요청에 사용할 쿠폰 상태를 구성한다.
     private MemberCoupon coupon(MemberCouponStatus status) {
         MemberCoupon coupon = BeanUtils.instantiateClass(MemberCoupon.class);
         ReflectionTestUtils.setField(coupon, "status", status);
-        ReflectionTestUtils.setField(coupon, "qrVersion", 3);
-        ReflectionTestUtils.setField(coupon, "qrToken", QR_TOKEN);
-        ReflectionTestUtils.setField(coupon, "qrExpiresAt", QR_EXPIRES_AT);
         ReflectionTestUtils.setField(coupon, "createdAt", ISSUE_DATE.atTime(12, 0));
         return coupon;
     }

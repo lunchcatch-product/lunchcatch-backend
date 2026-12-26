@@ -2682,9 +2682,9 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     .setParameter("startAt", useTime.minusHours(1)).setParameter("endAt", useTime.plusHours(1))
                     .setParameter("storeId", storeId).setParameter("useTime", useTime).executeUpdate();
             entityManager.createNativeQuery("""
-                    INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code, qr_version,
+                    INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code,
                             status, usable_start_at, usable_end_at, created_at, updated_at)
-                    VALUES (:id, :id, 17, :code, 0, 'USED', :startAt, :endAt, :useTime, :useTime)
+                    VALUES (:id, :id, 17, :code, 'USED', :startAt, :endAt, :useTime, :useTime)
                     """).setParameter("id", id).setParameter("code", UUID.randomUUID())
                     .setParameter("startAt", useTime.minusHours(1)).setParameter("endAt", useTime.plusHours(1))
                     .setParameter("useTime", useTime).executeUpdate();
@@ -2897,9 +2897,9 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     .setParameter("start", start).setParameter("end", end).setParameter("issueTime", issueTime)
                     .executeUpdate();
             entityManager.createNativeQuery("""
-                    INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code, qr_version,
+                    INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code,
                             status, usable_start_at, usable_end_at, created_at, updated_at)
-                    VALUES (:id, :id, :memberId, :code, 0, :state, :start, :end, :issueTime, :issueTime)
+                    VALUES (:id, :id, :memberId, :code, :state, :start, :end, :issueTime, :issueTime)
                     """).setParameter("id", id).setParameter("memberId", memberId)
                     .setParameter("code", UUID.randomUUID()).setParameter("state", state)
                     .setParameter("start", start).setParameter("end", end).setParameter("issueTime", issueTime)
@@ -3018,9 +3018,9 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     """, id, id, menuPrice, menuPrice / 2);
             jdbcTemplate.update("""
                     INSERT INTO member_coupon
-                        (member_coupon_id, coupon_event_id, member_id, coupon_code, qr_version, status,
+                        (member_coupon_id, coupon_event_id, member_id, coupon_code, status,
                          usable_start_at, usable_end_at, created_at, updated_at)
-                    VALUES (?, ?, ?, UNHEX(LPAD(HEX(?), 32, '0')), 0, ?,
+                    VALUES (?, ?, ?, UNHEX(LPAD(HEX(?), 32, '0')), ?,
                             '2026-10-09 11:00:00', '2026-10-09 13:00:00',
                             '2026-10-09 11:00:00', '2026-10-09 11:00:00')
                     """, id, id, memberId, id, status);
@@ -3141,11 +3141,11 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     """, NOW.minusHours(1), NOW.plusHours(2), NOW, NOW);
             jdbcTemplate.update("""
                     INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code,
-                            qr_version, qr_token, qr_expires_at, status, usable_start_at, usable_end_at,
+                            status, usable_start_at, usable_end_at,
                             created_at, updated_at)
-                    VALUES (1001, 81, 17, UNHEX('00112233445566778899AABBCCDDEEFF'), 3,
-                            UNHEX('FFEEDDCCBBAA99887766554433221100'), ?, 'ISSUED', ?, ?, ?, ?)
-                    """, NOW.plusMinutes(1), NOW.minusHours(1), NOW.plusHours(2), NOW.minusMinutes(90), NOW);
+                    VALUES (1001, 81, 17, UNHEX('00112233445566778899AABBCCDDEEFF'),
+                            'ISSUED', ?, ?, ?, ?)
+                    """, NOW.minusHours(1), NOW.plusHours(2), NOW.minusMinutes(90), NOW);
             jdbcTemplate.update("""
                     INSERT INTO coupon_daily_limit (member_id, business_date, issued_count, created_at, updated_at)
                     VALUES (17, ?, 1, ?, ?)
@@ -3162,7 +3162,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         }
 
         @Test
-        void 본인_쿠폰의_스냅샷과_한국_시각을_반환하고_내부_식별자와_QR은_노출하지_않는다() throws Exception {
+        void 본인_쿠폰의_스냅샷과_한국_시각을_반환하고_내부_식별자는_노출하지_않는다() throws Exception {
             Map<String, Object> before = findCoupon();
 
             mockMvc.perform(get(PATH).with(user(MEMBER)))
@@ -3178,8 +3178,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                               "usableEndTime":"2026-10-10T14:00:00+09:00","useTime":null,"discountAmount":null
                             }}
                             """))
-                    .andExpect(jsonPath("$.data.eventId").doesNotExist())
-                    .andExpect(jsonPath("$.data.qrToken").doesNotExist());
+                    .andExpect(jsonPath("$.data.eventId").doesNotExist());
 
             assertThat(findCoupon()).usingRecursiveComparison().isEqualTo(before);
         }
@@ -3197,7 +3196,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         }
 
         @Test
-        void 만료를_저장해도_QR과_발급_횟수와_재고와_사용_이력은_유지한다() throws Exception {
+        void 만료를_저장해도_발급_횟수와_재고와_사용_이력은_유지한다() throws Exception {
             setTime(Instant.parse("2026-10-10T05:00:00Z"));
             Map<String, Object> before = findCoupon();
             var limitBefore = jdbcTemplate.queryForList("SELECT * FROM coupon_daily_limit");
@@ -3396,7 +3395,6 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
             }
 
             assertThat(findCoupon().get("status")).isEqualTo("REMOVED");
-            assertThat(findCoupon().get("qr_token")).isNull();
         }
 
         @Nested
@@ -3404,7 +3402,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         class ListMutationQuery {
 
             @Test
-            void 만료_저장은_QR과_발급_횟수와_재고와_사용_이력을_보존한다() throws Exception {
+            void 만료_저장은_발급_횟수와_재고와_사용_이력을_보존한다() throws Exception {
                 setTime(Instant.parse("2026-10-10T05:00:00Z"));
                 Map<String, Object> before = findCoupon();
                 var limit = jdbcTemplate.queryForList("SELECT * FROM coupon_daily_limit");
@@ -3575,11 +3573,11 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     """, NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
             jdbcTemplate.update("""
                     INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code,
-                            qr_version, qr_token, qr_expires_at, status, usable_start_at, usable_end_at,
+                            status, usable_start_at, usable_end_at,
                             created_at, updated_at)
-                    VALUES (1001, 81, 17, UNHEX('00112233445566778899AABBCCDDEEFF'), 3,
-                            UNHEX('FFEEDDCCBBAA99887766554433221100'), ?, 'ISSUED', ?, ?, ?, ?)
-                    """, NOW.plusMinutes(1), NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
+                    VALUES (1001, 81, 17, UNHEX('00112233445566778899AABBCCDDEEFF'),
+                            'ISSUED', ?, ?, ?, ?)
+                    """, NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
             jdbcTemplate.update("""
                     INSERT INTO coupon_daily_limit (member_id, business_date, issued_count, created_at, updated_at)
                     VALUES (17, ?, 1, ?, ?)
@@ -3597,7 +3595,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
 
         @ParameterizedTest
         @EnumSource(value = MemberCouponStatus.class, names = {"ISSUED", "EXPIRED"})
-        void 삭제는_204를_반환하고_발급_횟수를_차감하며_QR을_무효화한다(MemberCouponStatus state)
+        void 삭제는_204를_반환하고_발급_횟수를_차감한다(MemberCouponStatus state)
                 throws Exception {
             jdbcTemplate.update("UPDATE member_coupon SET status = ? WHERE member_coupon_id = 1001", state.name());
             Map<String, Object> before = findCoupon();
@@ -3608,11 +3606,8 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
 
             Map<String, Object> coupon = findCoupon();
             assertThat(coupon.get("status")).isEqualTo("REMOVED");
-            assertThat(coupon.get("qr_version")).isEqualTo(4);
-            assertThat(coupon.get("qr_token")).isNull();
-            assertThat(coupon.get("qr_expires_at")).isNull();
             assertThat(coupon).usingRecursiveComparison()
-                    .ignoringFields("status", "qr_version", "qr_token", "qr_expires_at", "updated_at")
+                    .ignoringFields("status", "updated_at")
                     .isEqualTo(before);
             assertThat(jdbcTemplate.queryForList("SELECT * FROM coupon_inventory"))
                     .usingRecursiveComparison().isEqualTo(inventoryBefore);
@@ -3636,7 +3631,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         }
 
         @Test
-        void 사용_완료_쿠폰은_409를_반환하고_사용_이력과_QR을_변경하지_않는다() throws Exception {
+        void 사용_완료_쿠폰은_409를_반환하고_사용_이력을_변경하지_않는다() throws Exception {
             jdbcTemplate.update("UPDATE member_coupon SET status = 'USED' WHERE member_coupon_id = 1001");
             jdbcTemplate.update("""
                     INSERT INTO coupon_usage_history (member_coupon_id, store_id, discount_amount, created_at, updated_at)
@@ -3710,9 +3705,6 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
 
             Map<String, Object> coupon = findCoupon();
             assertThat(coupon.get("status")).isEqualTo("REMOVED");
-            assertThat(coupon.get("qr_version")).isEqualTo(4);
-            assertThat(coupon.get("qr_token")).isNull();
-            assertThat(coupon.get("qr_expires_at")).isNull();
             assertThat(findIssuedCount()).isEqualTo(1);
         }
 
@@ -3727,8 +3719,8 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     """, NOW.toLocalDate(), NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
             jdbcTemplate.update("""
                     INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code,
-                            qr_version, status, usable_start_at, usable_end_at, created_at, updated_at)
-                    VALUES (1002, 82, 17, UNHEX('11112233445566778899AABBCCDDEEFF'), 0, 'ISSUED', ?, ?, ?, ?)
+                            status, usable_start_at, usable_end_at, created_at, updated_at)
+                    VALUES (1002, 82, 17, UNHEX('11112233445566778899AABBCCDDEEFF'), 'ISSUED', ?, ?, ?, ?)
                     """, NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
 
             deleteConcurrently(1002L,
@@ -3805,7 +3797,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         }
 
         @Test
-        void 쿠폰_저장이_실패하면_횟수_차감과_상태와_QR_변경을_함께_롤백한다() throws Exception {
+        void 쿠폰_저장이_실패하면_횟수_차감과_상태_변경을_함께_롤백한다() throws Exception {
             Map<String, Object> before = findCoupon();
             var limitBefore = jdbcTemplate.queryForList("SELECT * FROM coupon_daily_limit");
             jdbcTemplate.execute("""
@@ -3832,7 +3824,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         }
 
         @Test
-        void 횟수_저장이_실패해도_쿠폰_상태와_QR과_횟수_차감을_함께_롤백한다() throws Exception {
+        void 횟수_저장이_실패해도_쿠폰_상태와_횟수_차감을_함께_롤백한다() throws Exception {
             Map<String, Object> before = findCoupon();
             var limitBefore = jdbcTemplate.queryForList("SELECT * FROM coupon_daily_limit");
             jdbcTemplate.execute("""
@@ -3850,7 +3842,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
             }
         }
 
-        // 삭제 전후의 상태와 QR 정보를 비교할 회원 쿠폰을 DB에서 조회한다.
+        // 삭제 전후의 상태를 비교할 회원 쿠폰을 DB에서 조회한다.
         private Map<String, Object> findCoupon() {
             return jdbcTemplate.queryForMap("SELECT * FROM member_coupon WHERE member_coupon_id = 1001");
         }
@@ -3894,9 +3886,9 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
             insertInventory(3, "ISSUED");
             jdbcTemplate.update("""
                     INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code,
-                            qr_version, status, usable_start_at, usable_end_at, created_at, updated_at)
-                    VALUES (1001, 501, 17, UNHEX(LPAD('1001', 32, '0')), 0, 'REMOVED', ?, ?, ?, ?),
-                           (1002, 502, 18, UNHEX(LPAD('1002', 32, '0')), 0, 'ISSUED', ?, ?, ?, ?)
+                            status, usable_start_at, usable_end_at, created_at, updated_at)
+                    VALUES (1001, 501, 17, UNHEX(LPAD('1001', 32, '0')), 'REMOVED', ?, ?, ?, ?),
+                           (1002, 502, 18, UNHEX(LPAD('1002', 32, '0')), 'ISSUED', ?, ?, ?, ?)
                     """, NOW, NOW.plusHours(3), NOW, NOW, NOW, NOW.plusHours(3), NOW, NOW);
             jdbcTemplate.update("""
                     INSERT INTO coupon_daily_limit (member_id, business_date, issued_count, created_at, updated_at)
