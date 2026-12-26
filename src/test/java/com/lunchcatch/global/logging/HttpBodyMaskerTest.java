@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class HttpBodyMaskerTest {
@@ -92,6 +93,7 @@ class HttpBodyMaskerTest {
     }
 
     @ParameterizedTest
+    @NullSource
     @ValueSource(strings = {FORM, "text/plain", "text/html"})
     void JSON이_아니면_Content_Type과_관계없이_폼처럼_키로_가린다(String contentType) {
         assertThat(mask("memo=1&password=SECRET", contentType)).isEqualTo("memo=1&password=" + MASKED);

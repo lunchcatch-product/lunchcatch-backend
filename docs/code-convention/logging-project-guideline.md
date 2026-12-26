@@ -62,6 +62,24 @@
 * `LOG-7-13` 메시지에 민감한 값이 들어가는 외부 예외를 스택 대신 `FailureLogDetails` 의 원인 정보로 남겼는가
   근거: 6.4절의 목록. 원인 체인 안에 그 예외가 있어도 같다. 강제: 없다. 리뷰가 본다
 
+### 요청과 응답 DTO 에 필드를 더할 때 (`LOG-7-08`)
+
+실패한 요청의 바디를 로그에 남길 때 민감한 값을 JSON 키의 이름으로 가린다. DB 컬럼의 이름과는 관계없다.
+
+**이름을 짓는 방법**
+* 민감한 값의 이름은 `password`, `token`, `phone`, `address` 처럼 줄이지 않고 쓴다. `pwd`, `tel` 은 마스킹과 테스트가 모두 놓친다.
+* DTO 는 `dto` 패키지에 두거나 이름을 `Request`, `Response`, `Payload` 로 끝낸다. 그 밖의 클래스는 `SensitiveDtoFieldTest` 가 검사하지 않는다.
+
+**`SensitiveDtoFieldTest` 가 실패했을 때**
+
+| 값 | 고칠 곳 |
+|---|---|
+| 민감하다 | `application.yml` 의 `app.logging.sensitive-keys.extra`, [로그 설계](../observability/로그_설계.md) 6.1절의 키 표, `HttpBodyLoggingFilterTest` 의 키 목록에 더한다 |
+| 공개해도 된다 | `SensitiveDtoFieldTest` 의 `REVIEWED` 에 이유와 함께 더한다 |
+
+`password`, `token`, `secret`, `address` 로 끝나는 키는 설정에 적지 않아도 가려진다. `storeAddress` 처럼 로그에서
+봐야 하는 값은 `app.logging.sensitive-keys.excluded` 에 더한다.
+
 ## 4. 외부 클라이언트, 감사 기록, 로그 테스트
 
 점검 항목

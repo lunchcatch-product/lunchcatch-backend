@@ -42,20 +42,24 @@ class SensitiveDtoFieldTest {
             entry("storename", "가게 이름은 공개 정보다"),
             entry("targetmenuname", "메뉴 이름은 공개 정보다"));
 
-    private final SensitiveKeys keys = new SensitiveKeys(SensitiveKeysFixture.fromApplicationYml());
-
     @Test
     void 민감해_보이는_필드는_가려지거나_검토를_마쳤다() {
-        assertThat(violations(new ClassFileImporter()
+        SensitiveKeys keys = new SensitiveKeys(SensitiveKeysFixture.fromApplicationYml());
+
+        assertThat(violations(keys, new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
                 .importPackages("com.lunchcatch").stream().filter(SensitiveDtoFieldTest::isBody)))
                 .as("민감하면 app.logging.sensitive-keys.extra 에, 아니면 REVIEWED 에 이유와 함께 더한다")
                 .isEmpty();
     }
 
+    // 운영 설정에 cardNumber 가 더해져도 깨지지 않게 고정한 키로 본다.
     @Test
     void 검토하지_않은_민감해_보이는_필드를_찾아낸다() {
-        assertThat(violations(new ClassFileImporter().importClasses(SampleRequest.class).stream()))
+        SensitiveKeys keys = new SensitiveKeys(
+                new SensitiveKeysProperties(List.of("password"), List.of(), List.of(), List.of()));
+
+        assertThat(violations(keys, new ClassFileImporter().importClasses(SampleRequest.class).stream()))
                 .containsExactly("SampleRequest.cardNumber", "SampleRequest.resident_no");
     }
 
@@ -63,7 +67,7 @@ class SensitiveDtoFieldTest {
             String cardNumber, @JsonProperty("resident_no") String number, String password, String nickname) {
     }
 
-    private List<String> violations(Stream<JavaClass> classes) {
+    private static List<String> violations(SensitiveKeys keys, Stream<JavaClass> classes) {
         return classes.flatMap(type -> type.getFields().stream())
                 .filter(field -> !field.getModifiers().contains(JavaModifier.STATIC))
                 .filter(field -> {
