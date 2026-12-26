@@ -265,6 +265,22 @@ springdoc:
 app:
   cors:
     allowed-origins: "${CORS_ALLOWED_ORIGINS:http://localhost:5173}"
+  logging:
+    # 요청과 응답 바디 로그에서 값을 가릴 키다. 접미사와 기본 키는 SensitiveKeysProperties 가 갖는다.
+    sensitive-keys:
+      extra:
+        - businessNumber
+        - businessRegistrationNumber
+        - couponPin
+        - fid
+        - kakaoUserId
+        - locationNickname
+        - providerUserId
+        - representativeName
+        - sub
+        - user_id
+      excluded:
+        - nickname
 
 coupon:
   daily-limit: "${COUPON_DAILY_LIMIT:3}"

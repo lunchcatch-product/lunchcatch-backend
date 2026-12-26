@@ -58,9 +58,27 @@
   근거: 4장. 개인정보를 가리는 유일한 유틸이다. 강제: 없다. 리뷰가 본다
 * `LOG-7-08` 요청이나 응답에 넣은 새 민감 필드가 접미사 규칙에 걸리지 않으면 `app.logging.sensitive-keys.extra` 와 6.1절의 키 표에 더했는가
   근거: 6.1절, 6.2절. 강제: 부분적이다. `HttpBodyLoggingFilterTest` 의 민감 키 테스트는 테스트에 적힌 키 목록만 검사한다.
-  설정과 그 목록에 함께 빠뜨린 키는 통과한다
+  함께 빠뜨린 필드는 `SensitiveDtoFieldTest` 가 이름을 보고 잡는다. 이름이 민감해 보이지 않으면 통과한다
 * `LOG-7-13` 메시지에 민감한 값이 들어가는 외부 예외를 스택 대신 `FailureLogDetails` 의 원인 정보로 남겼는가
   근거: 6.4절의 목록. 원인 체인 안에 그 예외가 있어도 같다. 강제: 없다. 리뷰가 본다
+
+### 요청과 응답 DTO 에 필드를 더할 때 (`LOG-7-08`)
+
+실패한 요청의 바디를 로그에 남길 때 민감한 값을 JSON 키의 이름으로 가린다. DB 컬럼의 이름과는 관계없다.
+
+**이름을 짓는 방법**
+* 민감한 값의 이름은 `password`, `token`, `phone`, `address` 처럼 줄이지 않고 쓴다. `pwd`, `tel` 은 마스킹과 테스트가 모두 놓친다.
+* DTO 는 `dto` 패키지에 두거나 이름을 `Request`, `Response`, `Payload` 로 끝낸다. 그 밖의 클래스는 `SensitiveDtoFieldTest` 가 검사하지 않는다.
+
+**`SensitiveDtoFieldTest` 가 실패했을 때**
+
+| 값 | 고칠 곳 |
+|---|---|
+| 민감하다 | `application.yml` 의 `app.logging.sensitive-keys.extra`, [로그 설계](../observability/로그_설계.md) 6.1절의 키 표, `HttpBodyLoggingFilterTest` 의 키 목록에 더한다 |
+| 공개해도 된다 | `SensitiveDtoFieldTest` 의 `REVIEWED` 에 이유와 함께 더한다 |
+
+`password`, `token`, `secret`, `address` 로 끝나는 키는 설정에 적지 않아도 가려진다. `storeAddress` 처럼 로그에서
+봐야 하는 값은 `app.logging.sensitive-keys.excluded` 에 더한다.
 
 ## 4. 외부 클라이언트, 감사 기록, 로그 테스트
 
@@ -84,7 +102,7 @@
 | `LOG-5-02`, `LOG-5-04`, `LOG-8-06` | 어느 거절이 예상된 것이고 정상 운영에서 대량으로 나오는지는 업무의 판단이다 |
 | `LOG-6-01` | 로그 호출이 트랜잭션 안에 있는지는 호출 위치만으로 가려지지 않는다 |
 | `LOG-7-03` | 어느 값이 개인정보인지는 값의 뜻을 알아야 가려진다 |
-| `LOG-7-08` | 테스트는 적힌 키 목록만 본다. 새 필드가 민감한지는 사람이 정한다 |
+| `LOG-7-08` | 테스트는 적힌 키 목록과 필드 이름만 본다. 새 필드가 민감한지는 사람이 정한다 |
 | `LOG-8-05`, `LOG-8-07`, `LOG-8-09`, `LOG-8-11` | 장치를 우회하는 호출을 막는 빌드 규칙이 없다 |
 
 ## 관련 문서

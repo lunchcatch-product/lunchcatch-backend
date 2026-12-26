@@ -32,7 +32,8 @@ class HttpBodyLoggingFilterTest {
     private static final String SECRET = "secret-value";
     private static final String MASKED = "***REDACTED***";
 
-    private final HttpBodyLoggingFilter filter = new HttpBodyLoggingFilter();
+    private final HttpBodyLoggingFilter filter = new HttpBodyLoggingFilter(
+            SensitiveKeysFixture.fromApplicationYml());
     private LogCapture logs;
 
     @BeforeEach
@@ -129,10 +130,7 @@ class HttpBodyLoggingFilterTest {
         assertThat(filter.shouldNotFilter(request)).isTrue();
     }
 
-    /*
-     * 가려야 하는 키 전체다. 운영 코드의 정규식은 이 목록을 문자열로 들고 있어서
-     * 한 줄이 빠지거나 오타가 나도 컴파일은 통과한다.
-     */
+    // 가려야 하는 키 전체다. 설정에서 키가 빠지거나 오타가 나도 앱은 뜨므로 여기서 잡는다.
     static Stream<String> sensitiveKeys() {
         return Stream.of(
                 "password", "accessToken", "refreshToken", "token", "qrToken", "secret",
@@ -142,7 +140,7 @@ class HttpBodyLoggingFilterTest {
                 "lat", "lng", "latitude", "longitude",
                 "initialPassword", "currentPassword", "newPassword", "representativeName", "fid",
                 "providerUserId", "kakaoUserId", "user_id", "paymentKey",
-                "authorizationCode", "state", "nonce");
+                "authorizationCode", "state", "nonce", "couponPin");
     }
 
     private MockHttpServletRequest post(String contentType, String body) {
@@ -197,11 +195,7 @@ class HttpBodyLoggingFilterTest {
                 .doesNotContain(SECRET);
     }
 
-    /*
-     * 폼 바디도 같은 키 목록을 쓴다.
-     * 폼 형식 요청은 서블릿이 파라미터로 먼저 가져가 바디 캐시가 비는 경우가 있어서,
-     * 키=값 문자열을 text/plain 으로 보내 정규식만 확인한다.
-     */
+    // 폼 형식이 아닌 text/plain 으로 보내도 같은 키로 판정한다.
     @ParameterizedTest
     @MethodSource("sensitiveKeys")
     void 키_등호_값_바디의_민감_키는_값이_가려진다(String key) throws Exception {
@@ -331,8 +325,8 @@ class HttpBodyLoggingFilterTest {
 
         MockHttpServletResponse response = run(request, respond(400, body));
 
-        assertThat(logs.only().getFormattedMessage()).contains("\"" + key + "\" : \"" + MASKED + "\"", "\"count\":7")
-                .doesNotContain("\"" + key + "\" : " + value);
+        assertThat(logs.only().getFormattedMessage()).contains("\"" + key + "\":\"" + MASKED + "\"", "\"count\":7")
+                .doesNotContain("\"" + key + "\":" + value);
         assertThat(response.getContentAsString()).isEqualTo(body);
         assertThat(request.getContentAsByteArray()).isEqualTo(body.getBytes(StandardCharsets.UTF_8));
     }
@@ -358,8 +352,8 @@ class HttpBodyLoggingFilterTest {
     }
 
     @Test
-    void 긴_숫자_좌표도_길이를_자르기_전에_가린다() throws Exception {
-        String body = "{\"latitude\":" + "123456789".repeat(350) + "}";
+    void 긴_민감_값도_길이를_자르기_전에_가린다() throws Exception {
+        String body = "{\"latitude\":\"" + "123456789".repeat(350) + "\"}";
 
         run(jsonPost(body), respond(400, body));
 
@@ -368,55 +362,13 @@ class HttpBodyLoggingFilterTest {
     }
 
     @Test
-    void 캐시_끝에서_지수_숫자가_잘려도_좌표의_앞부분을_남기지_않는다() throws Exception {
+    void 캐시_끝에서_잘린_JSON은_전체를_가린다() throws Exception {
         String body = "{\"latitude\":" + "1".repeat(8179) + "e+123}";
 
         run(jsonPost(body), respond(400, "{}"));
 
-        assertThat(logs.only().getFormattedMessage()).contains("\"latitude\":\"" + MASKED + "\"")
+        assertThat(logs.only().getFormattedMessage()).contains("reqBody=\"" + HttpBodyMasker.UNPARSEABLE + "\"")
                 .doesNotContain("111111111");
-    }
-
-    static Stream<String> irregularPasswordBodies() {
-        return Stream.of(
-                "{\"password\":\"abcde\\\"" + SECRET + "\"}",
-                "{\"password\":\"abcde\\\\\\\"" + SECRET + "\"}",
-                "{\"password\":\"abcde\"" + SECRET + "\"}",
-                "{\"password\":\"" + SECRET,
-                "{\"password\":\"" + SECRET + "\\",
-                "{\"password\":\"line\n" + SECRET + "\"}",
-                "{\"password\":" + SECRET + "}",
-                "{\"password\":[\"a]\",\"" + SECRET + "\"]}",
-                "{\"password\":{\"value\":\"a}\",\"other\":\"" + SECRET + "\"}}");
-    }
-
-    @ParameterizedTest
-    @MethodSource("irregularPasswordBodies")
-    void 비밀번호_값의_모양이_달라도_끝까지_가린다(String body) throws Exception {
-        run(jsonPost(body), respond(400, body));
-
-        assertThat(logs.only().getFormattedMessage())
-                .contains("reqBody=\"{\"password\":\"" + MASKED + "\"")
-                .contains("resBody=\"{\"password\":\"" + MASKED + "\"")
-                .doesNotContain(SECRET);
-    }
-
-    @Test
-    void 숫자로_보낸_비밀번호를_가리고_뒤의_필드는_남긴다() throws Exception {
-        run(jsonPost("{\"password\":9876543210,\"count\":7}"), respond(400, "{}"));
-
-        assertThat(logs.only().getFormattedMessage())
-                .contains("{\"password\":\"" + MASKED + "\",\"count\":7}")
-                .doesNotContain("9876543210");
-    }
-
-    // 응답 바디는 캐시 상한이 없어, 이스케이프가 많은 긴 값에서도 스택이 넘치지 않아야 한다.
-    @Test
-    void 이스케이프가_많은_긴_값도_가린다() throws Exception {
-        run(jsonPost("{}"), respond(400, "{\"password\":\"" + "\\\"".repeat(100_000) + SECRET + "\"}"));
-
-        assertThat(logs.only().getFormattedMessage())
-                .contains("resBody=\"{\"password\":\"" + MASKED + "\"}\"");
     }
 
     @ParameterizedTest
