@@ -161,6 +161,7 @@
 | AUTH-005 | 모든 인증 필요 경로 (AT 없음/만료/위조), 어느 체인에도 없는 경로 비로그인 | 가능 |
 | AUTH-006 | 역할 불일치 전 경로, 관리자 SUPER_ADMIN 전용 API, 점주 쿠폰 요약/사용 내역 (점주 비활성), 캠페인 퍼널 (남의 캠페인) | 가능 |
 | AUTH-007 | POST /v1/auth/tokens, POST /v1/members/me:withdraw (카카오 토큰 교환/검증 실패) | 가능 |
+| AUTH-008 | POST /v1/owner/auth/tokens, POST /v1/admin/auth/tokens (15분에 5번 틀린 계정) | 가능 |
 | BILLING-001 | POST /v1/owner/payments (최소 충전액 미만) | 가능 |
 | BILLING-002 | POST /v1/owner/payments (허용 상품 아님) | 가능 |
 | BILLING-003 | POST /v1/owner/payments/{id}:confirm (PG 거절) | 가능 |

@@ -192,6 +192,37 @@ class AdminLoginSecurityIntegrationTest extends AbstractAdminIntegrationTest {
     }
 
     @Test
+    void IP를_바꿔도_다섯_번_틀리면_맞는_비밀번호까지_막는다() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            // 대문자로 바꿔도 DB 는 같은 계정을 찾으므로 같은 횟수로 센다
+            String id = i % 2 == 0 ? loginId : loginId.toUpperCase();
+            clientIp = "198.51.100." + (i + 1);
+            mvc.perform(login(requestBody(id, "WrongPassword!"))).andExpect(status().isUnauthorized());
+        }
+        clientIp = "198.51.100.6";
+        mvc.perform(login(body)).andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("AUTH-008"))
+                .andExpect(header().string(HttpHeaders.RETRY_AFTER, "900"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        assertThat(jdbc.queryForObject("select count(*) from audit_log where admin_id = ? and action = 'ADMIN_LOGIN'",
+                Long.class, adminId)).isEqualTo(5L);
+    }
+
+    @Test
+    void 보이지_않는_글자를_붙여도_계정이_있는지_드러나지_않는다() throws Exception {
+        for (String id : List.of(loginId, "absent." + UUID.randomUUID().toString().substring(0, 8))) {
+            for (int i = 0; i < 5; i++) {
+                clientIp = "203.0.113." + (i + 1);
+                mvc.perform(login(requestBody(id, "WrongPassword!"))).andExpect(status().isUnauthorized());
+            }
+            // DB 는 이 표기로도 같은 계정을 찾는다. 있는 계정만 429 면 계정이 있다는 사실이 드러난다
+            clientIp = "203.0.113.6";
+            mvc.perform(login(requestBody(id + "\u00AD", PASSWORD))).andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("AUTH-001"));
+        }
+    }
+
+    @Test
     void 감사_저장_실패가_로그인_성공을_바꾸지_않는다() throws Exception {
         AuditLogWriter writer = AopTestUtils.getUltimateTargetObject(audit);
         doThrow(new DataAccessResourceFailureException("SensitivePassword!"))
