@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockAsyncContext;
@@ -389,6 +390,72 @@ class HttpBodyLoggingFilterTest {
 
         assertThat(logs.only().getFormattedMessage()).contains("\"latitude\":\"" + MASKED + "\"")
                 .doesNotContain("111111111");
+    }
+
+    static Stream<String> irregularPasswordBodies() {
+        return Stream.of(
+                "{\"password\":\"abcde\\\"" + SECRET + "\"}",
+                "{\"password\":\"abcde\\\\\\\"" + SECRET + "\"}",
+                "{\"password\":\"abcde\"" + SECRET + "\"}",
+                "{\"password\":\"" + SECRET,
+                "{\"password\":\"" + SECRET + "\\",
+                "{\"password\":\"line\n" + SECRET + "\"}",
+                "{\"password\":" + SECRET + "}",
+                "{\"password\":[\"a]\",\"" + SECRET + "\"]}",
+                "{\"password\":{\"value\":\"a}\",\"other\":\"" + SECRET + "\"}}");
+    }
+
+    @ParameterizedTest
+    @MethodSource("irregularPasswordBodies")
+    void 비밀번호_값의_모양이_달라도_끝까지_가린다(String body) throws Exception {
+        run(jsonPost(body), respond(400, body));
+
+        assertThat(logs.only().getFormattedMessage())
+                .contains("reqBody=\"{\"password\":\"" + MASKED + "\"")
+                .contains("resBody=\"{\"password\":\"" + MASKED + "\"")
+                .doesNotContain(SECRET);
+    }
+
+    @Test
+    void 숫자로_보낸_비밀번호를_가리고_뒤의_필드는_남긴다() throws Exception {
+        run(jsonPost("{\"password\":9876543210,\"count\":7}"), respond(400, "{}"));
+
+        assertThat(logs.only().getFormattedMessage())
+                .contains("{\"password\":\"" + MASKED + "\",\"count\":7}")
+                .doesNotContain("9876543210");
+    }
+
+    // 응답 바디는 캐시 상한이 없어, 이스케이프가 많은 긴 값에서도 스택이 넘치지 않아야 한다.
+    @Test
+    void 이스케이프가_많은_긴_값도_가린다() throws Exception {
+        run(jsonPost("{}"), respond(400, "{\"password\":\"" + "\\\"".repeat(100_000) + SECRET + "\"}"));
+
+        assertThat(logs.only().getFormattedMessage())
+                .contains("resBody=\"{\"password\":\"" + MASKED + "\"}\"");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/v1/owner/auth/tokens", "/v1/owner/auth/tokens:refresh", "/v1/owners"})
+    void 점주_로그인과_가입은_DEBUG에서도_본문_없이_상태만_남긴다(String path) throws Exception {
+        logs.level(Level.DEBUG);
+        MockHttpServletRequest request = jsonPost("{\"email\":\"owner\",\"password\":\"" + SECRET + "\"}");
+        request.setRequestURI(path);
+
+        MockHttpServletResponse response = run(request, respond(401, "{\"code\":\"AUTH-001\"}"));
+
+        assertThat(logs.only().getLevel()).isEqualTo(Level.WARN);
+        assertThat(logs.only().getFormattedMessage()).contains("status=401", "reqBody=\"\" resBody=\"\"");
+        assertThat(response.getContentAsString()).isEqualTo("{\"code\":\"AUTH-001\"}");
+    }
+
+    @Test
+    void 점주의_다른_경로는_실패하면_본문을_남긴다() throws Exception {
+        MockHttpServletRequest request = jsonPost("{\"nickname\":\"lunch\"}");
+        request.setRequestURI("/v1/owner/store");
+
+        run(request, respond(400, "{}"));
+
+        assertThat(logs.only().getFormattedMessage()).contains("\"nickname\":\"lunch\"");
     }
 
     // --- 로그 수준과 바디 포함 ------------------------------------------------------
