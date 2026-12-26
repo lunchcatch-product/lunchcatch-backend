@@ -3,7 +3,6 @@ package com.lunchcatch.coupon.service;
 import com.lunchcatch.auth.exception.AuthErrorCode;
 import com.lunchcatch.campaign.contract.CampaignQueryService;
 import com.lunchcatch.coupon.CouponQueryLimits;
-import com.lunchcatch.coupon.contract.CouponRedeemedEvent;
 import com.lunchcatch.coupon.dto.CouponUsageHistoryResponse;
 import com.lunchcatch.coupon.dto.CouponUseRequest;
 import com.lunchcatch.coupon.dto.CouponUseResponse;
@@ -39,7 +38,6 @@ import java.util.List;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,8 +48,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class OwnerCouponService {
 
-    private static final int HALF_MICROSECOND_NANOS = 500;
-
     private final OwnerStatusQuery ownerStatusQuery;
     private final CampaignQueryService campaignQueryService;
     private final CouponEventRepository couponEventRepository;
@@ -60,9 +56,7 @@ public class OwnerCouponService {
     private final MemberQueryService memberQueryService;
     private final StoreQueryService storeQueryService;
     private final Clock clock;
-    private final ApplicationEventPublisher eventPublisher;
-
-    private static final String REDEEMED_EVENT_ID_PREFIX = "coupon-redeemed:";
+    private final CouponUsageRecorder couponUsageRecorder;
 
     public OwnerCouponSummaryResponse summary(Long ownerId, long campaignId, LocalDate from, LocalDate to) {
         if (campaignId <= 0 || from == null || to == null || from.isAfter(to)
@@ -174,20 +168,7 @@ public class OwnerCouponService {
             int discount = event.calculateDiscount();
             coupon.redeem(request.qrToken(), reference.getQrVersion(), now);
             // 6. 사용 이력을 JPA로 저장하고 쿠폰 상태도 함께 반영하며 실패하면 둘 다 롤백한다.
-            CouponUsageHistory history = couponUsageHistoryRepository.saveAndFlush(
-                    CouponUsageHistory.record(coupon.getId(), event.getStoreId(), discount));
-            eventPublisher.publishEvent(new CouponRedeemedEvent(
-                    REDEEMED_EVENT_ID_PREFIX + coupon.getId(),
-                    history.getCreatedAt(),
-                    coupon.getMemberId(),
-                    event.getCampaignId(),
-                    event.getStoreId(),
-                    event.getId(),
-                    coupon.getId()));
-            // MySQL DATETIME(6)과 같은 정밀도로 auditing 시각을 반올림한다.
-            return new CouponUseResponse(coupon.getId(), history.getId(), discount,
-                    history.getCreatedAt().plusNanos(HALF_MICROSECOND_NANOS).truncatedTo(ChronoUnit.MICROS)
-                            .atZone(ClockConfig.ZONE).toOffsetDateTime());
+            return couponUsageRecorder.record(coupon, event, discount);
         } catch (CouponException error) {
             if (error.getErrorCode().getHttpStatus().is5xxServerError()) {
                 log.error("event=COUPON_USAGE_FAILED reason=DATA_INVALID ownerId={} errorCode={}", ownerId, error.getErrorCode().getCode());

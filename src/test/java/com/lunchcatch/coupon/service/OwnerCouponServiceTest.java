@@ -333,7 +333,7 @@ class OwnerCouponServiceTest {
         @BeforeEach
         void setUp() {
             service = new OwnerCouponService(ownerStatusQuery, campaigns, couponEventRepository, memberCouponRepository,
-                    repository, mock(MemberQueryService.class), stores, clock, eventPublisher);
+                    repository, mock(MemberQueryService.class), stores, clock, mock(CouponUsageRecorder.class));
             lenient().when(stores.canManageStore(17L, 10L)).thenReturn(true);
             when(ownerStatusQuery.findCurrentStatus(17L)).thenReturn(Optional.of(OwnerAccountStatus.ACTIVE));
         }
@@ -511,7 +511,8 @@ class OwnerCouponServiceTest {
         @BeforeEach
         void setUp() {
             service = new OwnerCouponService(owners, mock(CampaignQueryService.class), events, coupons, histories,
-                    members, stores, Clock.fixed(NOW.atZone(ClockConfig.ZONE).toInstant(), ClockConfig.ZONE), eventPublisher);
+                    members, stores, Clock.fixed(NOW.atZone(ClockConfig.ZONE).toInstant(), ClockConfig.ZONE),
+                    new CouponUsageRecorder(histories, eventPublisher));
             coupon = MemberCoupon.issue(17L, 21L, UUID.randomUUID(), NOW.minusHours(1), NOW.plusHours(1));
             ReflectionTestUtils.setField(coupon, "id", 1001L);
             coupon.renewQr(TOKEN, NOW.minusSeconds(10));

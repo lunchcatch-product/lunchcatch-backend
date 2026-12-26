@@ -62,9 +62,11 @@ coupon/
 │   ├── CouponEventStateService
 │   ├── CouponIssueBatcher
 │   ├── CouponLookUpService
+│   ├── CouponPinRateLimiter
 │   ├── CouponStatsQueryServiceImpl
+│   ├── CouponUsageRecorder
 │   └── OwnerCouponService
-└── exception/     CouponException, CouponErrorCode
+└── exception/     CouponErrorCode, CouponException, CouponPinRateLimitedException
 ```
 
 엔티티는 다른 엔티티를 객체 연관으로 쥐지 않고 ID로 참조한다.
@@ -198,6 +200,7 @@ flowchart LR
     subgraph Coupon["coupon 도메인 루트"]
         Controller --> Command[CouponCommandService]
         Controller --> Lookup[CouponLookUpService]
+        Controller --> PinLimiter[CouponPinRateLimiter]
         OwnerController --> Owner[OwnerCouponService]
         Listener[CampaignEventListener] --> EventState[CouponEventStateService]
         EventState --> Events
@@ -210,6 +213,8 @@ flowchart LR
         Lookup --> Inventory[(CouponInventoryRepository)]
         Command --> Members[(MemberCouponRepository)]
         Command --> Image[CouponQrImageEncoder]
+        Command --> Events
+        Command --> Recorder[CouponUsageRecorder]
         Lookup --> Daily
         Lookup --> Events
         Lookup --> Members
@@ -217,6 +222,8 @@ flowchart LR
         Owner --> Events
         Owner --> Members
         Owner --> History
+        Owner --> Recorder
+        Recorder --> History
         Owner --> Discount[CouponEvent.calculateDiscount]
     end
     Command --> MemberQuery["member.contract.MemberQueryService"]
@@ -230,6 +237,7 @@ flowchart LR
     Lookup --> Wishlist
     Command --> Candidate["adserving.contract.CandidateStateUpdater"]
     Lookup --> CampaignQuery["campaign.contract.CampaignQueryService"]
+    Command --> CampaignQuery
     Owner --> CampaignQuery
     classDef outside fill:#f5f5f5,stroke:#999,stroke-dasharray:4 3
     class MemberQuery,OwnerQuery,CampaignQuery,StoreQuery,Wishlist,Candidate outside
@@ -419,7 +427,7 @@ QR 생성·삭제·만료 저장은 같은 회원 쿠폰 행을 잠근다. 잠�
 | 같은 트랜잭션의 outbox를 폴링한다 | 커밋한 이벤트를 재전달할 수 있다 | 저장·폴링·보존을 관리해야 한다 |
 
 아키텍처와 #355가 퍼널 유실을 허용하므로 첫 번째 방식을 쓴다.
-발급의 `CouponBatchIssuanceService`와 사용 확정의 `OwnerCouponService`가 `ApplicationEventPublisher`를 직접 주입받는다. 각 업무 트랜잭션 안에서 이벤트 record를 생성해 `publishEvent`를 호출한다.
+발급의 `CouponBatchIssuanceService`와 사용 확정의 `CouponUsageRecorder`가 `ApplicationEventPublisher`를 직접 주입받는다. 각 업무 트랜잭션 안에서 이벤트 record를 생성해 `publishEvent`를 호출한다.
 퍼널 전달을 위한 별도 커밋 콜백과 실행기, DB 조회, outbox는 추가하지 않는다.
 분석 수신자가 `@Async`와 `@TransactionalEventListener(AFTER_COMMIT)`로 처리하며 롤백된 작업은 수신하지 않는다.
 발행된 이벤트에 일반 동기 리스너를 붙이면 트랜잭션 안에서 실행되므로 분석 저장에는 그 방식을 쓰지 않는다.
