@@ -8,7 +8,6 @@ import com.lunchcatch.coupon.dto.CouponEventStatusResponse;
 import com.lunchcatch.coupon.dto.CouponIssuanceLimitResponse;
 import com.lunchcatch.coupon.dto.CouponIssueRequest;
 import com.lunchcatch.coupon.dto.CouponIssueResponse;
-import com.lunchcatch.coupon.dto.CouponQrResponse;
 import com.lunchcatch.coupon.dto.CouponRedeemRequest;
 import com.lunchcatch.coupon.dto.CouponSummaryResponse;
 import com.lunchcatch.coupon.dto.CouponUseResponse;
@@ -32,7 +31,6 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import java.util.concurrent.CompletionException;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -88,20 +86,6 @@ public class CouponController {
             }
         });
         return result;
-    }
-
-    // 본인 쿠폰의 QR을 생성하거나 갱신하고 응답 캐시를 금지한다.
-    @PostMapping("/coupons/{memberCouponId}:generateQr")
-    @Operation(summary = "쿠폰 QR 생성·갱신", description = "사용 가능한 본인 쿠폰의 QR을 교체한다. 이전 QR은 즉시 무효화된다.")
-    @ApiResponse(responseCode = "200", description = "QR 이미지와 토큰 만료 시각을 반환한다.",
-            useReturnTypeSchema = true)
-    public ResponseEntity<ResponseEnvelope<CouponQrResponse>> generateQr(
-            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails user,
-            @Parameter(description = "QR을 생성할 본인 쿠폰 ID다.", example = "1001",
-                    schema = @Schema(type = "integer", format = "int64", minimum = "1"))
-            @PathVariable @Positive Long memberCouponId) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(ResponseEnvelope.success(couponCommandService.generateQr(user.getId(), memberCouponId)));
     }
 
     // 쿠폰을 사용하는 트랜잭션이 DB 커넥션을 잡기 전에 핀 입력 횟수를 센다.
@@ -188,7 +172,7 @@ public class CouponController {
     }
 
     /**
-     * 본인의 미사용 쿠폰을 소프트 삭제하고 기존 QR을 무효화한다.
+     * 본인의 미사용 쿠폰을 소프트 삭제한다.
      *
      * @param user 인증된 회원 정보
      * @param memberCouponId 삭제할 회원 쿠폰의 ID
