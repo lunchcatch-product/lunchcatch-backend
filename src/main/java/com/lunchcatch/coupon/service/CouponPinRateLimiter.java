@@ -61,12 +61,12 @@ public class CouponPinRateLimiter {
 
     /*
      * 카운터의 남은 수명을 돌려주며 읽지 못하면 창 길이로 답한다.
-     * 1초보다 짧게 남으면 0으로 읽히므로 최소 1초로 답한다.
+     * 초로 올림해야 알려 준 시각에 다시 온 요청이 아직 남은 창에 걸리지 않는다.
      */
     private long retryAfterSeconds(String key, Long memberId) {
         try {
-            Long remaining = redisTemplate.getExpire(key, TimeUnit.SECONDS);
-            return remaining == null ? WINDOW.toSeconds() : Math.max(remaining, 1);
+            Long remainingMillis = redisTemplate.getExpire(key, TimeUnit.MILLISECONDS);
+            return remainingMillis == null ? WINDOW.toSeconds() : Math.max(Math.ceilDiv(remainingMillis, 1000L), 1);
         } catch (DataAccessException e) {
             log.warn("event=COUPON_PIN_RATE_LIMIT_TTL_FAILED memberId={} reason={} fallback=WINDOW_LENGTH",
                     memberId, RedisFailureClassifier.causeLabel(e), e);

@@ -40,9 +40,9 @@ class CouponPinRateLimiterTest {
     }
 
     @Test
-    void 여섯번째부터는_남은_시간을_싣고_거절한다() {
+    void 여섯번째부터는_남은_시간을_초로_올림해_싣고_거절한다() {
         when(redisTemplate.execute(any(RedisScript.class), eq(List.of(KEY)), eq("300000"))).thenReturn(6L);
-        when(redisTemplate.getExpire(KEY, TimeUnit.SECONDS)).thenReturn(120L);
+        when(redisTemplate.getExpire(KEY, TimeUnit.MILLISECONDS)).thenReturn(119_001L);
 
         assertThatThrownBy(() -> rateLimiter.checkLimit(MEMBER_ID, COUPON_ID))
                 .isInstanceOfSatisfying(CouponPinRateLimitedException.class, e -> {
@@ -52,9 +52,9 @@ class CouponPinRateLimiterTest {
     }
 
     @Test
-    void 남은_시간이_1초보다_짧으면_1초로_답한다() {
+    void 남은_시간이_없어도_최소_1초로_답한다() {
         when(redisTemplate.execute(any(RedisScript.class), anyList(), anyString())).thenReturn(6L);
-        when(redisTemplate.getExpire(KEY, TimeUnit.SECONDS)).thenReturn(0L);
+        when(redisTemplate.getExpire(KEY, TimeUnit.MILLISECONDS)).thenReturn(0L);
 
         assertThatThrownBy(() -> rateLimiter.checkLimit(MEMBER_ID, COUPON_ID))
                 .isInstanceOfSatisfying(CouponPinRateLimitedException.class,
@@ -64,7 +64,7 @@ class CouponPinRateLimiterTest {
     @Test
     void 남은_시간을_읽지_못하면_5분으로_답한다() {
         when(redisTemplate.execute(any(RedisScript.class), anyList(), anyString())).thenReturn(6L);
-        when(redisTemplate.getExpire(KEY, TimeUnit.SECONDS)).thenThrow(new RedisConnectionFailureException("down"));
+        when(redisTemplate.getExpire(KEY, TimeUnit.MILLISECONDS)).thenThrow(new RedisConnectionFailureException("down"));
 
         assertThatThrownBy(() -> rateLimiter.checkLimit(MEMBER_ID, COUPON_ID))
                 .isInstanceOfSatisfying(CouponPinRateLimitedException.class,
