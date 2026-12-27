@@ -4350,10 +4350,10 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         @Test
         void 제거한_QR_생성과_QR_사용_API는_호출할_수_없다() throws Exception {
             mockMvc.perform(post("/v1/coupons/1001:generateQr").with(user(MEMBER)))
-                    .andExpect(status().is4xxClientError());
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("AUTH-006"));
             mockMvc.perform(post("/v1/owner/coupon-usages").with(user(new CustomUserDetails(9L, Role.OWNER)))
                             .contentType(MediaType.APPLICATION_JSON).content("{\"qrToken\":\"" + UUID.randomUUID() + "\"}"))
-                    .andExpect(status().is4xxClientError());
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("AUTH-006"));
             assertUnchanged();
         }
 
