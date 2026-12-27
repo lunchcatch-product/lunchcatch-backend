@@ -159,11 +159,11 @@ public class CouponBatchIssueRepository {
      * 값 목록을 직접 준 INSERT라 MySQL이 연속한 ID를 한 번에 배정한다.
      */
     public List<Long> insertCoupons(List<NewCoupon> coupons) {
-        String sql = "INSERT INTO member_coupon (coupon_event_id, member_id, coupon_code, qr_version, status,"
+        String sql = "INSERT INTO member_coupon (coupon_event_id, member_id, coupon_code, status,"
                 + " usable_start_at, usable_end_at, created_at, updated_at) VALUES :rows";
         List<Object[]> rows = new ArrayList<>();
         for (NewCoupon coupon : coupons) {
-            rows.add(new Object[]{coupon.eventId(), coupon.memberId(), coupon.couponCode(), 0, "ISSUED",
+            rows.add(new Object[]{coupon.eventId(), coupon.memberId(), coupon.couponCode(), "ISSUED",
                     Timestamp.valueOf(coupon.usableStartAt()), Timestamp.valueOf(coupon.usableEndAt()),
                     Timestamp.valueOf(coupon.issuedAt()), Timestamp.valueOf(coupon.issuedAt())});
         }

@@ -128,7 +128,7 @@ class PosterGenerationProcessorTest {
         campaign = Campaign.create(
                 7L, 20L,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 1000, null,
-                50, LocalTime.of(11, 30), LocalTime.of(15, 0),
+                50, LocalTime.of(11, 30), LocalTime.of(15, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10000L, LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 31),

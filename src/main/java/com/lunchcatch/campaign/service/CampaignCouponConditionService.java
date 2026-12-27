@@ -115,7 +115,7 @@ public class CampaignCouponConditionService {
         Campaign campaign = Campaign.create(
                 ownerId, request.storeId(),
                 request.discountTargetType(), request.discountType(), request.discountValue(), request.targetMenuId(),
-                request.issueQuantity(), request.usableStartTime(), request.usableEndTime(),
+                request.issueQuantity(), request.usableStartTime(), request.usableEndTime(), request.couponPin(),
                 request.minOrderAmount(), request.notice(),
                 DEFAULT_TARGET_RADIUS, TargetGender.ALL, DEFAULT_TARGET_AGE_GROUPS,
                 null, null, null,
@@ -151,7 +151,7 @@ public class CampaignCouponConditionService {
         }
         campaign.updateCouponCondition(
                 request.discountTargetType(), request.discountType(), request.discountValue(), request.targetMenuId(),
-                request.issueQuantity(), request.usableStartTime(), request.usableEndTime(),
+                request.issueQuantity(), request.usableStartTime(), request.usableEndTime(), request.couponPin(),
                 request.minOrderAmount(), request.notice());
         posterUploadService.refillCouponTexts(campaign, targetMenuName);
         return new CampaignCouponConditionResult(toResponse(campaign), false);

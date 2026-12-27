@@ -332,7 +332,7 @@ class CampaignTargetAudienceServiceTest {
         return Campaign.create(
                 ownerId, 17L,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 null, null, null,
@@ -343,7 +343,7 @@ class CampaignTargetAudienceServiceTest {
         Campaign campaign = Campaign.create(
                 OWNER_ID, 17L,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10_000L, TOMORROW, TOMORROW.plusDays(3),

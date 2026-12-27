@@ -18,6 +18,8 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 
@@ -34,7 +36,7 @@ class CampaignRepositoryIntegrationTest extends com.lunchcatch.campaign.Abstract
         Campaign campaign = Campaign.create(
                 10L, 20L,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 null, null, null,
@@ -50,12 +52,26 @@ class CampaignRepositoryIntegrationTest extends com.lunchcatch.campaign.Abstract
         assertThat(reloaded.getEndDate()).isNull();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "482", "12a4", "-123"})
+    void 숫자_4자리가_아닌_쿠폰_핀은_CHECK_제약이_거부한다(String couponPin) {
+        Long id = save(draftWithOwner(10L, 20L)).getId();
+        entityManager.flush();
+
+        assertThatThrownBy(() -> entityManager
+                .createNativeQuery("update campaign set coupon_pin = :couponPin where campaign_id = :id")
+                .setParameter("couponPin", couponPin)
+                .setParameter("id", id)
+                .executeUpdate())
+                .hasStackTraceContaining("chk_campaign_coupon_pin");
+    }
+
     @Test
     void PAUSED_캠페인이_종료되면_paused_reason이_지워져_CHECK_제약을_어기지_않는다() {
         Campaign campaign = Campaign.create(
                 10L, 20L,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10_000L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31),
@@ -302,7 +318,7 @@ class CampaignRepositoryIntegrationTest extends com.lunchcatch.campaign.Abstract
         return Campaign.create(
                 10L, storeId,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10_000L, startDate, endDate,
@@ -313,7 +329,7 @@ class CampaignRepositoryIntegrationTest extends com.lunchcatch.campaign.Abstract
         return Campaign.create(
                 ownerId, storeId,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10_000L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31),

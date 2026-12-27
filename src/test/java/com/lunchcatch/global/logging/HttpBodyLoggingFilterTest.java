@@ -212,6 +212,21 @@ class HttpBodyLoggingFilterTest {
     }
 
     @Test
+    void 숫자로_보낸_쿠폰_핀도_가려진다() throws Exception {
+        // given
+        MockHttpServletRequest request = jsonPost("{\"couponPin\": 1234, \"issueQuantity\": 100}");
+
+        // when
+        run(request, respond(400, "{}"));
+
+        // then
+        assertThat(logs.only().getFormattedMessage())
+                .contains("\"couponPin\":\"" + MASKED + "\"")
+                .contains("\"issueQuantity\":100")
+                .doesNotContain("1234");
+    }
+
+    @Test
     void 키_이름의_대소문자가_달라도_가려지고_키_표기는_그대로_남는다() throws Exception {
         // given
         MockHttpServletRequest request = jsonPost("{\"PaymentKey\":\"" + SECRET + "\"}");

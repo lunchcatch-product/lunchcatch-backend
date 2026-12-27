@@ -110,7 +110,7 @@ class CampaignQueryServiceImplIntegrationTest extends com.lunchcatch.campaign.Ab
         return Campaign.create(
                 10L, storeId,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                100, LocalTime.of(11, 0), LocalTime.of(14, 0),
+                100, LocalTime.of(11, 0), LocalTime.of(14, 0), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10_000L, startDate, endDate,

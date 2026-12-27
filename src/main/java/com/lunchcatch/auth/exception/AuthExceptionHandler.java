@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
@@ -73,6 +74,15 @@ public class AuthExceptionHandler {
                     errorCode.getCode(), e.getClass().getSimpleName());
         }
         return toResponse(errorCode, request);
+    }
+
+    // 전역 처리는 Retry-After 를 고정값으로 넣으므로, 잠금이 풀릴 때까지 남은 초를 여기서 싣는다.
+    @ExceptionHandler(LoginLockedException.class)
+    public ResponseEntity<ResponseEnvelope<Void>> handleLoginLocked(LoginLockedException e) {
+        log.warn("event=AUTH_LOGIN_LOCKED errorCode={}", e.getErrorCode().getCode());
+        return ResponseEntity.status(e.getErrorCode().getHttpStatus())
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(e.getRetryAfterSeconds()))
+                .body(ResponseEnvelope.fail(e.getErrorCode()));
     }
 
     /*

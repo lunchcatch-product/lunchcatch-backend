@@ -431,9 +431,7 @@ for c in CAMPAIGNS:
             else:
                 status = 'USED' if seq <= max(1, round(n_issued * 0.7)) else 'EXPIRED'
             used_at = ts(k, f'12:{seq:02d}:30')
-            qr = f"UNHEX('{(0xD1 << 120 | eid << 16 | seq):032x}')" if status == 'USED' else 'NULL'
-            mcs.append([str(mcid), str(eid), str(mid), code, '1' if status == 'USED' else '0', qr,
-                        ts(k, f'12:{seq:02d}:50') if status == 'USED' else 'NULL', q(status), ts(k, USABLE[0]), ts(k, USABLE[1]),
+            mcs.append([str(mcid), str(eid), str(mid), code, q(status), ts(k, USABLE[0]), ts(k, USABLE[1]),
                         issue_at, used_at if status == 'USED' else (ts(k, '15:05:00') if status == 'EXPIRED' else issue_at)])
             if status == 'USED':
                 usages.append([str(mcid), str(mcid), str(sid), str(c['disc']), used_at, used_at])
@@ -456,8 +454,7 @@ rows('coupon_event', ['coupon_event_id', 'campaign_id', 'business_date', 'issue_
 for i in range(0, len(inventory), 500):
     rows('coupon_inventory', ['coupon_inventory_id', 'coupon_event_id', 'sequence_no', 'coupon_code', 'status', 'usable_start_at',
                               'usable_end_at', 'created_at', 'updated_at'], inventory[i:i + 500])
-rows('member_coupon', ['member_coupon_id', 'coupon_event_id', 'member_id', 'coupon_code', 'qr_version', 'qr_token',
-                       'qr_expires_at', 'status', 'usable_start_at', 'usable_end_at', 'created_at', 'updated_at'], mcs)
+rows('member_coupon', ['member_coupon_id', 'coupon_event_id', 'member_id', 'coupon_code', 'status', 'usable_start_at', 'usable_end_at', 'created_at', 'updated_at'], mcs)
 rows('coupon_usage_history', ['coupon_usage_history_id', 'member_coupon_id', 'store_id', 'discount_amount', 'created_at',
                               'updated_at'], usages)
 rows('coupon_daily_limit', ['coupon_daily_limit_id', 'member_id', 'issued_count', 'business_date', 'created_at', 'updated_at'],

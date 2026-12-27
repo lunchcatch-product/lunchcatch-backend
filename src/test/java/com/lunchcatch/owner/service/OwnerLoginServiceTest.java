@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import com.lunchcatch.auth.LoginAttemptLimiter;
 import com.lunchcatch.auth.Role;
 import com.lunchcatch.auth.exception.AuthException;
+import com.lunchcatch.auth.exception.LoginLockedException;
 import com.lunchcatch.owner.dto.OwnerLoginRequest;
 import com.lunchcatch.owner.dto.OwnerLoginResponse;
 import com.lunchcatch.owner.entity.Owner;
@@ -27,6 +29,7 @@ class OwnerLoginServiceTest {
     private final OwnerRepository owners = mock(OwnerRepository.class);
     private final BCryptPasswordEncoder encoder = spy(new BCryptPasswordEncoder(4));
     private final OwnerSessionService sessions = mock(OwnerSessionService.class);
+    private final LoginAttemptLimiter attempts = mock(LoginAttemptLimiter.class);
     private final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     private final OwnerLoginRequest request = new OwnerLoginRequest("owner@example.com", "password12");
     private Owner owner;
@@ -41,7 +44,7 @@ class OwnerLoginServiceTest {
         when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(sessions.issue(owner)).thenReturn(new OwnerLoginResult(
                 new OwnerLoginResponse(request.email(), Role.OWNER, OwnerStatus.ONBOARDING, null), "access", "refresh"));
-        service = new OwnerLoginService(owners, encoder, sessions, manager);
+        service = new OwnerLoginService(owners, encoder, sessions, attempts, manager);
     }
 
     @Test
@@ -64,6 +67,37 @@ class OwnerLoginServiceTest {
     void 틀린_비밀번호로는_세션을_발급하지_않는다() {
         assertError(new OwnerLoginRequest(request.email(), "wrong-password"), "AUTH-001");
         verifyNoInteractions(sessions);
+        verify(attempts).acquire(Role.OWNER, request.email());
+        verify(attempts, never()).clear(any(), any());
+    }
+
+    @Test
+    void 잠긴_계정은_비밀번호를_비교하지_않는다() {
+        doThrow(new LoginLockedException(900)).when(attempts).acquire(Role.OWNER, request.email());
+        assertError(request, "AUTH-008");
+        verify(encoder, never()).matches(any(), any());
+        verifyNoInteractions(sessions);
+    }
+
+    @Test
+    void 없는_계정도_시도_횟수를_센다() {
+        when(owners.findByEmail(request.email())).thenReturn(Optional.empty());
+        assertError(request, "AUTH-001");
+        verify(attempts).acquire(Role.OWNER, request.email());
+    }
+
+    @Test
+    void DB가_찾아도_표기가_다른_아이디는_없는_계정으로_다룬다() {
+        OwnerLoginRequest hidden = new OwnerLoginRequest("own\u00ADer@example.com", request.password());
+        when(owners.findByEmail(hidden.email())).thenReturn(Optional.of(owner));
+        assertError(hidden, "AUTH-001");
+        verifyNoInteractions(sessions);
+    }
+
+    @Test
+    void 비밀번호가_맞으면_시도_횟수를_지운다() {
+        service.login(request);
+        verify(attempts).clear(Role.OWNER, request.email());
     }
 
     @ParameterizedTest
@@ -72,6 +106,8 @@ class OwnerLoginServiceTest {
         ReflectionTestUtils.setField(owner, "status", status);
         assertError(request, "AUTH-001");
         verifyNoInteractions(sessions);
+        // 지우면 막히지 않는 것으로 비밀번호가 맞았다는 사실이 드러난다
+        verify(attempts, never()).clear(any(), any());
     }
 
     @Test

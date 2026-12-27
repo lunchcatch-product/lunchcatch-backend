@@ -5,7 +5,7 @@
 기준 코드: lc-backend develop `9f4ab523`, lc-frontend `3f3e056` (2026-10-22). 개요와 갱신 방법은 [README](README.md)에 있다.
 
 기준: lc-frontend `apps/user/src`(라우터 `app/router.tsx`)와 백엔드 develop(`wt-loadtest-pg`)의 구현 코드. 명세가 아니라 코드에서 뽑았다.
-하루 발급 한도 3장, 발급 11:00~14:00, QR 60초, 피드 60초 6회, 인증 경로 IP 분당 10회는 서버 기본값(`application.yml`, `FeedRateLimitRepository`, `AuthRateLimitFilter`)이다.
+하루 발급 한도 3장, 발급 11:00~14:00, 핀 입력 5분에 5번, 피드 60초 6회, 인증 경로 IP 분당 10회는 서버 기본값(`application.yml`, `FeedRateLimitRepository`, `AuthRateLimitFilter`)이다.
 화면의 시각 판단(11:00, 14:00, 00:00)은 휴대폰 시계, 서버 판정은 Asia/Seoul 서버 시계를 쓴다.
 
 시나리오 수: 289
@@ -256,37 +256,37 @@
 | U-215 | 상세 하단(마감, 찜함) | 진입 | /stores/:storeId | - | - | 찜함 | 비활성 "쿠폰 내일 11:00 오픈", 상태 "오늘 발급 마감, 찜 완료" | 14:00 이후 |
 | U-216 | 오늘 이벤트 없는 활성 캠페인 | 진입 | /stores/:storeId | POST /v1/coupon-events:getStatus | - | activeCampaign 있음, 이벤트 NO_EVENT(03:00 준비 전, PAUSED/ENDED 이벤트) | 잔여 0으로 보여 발급 시간에는 "오늘 수량이 모두 소진됐어요"로 표시 | 00:00~03:00 COUPON_PREPARE 전 등 |
 
-### 쿠폰함/QR
+### 쿠폰함/핀 사용
 
 | ID | 시나리오 | 단계 | 화면(route) | API (METHOD path, exactly as in endpoints.txt) | 오류 코드 | 필요한 데이터 상태 | 기대 결과 | 시각 조건 |
 |---|---|---|---|---|---|---|---|---|
-| U-217 | 사용 가능 쿠폰 불러오기 | 진입 | /coupons | GET /v1/coupons | - | filter state="ISSUED", pageSize=100, 마지막 페이지까지 | 회색 틀 후 카드 목록 "사용 HH:MM~HH:MM, 오늘" + "QR 보기" + X | - |
+| U-217 | 사용 가능 쿠폰 불러오기 | 진입 | /coupons | GET /v1/coupons | - | filter state="ISSUED", pageSize=100, 마지막 페이지까지 | 회색 틀 후 카드 목록 "HH:MM까지, n분 남음" 또는 "HH:MM부터 사용" + "사용하기" + X | - |
 | U-218 | 사용 가능 쿠폰 실패 | 진입 | /coupons | GET /v1/coupons | COMMON-002, COMMON-001 | 서버 오류 | "쿠폰을 불러오지 못했어요" + "다시 시도" | - |
 | U-219 | 사용 가능 쿠폰 없음 | 진입 | /coupons | GET /v1/coupons | - | ISSUED 0건 | "사용 가능한 쿠폰이 없어요" + "점심 포스터 보기"(/swipe) | - |
 | U-220 | 사용 시간 지난 쿠폰 정리 | 진입 | /coupons | GET /v1/coupons | - | 사용 종료 지난 ISSUED | 조회 시 서버가 EXPIRED 로 바꿔 목록에서 빠지고 사용 내역 "만료"로 | 5분 COUPON_EXPIRE, 조회 시 즉시 |
-| U-221 | QR 시트 열기 | "QR 보기" | /coupons | GET /v1/coupons/{memberCouponId}, POST /v1/coupons/{memberCouponId}:generateQr | - | ISSUED, 사용 시간 안 | 시트 "쿠폰 사용", 단건 즉시 조회 후 5초마다 확인, QR 이미지 표시 | - |
-| U-222 | QR 사용 시작 전 | "QR 보기" | /coupons | GET /v1/coupons/{memberCouponId} | - | 지금 < usableStartTime | "사용 시작 전" + 시작 시각, "HH:MM부터 QR을 볼 수 있어요", QR 요청 안 함 | 사용 시작 전 |
-| U-223 | QR 표시 중 | QR 받음 | /coupons | POST /v1/coupons/{memberCouponId}:generateQr | - | 토큰 유효 > 10초 | "직원에게 보여주세요", "mm:ss 뒤 새 QR로 바뀌어요" | QR 60초 |
-| U-224 | QR 곧 바뀜 | 남은 10초 이하 | /coupons | - | - | 토큰 유효 <= 10초 | 강조 배경 "곧 새 QR로 바뀌어요", "mm:ss 뒤 자동으로 바뀌어요" | 마지막 10초 |
-| U-225 | QR 60초 교체 | 만료 시각 도달 | /coupons | POST /v1/coupons/{memberCouponId}:generateQr | - | 토큰 만료(휴대폰 시각 요청+60초) | "QR 갱신 중" 후 새 QR, 이전 QR 즉시 무효 | 60초마다 |
-| U-226 | QR 받기 실패 | QR 요청 | /coupons | POST /v1/coupons/{memberCouponId}:generateQr | COUPON-002, COUPON-011, COUPON-003, COMMON-001 | 사용 시간 밖, 본인 쿠폰 아님, 계정 ACTIVE 아님, 응답이 늦어 이미 만료 | "QR을 불러오지 못했어요" + "다시 시도", 자동 재요청 멈춤 | - |
-| U-227 | QR 요청 중 사용 완료 | QR 요청 | /coupons | POST /v1/coupons/{memberCouponId}:generateQr, GET /v1/coupons/{memberCouponId} | COUPON-012 | 이미 USED | 잠깐 실패 상태 후 단건 확인이 USED 를 받아 "사용 완료!" | - |
-| U-228 | QR 다시 시도 | "다시 시도" | /coupons | POST /v1/coupons/{memberCouponId}:generateQr | - | 실패 상태 | 실패 표시 해제 후 다시 요청 | - |
-| U-229 | 오프라인 QR | 연결 끊김 | /coupons | - | - | navigator offline, 마지막 QR 유효 | "인터넷 연결 없음", 흐린 QR, "마지막 QR, mm:ss 남음, 연결되면 새 QR을 받아요" | - |
-| U-230 | 오프라인 QR 만료 | 연결 끊긴 채 만료 | /coupons | - | - | 마지막 QR 만료 | "연결되면 새 QR을 받아요" | - |
-| U-231 | 연결 복구 | online 이벤트 | /coupons | POST /v1/coupons/{memberCouponId}:generateQr | - | 토큰 없음/만료 | 자동으로 새 QR 요청 | - |
-| U-232 | 점주 스캔 반영 | 점주가 QR 사용 처리 | /coupons | GET /v1/coupons/{memberCouponId} | - | 서버 상태 USED | 5초 안에 "사용 완료!" + "M월 D일 HH:MM 사용, 다시 사용할 수 없어요", 확인 중지 | 5초 확인 |
-| U-233 | 사용 시간 종료 | 시트 연 채 종료 시각 | /coupons | - | - | 지금 >= usableEndTime 또는 EXPIRED | "사용 시간이 끝났어요", "만료", "쿠폰함에서 다른 쿠폰을 확인해 주세요" | usableEndTime |
-| U-234 | 단건 확인 실패 | 5초 확인 | /coupons | GET /v1/coupons/{memberCouponId} | COUPON-001, COUPON-011, COMMON-001 | 삭제됨, 본인 아님, 서버 오류 | 무시하고 마지막 상태 유지 | 5초 |
-| U-235 | 쿠폰 혜택 표시 | QR 시트 | /coupons | - | - | 메뉴 할인 또는 전 메뉴 할인 | 메뉴 할인은 정가 취소선과 할인가, 전 메뉴는 할인 문구, "오늘 사용 시간 HH:MM~HH:MM" | - |
-| U-236 | QR 시트 닫기 | 시트 닫기 | /coupons | GET /v1/coupons | - | - | 확인 중지, 목록 조용히 다시 받아 사용한 쿠폰은 빠짐 | - |
+| U-221 | 핀 입력 시트 열기 | "사용하기" | /coupons | - | - | ISSUED, 사용 시간 안 | 시트 "쿠폰 사용", "직원에게 화면을 보여 주세요", 핀 번호 4자리 입력 칸 | - |
+| U-222 | 핀 사용 시작 전 | "사용하기" | /coupons | - | - | 지금 < usableStartTime | "HH:MM부터 사용할 수 있어요" + 남은 시간, 입력 칸 없음 | 사용 시작 전 |
+| U-223 | 핀 입력 칸 | 숫자 입력 | /coupons | - | - | 사용 시간 안 | 숫자만 4자리까지 받고 점으로 가림, 4자리가 되기 전 "쿠폰 사용하기" 비활성 | - |
+| U-224 | 시작 시각에 입력 칸 열림 | 시트 연 채 시작 시각 | /coupons | - | - | usableStartTime 도달 | 다시 열지 않아도 핀 입력 칸으로 바뀜 | usableStartTime |
+| U-225 | 핀 사용 성공 | "쿠폰 사용하기" | /coupons | POST /v1/coupons/{memberCouponId}:redeem | - | 핀이 캠페인 핀과 같음 | "사용 완료!" + 할인액 + "M월 D일 HH:MM 사용, 다시 사용할 수 없어요" | - |
+| U-226 | 핀 틀림 | "쿠폰 사용하기" | /coupons | POST /v1/coupons/{memberCouponId}:redeem | COUPON-014 | 핀이 캠페인 핀과 다름 | "핀 번호가 맞지 않아요. 다시 입력해 주세요", 입력 칸 비움, 쿠폰은 그대로 | - |
+| U-227 | 핀 입력 횟수 초과 | "쿠폰 사용하기" 6번째 | /coupons | POST /v1/coupons/{memberCouponId}:redeem | COUPON-015 | 같은 회원의 사용 요청이 5분에 5번을 넘음 | "입력 횟수를 넘었어요. 잠시 뒤에 다시 입력해 주세요" + 남은 시간, 시간이 지날 때까지 입력 칸 비활성 | 5분에 5번 |
+| U-228 | 응답을 받지 못한 뒤 다시 사용 | "쿠폰 사용하기" | /coupons | POST /v1/coupons/{memberCouponId}:redeem, GET /v1/coupons/{memberCouponId} | COUPON-012, COMMON-001 | 첫 요청의 응답을 받지 못함 | "사용 처리를 확인하지 못했어요. 다시 눌러도 두 번 사용되지 않아요", 핀 유지. 첫 요청이 사용됐으면 다시 눌렀을 때 "사용 완료!" | - |
+| U-229 | 이미 사용한 쿠폰 | "쿠폰 사용하기" | /coupons | POST /v1/coupons/{memberCouponId}:redeem, GET /v1/coupons/{memberCouponId} | COUPON-012 | 다른 휴대폰에서 먼저 사용함 | "이미 사용한 쿠폰이에요" + 사용한 시각, "사용 완료!" 는 보이지 않음 | - |
+| U-230 | 사용할 수 없는 쿠폰 | "쿠폰 사용하기" | /coupons | POST /v1/coupons/{memberCouponId}:redeem | COUPON-002, COUPON-011 | 시트를 연 사이 만료나 삭제, 본인 쿠폰 아님 | "지금은 사용할 수 없는 쿠폰이에요" | - |
+| U-231 | 사용할 수 없는 계정 | "쿠폰 사용하기" | /coupons | POST /v1/coupons/{memberCouponId}:redeem | COUPON-003 | 회원 상태 ACTIVE 아님 | "지금 계정으로는 쿠폰을 사용할 수 없어요" | - |
+| U-232 | 사용 처리 중 시트 닫기 | 응답 전 시트 닫기 | /coupons | POST /v1/coupons/{memberCouponId}:redeem, GET /v1/coupons | - | 사용 요청 응답 대기 중 | 토스트로 "쿠폰을 사용했어요" 또는 "쿠폰이 사용되지 않았어요" 를 알리고 목록 다시 받음 | - |
+| U-233 | 사용 시간 종료 | 시트 연 채 종료 시각 | /coupons | - | - | 지금 >= usableEndTime 또는 EXPIRED | "사용 시간이 끝났어요", "쿠폰함에서 다른 쿠폰을 확인해 주세요". 결과를 모르는 요청이 있으면 입력 칸을 남김 | usableEndTime |
+| U-234 | 사용 완료 뒤 단건 확인 실패 | COUPON-012 뒤 단건 조회 | /coupons | GET /v1/coupons/{memberCouponId} | COUPON-001, COUPON-011, COMMON-001 | 삭제됨, 본인 아님, 서버 오류 | 사용 시각 없이 사용한 쿠폰으로 표시 | - |
+| U-235 | 쿠폰 혜택 표시 | 핀 입력 시트 | /coupons | - | - | 메뉴 할인 또는 전 메뉴 할인 | 메뉴 할인은 정가 취소선과 할인가, 할인액. 전 메뉴는 할인액, "오늘 HH:MM~HH:MM 사용" | - |
+| U-236 | 핀 입력 시트 닫기 | X 또는 시트 내리기 | /coupons | GET /v1/coupons | - | - | 입력하던 핀을 버리고 목록 조용히 다시 받아 사용한 쿠폰은 빠짐 | - |
 | U-237 | 쿠폰 삭제 확인 | 카드 X | /coupons | - | - | 미사용 쿠폰 | 시트 "쿠폰을 삭제할까요?", "삭제하면 오늘 쿠폰을 1장 더 받을 수 있어요", "같은 가게 쿠폰은 오늘 다시 받을 수 없어요" | - |
 | U-238 | 쿠폰 삭제 취소 | "취소" | /coupons | GET /v1/coupons | - | - | 시트 닫고 목록 다시 받음 | - |
 | U-239 | 쿠폰 삭제 성공 | "삭제" | /coupons | DELETE /v1/coupons/{memberCouponId}, GET /v1/coupons | - | 미사용 또는 만료, 이미 삭제여도 204 | 토스트 "쿠폰을 삭제했어요", 목록 재조회, 받은 날 발급 수 1 감소(처음 삭제 시) | - |
 | U-240 | 삭제 후 추가 발급 | 삭제 후 다른 찜 받기 | /coupons/wishlist | POST /v1/coupons | - | 한도 3장 찼다가 1장 삭제 | 다른 캠페인 쿠폰 1장 더 받을 수 있음 | 11:00~14:00 |
-| U-241 | 사용한 쿠폰 삭제 | "삭제" | /coupons | DELETE /v1/coupons/{memberCouponId} | COUPON-012 | QR 띄운 사이 사용됨 | 시트 안 "이미 사용한 쿠폰이라 삭제할 수 없어요" | - |
+| U-241 | 사용한 쿠폰 삭제 | "삭제" | /coupons | DELETE /v1/coupons/{memberCouponId} | COUPON-012 | 삭제 확인을 띄운 사이 사용됨 | 시트 안 "이미 사용한 쿠폰이라 삭제할 수 없어요" | - |
 | U-242 | 쿠폰 삭제 기타 실패 | "삭제" | /coupons | DELETE /v1/coupons/{memberCouponId} | COUPON-011, COMMON-001 | 본인 아님, 서버 오류 | 시트 안 "쿠폰을 삭제하지 못했어요" | - |
-| U-243 | 삭제 중 다른 쿠폰 열기 | 삭제 응답 전 시트 닫고 다른 QR | /coupons | DELETE /v1/coupons/{memberCouponId}, GET /v1/coupons | - | - | 앞 삭제 응답은 새 시트를 건드리지 않고 목록만 다시 받음 | - |
+| U-243 | 삭제 중 다른 쿠폰 열기 | 삭제 응답 전 시트 닫고 다른 쿠폰 | /coupons | DELETE /v1/coupons/{memberCouponId}, GET /v1/coupons | - | - | 앞 삭제 응답은 새 시트를 건드리지 않고 목록만 다시 받음 | - |
 
 ### 사용 내역
 
@@ -399,12 +399,12 @@
 - `DELETE /v1/wishlist/{campaignId}`: U-171, U-172, U-173, U-174, U-175, U-181, U-182
 - `POST /v1/coupon-events:getStatus`: U-131, U-135, U-152, U-155, U-168, U-169, U-188, U-189, U-198, U-207, U-216
 - `POST /v1/coupons`: U-188, U-189, U-190, U-191, U-192, U-193, U-194, U-196, U-197, U-198, U-199, U-201, U-202, U-203, U-204, U-205, U-206, U-207, U-240
-- `GET /v1/coupons`: U-217, U-218, U-219, U-220, U-236, U-238, U-239, U-243, U-244, U-245, U-246, U-248, U-249, U-250, U-251, U-252, U-253, U-254, U-255
+- `GET /v1/coupons`: U-217, U-218, U-219, U-220, U-232, U-236, U-238, U-239, U-243, U-244, U-245, U-246, U-248, U-249, U-250, U-251, U-252, U-253, U-254, U-255
 - `GET /v1/coupons/issuance-limit`: U-103, U-104, U-105, U-131, U-135, U-152, U-155, U-188, U-198
 - `GET /v1/coupons/summary`: U-244, U-246, U-247, U-256, U-258
-- `GET /v1/coupons/{memberCouponId}`: U-221, U-222, U-227, U-232, U-234
+- `GET /v1/coupons/{memberCouponId}`: U-228, U-229, U-234
 - `DELETE /v1/coupons/{memberCouponId}`: U-239, U-241, U-242, U-243
-- `POST /v1/coupons/{memberCouponId}:generateQr`: U-221, U-223, U-225, U-226, U-227, U-228, U-231
+- `POST /v1/coupons/{memberCouponId}:redeem`: U-225 ~ U-232
 - `GET/POST /webhook/kakao/unlink` (앱이 부르지 않는다. 카카오가 서버로 보내는 연결 해제 통보로 사용자 세션에 영향): U-289
 
 ### (c) 그 엔드포인트에서 나올 수 있는 오류 코드와 시나리오
@@ -424,18 +424,20 @@
 - `ADSERVING-003` RATE_LIMITED (TOO_MANY_REQUESTS): U-085, U-086
 - `ADSERVING-004` CAMPAIGN_NOT_SERVING (NOT_FOUND): U-073, U-091, U-176, U-180, U-183, U-200
 - `COUPON-001` COUPON_NOT_FOUND (NOT_FOUND): U-197, U-206, U-234
-- `COUPON-002` COUPON_NOT_AVAILABLE (CONFLICT): U-194, U-205, U-226
-- `COUPON-003` MEMBER_ACCOUNT_NOT_ALLOWED (FORBIDDEN): U-197, U-206, U-226
+- `COUPON-002` COUPON_NOT_AVAILABLE (CONFLICT): U-194, U-205, U-230
+- `COUPON-003` MEMBER_ACCOUNT_NOT_ALLOWED (FORBIDDEN): U-197, U-206, U-231
 - `COUPON-004` CAMPAIGN_NOT_WISHED (FORBIDDEN): U-193, U-204
 - `COUPON-005` EVENT_ALREADY_ISSUED (CONFLICT): U-192, U-203
 - `COUPON-006` INVENTORY_EXHAUSTED (CONFLICT): U-190, U-201
 - `COUPON-007` DAILY_LIMIT_REACHED (CONFLICT): U-191, U-202
 - `COUPON-008` ISSUANCE_BUSY (SERVICE_UNAVAILABLE): U-196, U-206
-- `COUPON-011` COUPON_ACCESS_DENIED (FORBIDDEN): U-226, U-234, U-242
-- `COUPON-012` COUPON_ALREADY_USED (CONFLICT): U-227, U-241
+- `COUPON-011` COUPON_ACCESS_DENIED (FORBIDDEN): U-230, U-234, U-242
+- `COUPON-012` COUPON_ALREADY_USED (CONFLICT): U-228, U-229, U-241
+- `COUPON-014` COUPON_PIN_MISMATCH (UNPROCESSABLE_ENTITY): U-226
+- `COUPON-015` PIN_RATE_LIMITED (TOO_MANY_REQUESTS): U-227
 - `STORE-016` STORE_NOT_FOUND (NOT_FOUND): U-132
 - `POSTER-021` POSTER_UNAVAILABLE (NOT_FOUND): U-064, U-137
-- `COMMON-001` INTERNAL_ERROR (INTERNAL_SERVER_ERROR): U-008, U-025, U-033, U-039, U-053, U-056, U-064, U-067, U-073, U-082, U-084, U-093, U-100, U-105, U-113, U-114, U-122, U-133, U-135, U-137, U-153, U-155, U-174, U-176, U-180, U-182, U-183, U-189, U-197, U-206, U-207, U-218, U-226, U-234, U-242, U-247, U-253, U-255, U-257, U-258, U-262, U-264, U-266, U-270, U-273, U-278, U-287
+- `COMMON-001` INTERNAL_ERROR (INTERNAL_SERVER_ERROR): U-008, U-025, U-033, U-039, U-053, U-056, U-064, U-067, U-073, U-082, U-084, U-093, U-100, U-105, U-113, U-114, U-122, U-133, U-135, U-137, U-153, U-155, U-174, U-176, U-180, U-182, U-183, U-189, U-197, U-206, U-207, U-218, U-228, U-234, U-242, U-247, U-253, U-255, U-257, U-258, U-262, U-264, U-266, U-270, U-273, U-278, U-287
 - `COMMON-002` INVALID_INPUT (BAD_REQUEST): U-021, U-033, U-053, U-073, U-100, U-113, U-122, U-155, U-197, U-218, U-253, U-255, U-262, U-266, U-278
 - `COMMON-003` MALFORMED_REQUEST (BAD_REQUEST): U-021, U-113, U-133
 - 코드 없는 오류(봉투 없음, 인증 경로 IP 제한 429, 네트워크 끊김, 프록시 HTML 응답): U-020, U-285, U-288
@@ -443,12 +445,12 @@
 ### (d) 코드에 있지만 시나리오로 만들지 않은 것
 
 - `MEMBER-004` SAME_DAY_REJOIN_NOT_ALLOWED: 서버 `MemberLoginService.validateRegistration` 의 검사 코드가 주석 처리돼 도달하지 않는다. 당일 재가입이 되는 쪽으로 U-013 에 넣었다.
-- `COUPON-009`, `COUPON-010`, `COUPON-013`: 점주 쿠폰 사용 처리(`POST /v1/owner/coupon-usages`)에서만 나와 사용자 앱 엔드포인트로는 도달하지 않는다. 사용자 쪽 결과는 사용 완료 반영(U-232)으로만 보인다.
+- `COUPON-009`, `COUPON-010`, `COUPON-013`: 폐기한 번호라 어떤 엔드포인트도 돌려주지 않는다.
 - `COMMON-004`~`COMMON-007`: 앱이 고정 경로와 메서드, JSON 본문만 보내 정상 사용으로는 나오지 않는다. 피드 posterUrl 도 서버가 `/v1/campaigns/{id}/poster` 로 만들어 준다.
 - 그 밖의 오류 코드(ADMIN, ANALYTICS, BILLING, CAMPAIGN, OPS, OWNER, POSTER-001~020, POSTER-022~025, STORE-001~015, TERMS-001, AUTH-001): 사용자 앱이 부르는 엔드포인트에서 나오지 않는다.
 - 사용자 앱이 부르지 않는 회원용 엔드포인트: `POST /v1/events`(분석 이벤트 수집), `GET /v1/members/me/usage-stats`. 앱 코드에 호출이 없다. 관리자, 점주, 결제 웹훅 엔드포인트는 사용자 앱 범위 밖이다.
 - `api/mocks/*` 의 mock 경로(fetchMockFeed, getMockCoupons, mock 찜/가게/포스터, `?mockDailyLimit`, `?mockIssueSoldOut`, `?mockCouponsEmpty`, `?mockStoresEmpty`, `?mockWishlistEmpty`): `USE_FEED_API`, `USE_COUPON_*`, `USE_WISHLIST_API`, `USE_STORE_*`, `USE_POSTER_API`, `USE_FEED_FILTER_API` 가 모두 true 라 실행되지 않는 죽은 코드다. 단 `mocks/terms`(약관 본문)는 실제로 화면에 쓰여 U-028 에 반영했다.
-- `?mockTime=HH:MM:SS` 시계 조작(`api/clock.ts`): 운영 빌드에도 남은 테스트 훅이라 시나리오로 만들지 않았다. 카운트다운, 발급 단계, QR 만료는 이 값을 따르지만 피드 세션과 대기 시간은 `Date.now()` 를 써서 서로 어긋날 수 있다.
+- `?mockTime=HH:MM:SS` 시계 조작(`api/clock.ts`): 운영 빌드에도 남은 테스트 훅이라 시나리오로 만들지 않았다. 카운트다운, 발급 단계, 쿠폰 사용 시간은 이 값을 따르지만 피드 세션과 대기 시간은 `Date.now()` 를 써서 서로 어긋날 수 있다.
 - 알림: `router.tsx` StackLayout 그룹에 "알림 아이콘으로 들어온다" 주석만 있고 경로가 없다. 온보딩은 `notificationOptIn=false` 를 항상 보내고 설정에도 알림 토글이 없다.
 - 약관 동의 기록: 이용약관과 개인정보 동의는 화면 상태로만 쓰이고 서버로 보내지 않는다(사용자 약관 API 없음). 화면 동작만 U-029 에 넣었다.
 - 서버는 지원하지만 앱이 쓰지 않는 값: `GET /v1/feed` 의 latitude/longitude, `GET /v1/coupons` 의 `usable = true` 필터, `POST /v1/coupon-events:getStatus` 응답의 `wished`, `canIssue`, `cannotIssueReason`, `eventState`.

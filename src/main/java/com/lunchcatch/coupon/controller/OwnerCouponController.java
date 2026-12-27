@@ -3,8 +3,6 @@ package com.lunchcatch.coupon.controller;
 import com.lunchcatch.auth.CustomUserDetails;
 import com.lunchcatch.coupon.CouponQueryLimits;
 import com.lunchcatch.coupon.dto.CouponUsageHistoryResponse;
-import com.lunchcatch.coupon.dto.CouponUseRequest;
-import com.lunchcatch.coupon.dto.CouponUseResponse;
 import com.lunchcatch.coupon.dto.OwnerCouponDailyUsageResponse;
 import com.lunchcatch.coupon.dto.OwnerCouponSummaryResponse;
 import com.lunchcatch.coupon.service.OwnerCouponService;
@@ -16,20 +14,15 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import java.time.LocalDate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/v1/owner")
 @RequiredArgsConstructor
-@Tag(name = "점주 쿠폰", description = "점주가 쿠폰 사용을 확정하고 사용 이력과 캠페인 수량을 조회한다.")
+@Tag(name = "점주 쿠폰", description = "점주가 쿠폰 사용 이력과 캠페인 수량을 조회한다.")
 public class OwnerCouponController {
 
     private final OwnerCouponService service;
@@ -57,17 +50,6 @@ public class OwnerCouponController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         return ResponseEnvelope.success(service.summary(owner.getId(), campaignId, from, to));
-    }
-
-    @PostMapping("/coupon-usages")
-    @Operation(summary = "쿠폰 QR 사용", description = "현재 매장 관리 권한과 계정·QR·사용 시간을 확인하고 할인액과 사용 이력을 확정한다.")
-    @ApiResponse(responseCode = "201", description = "쿠폰과 사용 이력을 같은 트랜잭션으로 확정한 결과다.",
-            useReturnTypeSchema = true)
-    public ResponseEntity<ResponseEnvelope<CouponUseResponse>> redeem(
-            @Parameter(hidden = true) @AuthenticationPrincipal CustomUserDetails user,
-            @Valid @RequestBody CouponUseRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ResponseEnvelope.success(service.redeem(user.getId(), request)));
     }
 
     @GetMapping("/stores/{storeId}/coupon-usages/daily")

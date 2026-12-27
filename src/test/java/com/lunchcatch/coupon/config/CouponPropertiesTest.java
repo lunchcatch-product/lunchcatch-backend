@@ -52,7 +52,7 @@ class CouponPropertiesTest {
             "coupon.issue.batch.max-size=501", "coupon.issue.batch.wait-timeout=0s",
             "coupon.issue.batch.reservation-poll-interval=0s", "coupon.sequence.rebuild-batch-size=0",
             "coupon.batch.page-size=0", "coupon.batch.max-retries=-1", "coupon.sold-out.retry-interval=0s",
-            "coupon.qr.image-size=0", "coupon.issue-start-time=15:00", "coupon.issue-start-time=00:01",
+            "coupon.issue-start-time=15:00", "coupon.issue-start-time=00:01",
             "coupon.batch.queue-preparation-lead=0.5s",
             "coupon.batch.preparation-wait-until=10:55"})
     void 유효하지_않은_설정은_시작할_때_거절한다(String invalidProperty) {

@@ -62,7 +62,7 @@ class CampaignCouponConditionConcurrencyIntegrationTest extends AbstractCampaign
         Campaign existing = Campaign.create(
                 ownerId, storeId,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 null, null, null,
@@ -166,6 +166,6 @@ class CampaignCouponConditionConcurrencyIntegrationTest extends AbstractCampaign
     private CampaignCouponConditionRequest request(int discountValue) {
         return new CampaignCouponConditionRequest(
                 storeId, DiscountTargetType.ALL, DiscountType.AMOUNT, discountValue, null,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30), null, null);
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "0482", null, null);
     }
 }

@@ -16,37 +16,36 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.google.zxing.BinaryBitmap;
-import com.google.zxing.DecodeHintType;
-import com.google.zxing.client.j2se.BufferedImageLuminanceSource;
-import com.google.zxing.common.HybridBinarizer;
-import com.google.zxing.qrcode.QRCodeReader;
+import com.lunchcatch.campaign.contract.CampaignQueryService;
 import com.lunchcatch.coupon.CouponTestProperties;
 import com.lunchcatch.coupon.config.CouponProperties;
 import com.lunchcatch.coupon.dto.CouponIssueResponse;
-import com.lunchcatch.coupon.CouponQrImageEncoder;
 import com.lunchcatch.coupon.config.CouponIssuanceMetrics;
-import com.lunchcatch.coupon.dto.CouponQrResponse;
+import com.lunchcatch.coupon.dto.CouponUseResponse;
 import com.lunchcatch.coupon.entity.CouponDailyLimit;
+import com.lunchcatch.coupon.entity.CouponEvent;
+import com.lunchcatch.coupon.entity.DiscountTargetType;
+import com.lunchcatch.coupon.entity.DiscountType;
 import com.lunchcatch.coupon.entity.MemberCoupon;
 import com.lunchcatch.coupon.entity.MemberCouponStatus;
 import com.lunchcatch.coupon.exception.CouponErrorCode;
 import com.lunchcatch.coupon.exception.CouponException;
 import com.lunchcatch.coupon.repository.CouponDailyLimitRepository;
+import com.lunchcatch.coupon.repository.CouponEventRepository;
 import com.lunchcatch.coupon.repository.MemberCouponRepository;
 import com.lunchcatch.coupon.model.CouponIssuanceResult;
 import com.lunchcatch.coupon.model.CouponIssuanceRequest;
+import com.lunchcatch.global.exception.CommonErrorCode;
+import com.lunchcatch.global.exception.ErrorCode;
 import com.lunchcatch.member.contract.MemberInfo;
 import com.lunchcatch.member.contract.MemberQueryService;
 import com.lunchcatch.member.contract.MemberStatus;
-import java.io.ByteArrayInputStream;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.Base64;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -58,7 +57,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -68,11 +66,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.aop.framework.ProxyFactory;
@@ -92,8 +91,6 @@ class CouponCommandServiceTest {
     private static final Long MEMBER_ID = 17L;
     private static final Long COUPON_ID = 1001L;
     private static final LocalDate ISSUE_DATE = LocalDate.of(2026, 10, 10);
-    private static final LocalDateTime QR_EXPIRES_AT = LocalDateTime.of(2026, 10, 11, 12, 1);
-    private static final UUID QR_TOKEN = UUID.randomUUID();
 
     @Mock MemberCouponRepository memberCouponRepository;
     @Mock CouponDailyLimitRepository couponDailyLimitRepository;
@@ -388,7 +385,7 @@ class CouponCommandServiceTest {
 
     @ParameterizedTest
     @EnumSource(value = MemberCouponStatus.class, names = {"ISSUED", "EXPIRED"})
-    void 미사용과_만료_쿠폰을_삭제하고_QR_무효화와_발급_횟수_차감을_반영한다(MemberCouponStatus status) {
+    void 미사용과_만료_쿠폰을_삭제하고_발급_횟수_차감을_반영한다(MemberCouponStatus status) {
         MemberCoupon coupon = coupon(status);
         CouponDailyLimit dailyLimit = dailyLimit(3);
         when(memberCouponRepository.findByIdAndMemberId(COUPON_ID, MEMBER_ID)).thenReturn(Optional.of(coupon));
@@ -398,9 +395,6 @@ class CouponCommandServiceTest {
         service.deleteCoupon(MEMBER_ID, COUPON_ID);
 
         assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.REMOVED);
-        assertThat(coupon.getQrVersion()).isEqualTo(4);
-        assertThat(coupon.getQrToken()).isNull();
-        assertThat(coupon.getQrExpiresAt()).isNull();
         assertThat(dailyLimit.getIssuedCount()).isEqualTo(2);
         assertThat(logs.list).isEmpty();
     }
@@ -417,9 +411,6 @@ class CouponCommandServiceTest {
         service.deleteCoupon(MEMBER_ID, COUPON_ID);
 
         assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.REMOVED);
-        assertThat(coupon.getQrVersion()).isEqualTo(4);
-        assertThat(coupon.getQrToken()).isNull();
-        assertThat(coupon.getQrExpiresAt()).isNull();
         assertThat(dailyLimit.getIssuedCount()).isEqualTo(1);
         assertThat(logs.list).isEmpty();
     }
@@ -449,20 +440,16 @@ class CouponCommandServiceTest {
         service.deleteCoupon(MEMBER_ID, COUPON_ID);
 
         assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.REMOVED);
-        assertThat(coupon.getQrToken()).isNull();
     }
 
     @Test
-    void 사용_완료_쿠폰은_상태와_QR을_변경하지_않고_삭제를_거절한다() {
+    void 사용_완료_쿠폰은_상태를_변경하지_않고_삭제를_거절한다() {
         MemberCoupon coupon = coupon(MemberCouponStatus.USED);
         when(memberCouponRepository.findByIdAndMemberId(COUPON_ID, MEMBER_ID)).thenReturn(Optional.of(coupon));
 
         assertError(CouponErrorCode.COUPON_ALREADY_USED);
 
         assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.USED);
-        assertThat(coupon.getQrVersion()).isEqualTo(3);
-        assertThat(coupon.getQrToken()).isEqualTo(QR_TOKEN);
-        assertThat(coupon.getQrExpiresAt()).isEqualTo(QR_EXPIRES_AT);
         assertDeletionFailure("COUPON-012");
     }
 
@@ -520,13 +507,10 @@ class CouponCommandServiceTest {
                         exception -> assertThat(exception.getErrorCode()).isEqualTo(errorCode));
     }
 
-    // 삭제 요청에 사용할 쿠폰 상태와 기존 QR 정보를 구성한다.
+    // 삭제 요청에 사용할 쿠폰 상태를 구성한다.
     private MemberCoupon coupon(MemberCouponStatus status) {
         MemberCoupon coupon = BeanUtils.instantiateClass(MemberCoupon.class);
         ReflectionTestUtils.setField(coupon, "status", status);
-        ReflectionTestUtils.setField(coupon, "qrVersion", 3);
-        ReflectionTestUtils.setField(coupon, "qrToken", QR_TOKEN);
-        ReflectionTestUtils.setField(coupon, "qrExpiresAt", QR_EXPIRES_AT);
         ReflectionTestUtils.setField(coupon, "createdAt", ISSUE_DATE.atTime(12, 0));
         return coupon;
     }
@@ -538,189 +522,141 @@ class CouponCommandServiceTest {
     }
 
     @Nested
-    @DisplayName("QR 생성과 갱신")
-    class GenerateQr {
+    @DisplayName("쿠폰 핀 사용")
+    @MockitoSettings(strictness = Strictness.LENIENT)
+    class Redeem {
 
-        private static final Long MEMBER_ID = 17L;
-        private static final Long COUPON_ID = 1001L;
         private static final LocalDateTime NOW = LocalDateTime.of(2026, 10, 10, 12, 0);
-        private static final UUID OLD_TOKEN = UUID.fromString("00000000-0000-0000-0000-000000000004");
+        private static final String PIN = "0482";
 
-        @Mock MemberCouponRepository repository;
         @Mock MemberQueryService memberQuery;
+        @Mock CouponEventRepository events;
+        @Mock CampaignQueryService campaigns;
+        @Mock CouponUsageRecorder recorder;
+        private final CouponEvent event = BeanUtils.instantiateClass(CouponEvent.class);
+        private final CouponUseResponse recorded =
+                new CouponUseResponse(COUPON_ID, 55L, 3000, OffsetDateTime.parse("2026-10-10T12:00:00+09:00"));
+        private MemberCoupon coupon;
         private CouponCommandService service;
 
         @BeforeEach
         void setUp() {
-            service = new CouponCommandService(CouponTestProperties.defaults(), repository, couponDailyLimitRepository, memberQuery,
-                    new CouponQrImageEncoder(CouponTestProperties.defaults()),
-                    Clock.fixed(Instant.parse("2026-10-10T03:00:00Z"), ZoneOffset.UTC), mock(CouponSoldOutNotificationService.class), mock(CouponSequenceService.class), mock(CouponSequenceRecoveryService.class),
-                    mock(CouponIssueBatcher.class), mock(CouponIssuanceMetrics.class), mock(com.lunchcatch.global.config.BacklogMetrics.class));
-        }
-
-        @ParameterizedTest
-        @ValueSource(strings = {
-                "f0a609fe-b881-4607-8179-cefca7c6d219",
-                "07295f2a-465c-4c0c-80c5-d3b3e9b9eb5c",
-                "c7ad4239-64e5-4536-9849-062b75f6527f",
-                "b79a7c10-cb20-4260-a4d4-8524ab4c9984",
-                "65ef8250-14e3-4518-9fc0-0aefad0c00c4"
-        })
-        void 위치_표시와_비슷한_무늬의_QR도_원래_토큰으로_읽는다(String tokenValue) throws Exception {
-            UUID token = UUID.fromString(tokenValue);
-            CouponQrResponse response = new CouponQrResponse(new CouponQrImageEncoder(CouponTestProperties.defaults()).encode(token),
-                    OffsetDateTime.parse("2026-10-10T12:01:00+09:00"));
-
-            assertThat(decode(response)).isEqualTo(tokenValue);
+            service = new CouponCommandService(CouponTestProperties.defaults(), memberCouponRepository,
+                    couponDailyLimitRepository, memberQuery,
+                    Clock.fixed(Instant.parse("2026-10-10T03:00:00Z"), ZoneOffset.UTC), soldOutNotifications,
+                    sequenceService, sequenceRecoveryService, batcher, issuanceMetrics, backlogMetrics,
+                    events, campaigns, recorder);
+            coupon = MemberCoupon.issue(MEMBER_ID, 21L, UUID.randomUUID(), NOW.minusHours(1), NOW.plusHours(1));
+            ReflectionTestUtils.setField(event, "campaignId", 91L);
+            ReflectionTestUtils.setField(event, "discountTargetType", DiscountTargetType.ALL);
+            ReflectionTestUtils.setField(event, "discountType", DiscountType.AMOUNT);
+            ReflectionTestUtils.setField(event, "discountValue", 3000);
+            when(memberCouponRepository.findByIdAndMemberId(COUPON_ID, MEMBER_ID)).thenReturn(Optional.of(coupon));
+            when(memberQuery.findById(MEMBER_ID)).thenReturn(Optional.of(member(MemberStatus.ACTIVE)));
+            when(events.findById(21L)).thenReturn(Optional.of(event));
+            when(campaigns.matchesCouponPin(91L, PIN)).thenReturn(true);
+            when(recorder.record(coupon, event, 3000)).thenReturn(recorded);
         }
 
         @Test
-        void 첫_QR은_저장된_토큰의_PNG이며_한국_시간으로_60초_후_만료한다() throws Exception {
-            MemberCoupon coupon = coupon(MemberCouponStatus.ISSUED);
-            ReflectionTestUtils.setField(coupon, "qrVersion", 0);
-            ReflectionTestUtils.setField(coupon, "qrToken", null);
-            ReflectionTestUtils.setField(coupon, "qrExpiresAt", null);
-            ReflectionTestUtils.setField(coupon, "usableStartAt", NOW);
-            ReflectionTestUtils.setField(coupon, "usableEndAt", NOW.plusSeconds(10));
-            stub(coupon, MemberStatus.ACTIVE);
+        void 핀이_맞으면_쿠폰을_사용_처리하고_이력을_남긴다() {
+            assertThat(service.redeem(MEMBER_ID, COUPON_ID, PIN)).isEqualTo(recorded);
+            assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.USED);
+        }
 
-            CouponQrResponse response = service.generateQr(MEMBER_ID, COUPON_ID);
-
-            assertThat(decode(response)).isEqualTo(coupon.getQrToken().toString());
-            assertThat(coupon.getQrVersion()).isEqualTo(1);
+        @Test
+        void 핀이_틀리면_쿠폰을_그대로_두고_거절하며_핀을_로그에_남기지_않는다() {
+            assertRejected("5678", CouponErrorCode.COUPON_PIN_MISMATCH);
             assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.ISSUED);
-            assertThat(coupon.getQrExpiresAt()).isEqualTo(NOW.plusSeconds(60));
-            assertThat(response.expireTime()).isEqualTo(OffsetDateTime.parse("2026-10-10T12:01:00+09:00"));
         }
 
         @Test
-        void 갱신하면_만료된_이전_토큰을_교체한다() throws Exception {
-            MemberCoupon coupon = coupon(MemberCouponStatus.ISSUED);
-            ReflectionTestUtils.setField(coupon, "qrExpiresAt", NOW.minusSeconds(1));
-            stub(coupon, MemberStatus.ACTIVE);
+        void 본인_쿠폰이_아니면_거절한다() {
+            when(memberCouponRepository.findByIdAndMemberId(COUPON_ID, MEMBER_ID)).thenReturn(Optional.empty());
+            assertRejected(PIN, CouponErrorCode.COUPON_ACCESS_DENIED);
+        }
 
-            CouponQrResponse response = service.generateQr(MEMBER_ID, COUPON_ID);
+        @Test
+        void 이미_사용한_쿠폰은_회원이_정지되고_핀이_틀려도_사용_완료로_거절한다() {
+            ReflectionTestUtils.setField(coupon, "status", MemberCouponStatus.USED);
+            when(memberQuery.findById(MEMBER_ID)).thenReturn(Optional.of(member(MemberStatus.SUSPENDED)));
+            assertRejected("5678", CouponErrorCode.COUPON_ALREADY_USED);
+        }
 
-            assertThat(coupon.getQrToken()).isNotEqualTo(OLD_TOKEN);
-            assertThat(decode(response)).isEqualTo(coupon.getQrToken().toString());
-            assertThat(coupon.getQrVersion()).isEqualTo(4);
-            assertThat(coupon.getQrExpiresAt()).isEqualTo(NOW.plusSeconds(60));
+        @Test
+        void 정지된_회원은_쿠폰이_만료됐어도_계정_오류로_거절한다() {
+            ReflectionTestUtils.setField(coupon, "status", MemberCouponStatus.EXPIRED);
+            when(memberQuery.findById(MEMBER_ID)).thenReturn(Optional.of(member(MemberStatus.SUSPENDED)));
+            assertRejected(PIN, CouponErrorCode.MEMBER_ACCOUNT_NOT_ALLOWED);
+        }
+
+        @Test
+        void 회원을_찾을_수_없으면_계정_오류로_거절한다() {
+            when(memberQuery.findById(MEMBER_ID)).thenReturn(Optional.empty());
+            assertRejected(PIN, CouponErrorCode.MEMBER_ACCOUNT_NOT_ALLOWED);
         }
 
         @ParameterizedTest
         @EnumSource(value = MemberCouponStatus.class, names = {"EXPIRED", "REMOVED"})
-        void 사용할_수_없는_쿠폰_상태는_QR을_변경하지_않고_거절한다(MemberCouponStatus status) {
-            MemberCoupon coupon = coupon(status);
-            stub(coupon, MemberStatus.ACTIVE);
-
-            assertError(CouponErrorCode.COUPON_NOT_AVAILABLE);
-            assertUnchanged(coupon);
+        void 만료되거나_삭제된_쿠폰은_핀이_틀려도_사용_불가로_거절한다(MemberCouponStatus status) {
+            ReflectionTestUtils.setField(coupon, "status", status);
+            assertRejected("5678", CouponErrorCode.COUPON_NOT_AVAILABLE);
         }
 
         @Test
-        void 사용_완료_쿠폰은_QR을_변경하지_않고_사용_완료_오류로_거절한다() {
-            MemberCoupon coupon = coupon(MemberCouponStatus.USED);
-            stub(coupon, MemberStatus.ACTIVE);
-
-            assertError(CouponErrorCode.COUPON_ALREADY_USED);
-            assertUnchanged(coupon);
+        void 사용_시작_시각부터_쓸_수_있다() {
+            ReflectionTestUtils.setField(coupon, "usableStartAt", NOW);
+            assertThat(service.redeem(MEMBER_ID, COUPON_ID, PIN)).isEqualTo(recorded);
         }
 
         @Test
-        void 사용_시작_전에는_QR을_변경하지_않고_거절한다() {
-            MemberCoupon coupon = coupon(MemberCouponStatus.ISSUED);
+        void 사용_시작_전에는_거절한다() {
             ReflectionTestUtils.setField(coupon, "usableStartAt", NOW.plusNanos(1));
-            stub(coupon, MemberStatus.ACTIVE);
-
-            assertError(CouponErrorCode.COUPON_NOT_AVAILABLE);
-            assertUnchanged(coupon);
+            assertRejected(PIN, CouponErrorCode.COUPON_NOT_AVAILABLE);
         }
 
         @Test
-        void 사용_종료_시각부터는_QR을_변경하지_않고_거절한다() {
-            MemberCoupon coupon = coupon(MemberCouponStatus.ISSUED);
+        void 사용_종료_시각부터는_거절한다() {
             ReflectionTestUtils.setField(coupon, "usableEndAt", NOW);
-            stub(coupon, MemberStatus.ACTIVE);
-
-            assertError(CouponErrorCode.COUPON_NOT_AVAILABLE);
-            assertUnchanged(coupon);
+            assertRejected(PIN, CouponErrorCode.COUPON_NOT_AVAILABLE);
         }
 
         @Test
-        void 정지된_회원은_QR을_변경하지_않고_거절한다() {
-            MemberCoupon coupon = coupon(MemberCouponStatus.ISSUED);
-            stub(coupon, MemberStatus.SUSPENDED);
-
-            assertError(CouponErrorCode.MEMBER_ACCOUNT_NOT_ALLOWED);
-            assertUnchanged(coupon);
+        void 이벤트가_없으면_서버_오류다() {
+            when(events.findById(21L)).thenReturn(Optional.empty());
+            assertRejected(PIN, CommonErrorCode.INTERNAL_ERROR);
         }
 
         @Test
-        void 회원을_찾을_수_없어도_QR을_변경하지_않고_거절한다() {
-            MemberCoupon coupon = coupon(MemberCouponStatus.ISSUED);
-            when(repository.findByIdAndMemberId(COUPON_ID, MEMBER_ID)).thenReturn(Optional.of(coupon));
-            when(memberQuery.findById(MEMBER_ID)).thenReturn(Optional.empty());
-
-            assertError(CouponErrorCode.MEMBER_ACCOUNT_NOT_ALLOWED);
-            assertUnchanged(coupon);
+        void 전체_메뉴_정률은_사용하지_않고_서버_오류로_거절한다() {
+            ReflectionTestUtils.setField(event, "discountType", DiscountType.PERCENT);
+            assertRejected(PIN, CommonErrorCode.INTERNAL_ERROR);
+            assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.ISSUED);
         }
 
-        // QR 생성 요청이 지정한 쿠폰 오류로 거절되는지 검증한다.
-        private void assertError(CouponErrorCode error) {
-            assertThatThrownBy(() -> service.generateQr(MEMBER_ID, COUPON_ID))
+        @Test
+        void 핀_조회_실패를_핀_불일치로_바꾸지_않는다() {
+            var failure = new IllegalStateException("campaign not found");
+            when(campaigns.matchesCouponPin(91L, PIN)).thenThrow(failure);
+            assertThatThrownBy(() -> service.redeem(MEMBER_ID, COUPON_ID, PIN)).isSameAs(failure);
+            assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.ISSUED);
+        }
+
+        private void assertRejected(String pin, ErrorCode error) {
+            assertThatThrownBy(() -> service.redeem(MEMBER_ID, COUPON_ID, pin))
                     .isInstanceOfSatisfying(CouponException.class,
                             exception -> assertThat(exception.getErrorCode()).isEqualTo(error));
-            assertThat(logs.list).singleElement().satisfies(event -> {
-                assertThat(event.getLevel()).isEqualTo(Level.INFO);
-                assertThat(event.getFormattedMessage()).isEqualTo(
-                        "event=COUPON_QR_GENERATION_FAILED memberId=17 memberCouponId=1001 errorCode=" + error.getCode());
-                assertThat(event.getThrowableProxy()).isNull();
-            });
+            verifyNoInteractions(recorder);
+            assertThat(logs.list).singleElement().satisfies(log -> assertThat(log.getFormattedMessage())
+                    .startsWith("event=COUPON_USAGE_FAILED ")
+                    .endsWith("memberId=17 memberCouponId=1001 errorCode=" + error.getCode())
+                    .doesNotContain(pin));
         }
 
-        // 거절된 요청이 기존 QR 토큰과 버전, 만료 시각을 변경하지 않았는지 검증한다.
-        private void assertUnchanged(MemberCoupon coupon) {
-            assertThat(coupon.getQrToken()).isEqualTo(OLD_TOKEN);
-            assertThat(coupon.getQrVersion()).isEqualTo(3);
-            assertThat(coupon.getQrExpiresAt()).isEqualTo(NOW.plusSeconds(30));
-        }
-
-        // 본인 쿠폰과 지정한 상태의 회원 정보가 조회되도록 설정한다.
-        private void stub(MemberCoupon coupon, MemberStatus status) {
-            when(repository.findByIdAndMemberId(COUPON_ID, MEMBER_ID)).thenReturn(Optional.of(coupon));
-            when(memberQuery.findById(MEMBER_ID)).thenReturn(Optional.of(member(status)));
-        }
-
-        // 지정한 현재 상태를 가진 쿠폰 소유 회원의 공개 계약 응답을 구성한다.
         private MemberInfo member(MemberStatus status) {
             return new MemberInfo(MEMBER_ID, "점심헌터", status, false, false, false, null, null, null, null);
         }
-
-        // QR 생성에 사용할 회원 쿠폰의 상태와 기존 QR 정보를 구성한다.
-        private MemberCoupon coupon(MemberCouponStatus status) {
-            MemberCoupon coupon = BeanUtils.instantiateClass(MemberCoupon.class);
-            ReflectionTestUtils.setField(coupon, "memberId", MEMBER_ID);
-            ReflectionTestUtils.setField(coupon, "status", status);
-            ReflectionTestUtils.setField(coupon, "usableStartAt", NOW.minusHours(1));
-            ReflectionTestUtils.setField(coupon, "usableEndAt", NOW.plusHours(1));
-            ReflectionTestUtils.setField(coupon, "qrVersion", 3);
-            ReflectionTestUtils.setField(coupon, "qrToken", OLD_TOKEN);
-            ReflectionTestUtils.setField(coupon, "qrExpiresAt", NOW.plusSeconds(30));
-            return coupon;
-        }
-
-        // 응답의 PNG 형식을 검증하고 QR에 담긴 토큰을 읽는다.
-        private String decode(CouponQrResponse response) throws Exception {
-            byte[] png = Base64.getDecoder().decode(response.qrImageBytes());
-            assertThat(png).startsWith((byte) 0x89, (byte) 0x50, (byte) 0x4e, (byte) 0x47);
-            var image = ImageIO.read(new ByteArrayInputStream(png));
-            // 직접 만든 PNG는 QR 위치를 추측하지 않고 원본 격자를 읽는다.
-            return new QRCodeReader().decode(new BinaryBitmap(
-                    new HybridBinarizer(new BufferedImageLuminanceSource(image))),
-                    Map.of(DecodeHintType.PURE_BARCODE, true)).getText();
-        }
     }
-
 
     @Test
     void 접수_상한에_닿아도_확정_소진을_먼저_반환한다() {

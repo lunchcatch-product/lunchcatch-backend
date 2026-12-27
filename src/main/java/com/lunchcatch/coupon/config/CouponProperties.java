@@ -22,8 +22,7 @@ public record CouponProperties(
         @Valid @NotNull Issue issue,
         @Valid @NotNull Sequence sequence,
         @Valid @NotNull Batch batch,
-        @Valid @NotNull SoldOut soldOut,
-        @Valid @NotNull Qr qr) {
+        @Valid @NotNull SoldOut soldOut) {
 
     public CouponProperties {
         if (issueStartTime != null && issueEndTime != null
@@ -90,6 +89,4 @@ public record CouponProperties(
             @NotNull @DurationMin(millis = 1) Duration completedCacheTtl,
             @NotNull @DurationMin(millis = 1) Duration pollInterval,
             @NotNull @DurationMin(millis = 1) Duration shutdownTimeout) { }
-
-    public record Qr(@Positive int imageSize) { }
 }

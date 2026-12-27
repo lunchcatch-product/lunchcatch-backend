@@ -74,7 +74,7 @@
 | B-358 | ONBOARDING 점주의 결제, 포인트, 환불 API | ONBOARDING AT | /v1/owner/payments/**, point-policy, points/**, refund-requests/** | BILLING-023 | status ONBOARDING | 인터셉터가 DB 직접 조회 -> 403 | 없음 |
 | B-359 | 정지된 점주가 남은 AT 로 결제 API | SUSPENDED 전환 후 AT | /v1/owner/payments 등 | BILLING-023 | status SUSPENDED (DB 직접) | 캐시 TTL 과 무관하게 즉시 403 | AT 수명 안 |
 | B-360 | 비 ACTIVE 점주의 캠페인 쓰기 | ONBOARDING, SUSPENDED | 캠페인 생성, 수정, 활성화, 취소, 중단, 재개, 포스터 업로드 | CAMPAIGN-001 | status != ACTIVE | 403 | 없음 |
-| B-361 | 비 ACTIVE 점주의 쿠폰 사용 처리 | QR 사용 요청 | POST /v1/owner/coupon-usages | COUPON-013 | status != ACTIVE | 403 | 없음 |
+| B-361 | 비 ACTIVE 점주 가게의 쿠폰 사용 | 정지된 점주 가게의 쿠폰 핀 사용 | POST /v1/coupons/{memberCouponId}:redeem | - | 점주 status != ACTIVE, 쿠폰 ISSUED | 200 (점주 상태를 검사하지 않음) | 사용 가능 시간 안 |
 | B-362 | 비 ACTIVE 점주의 쿠폰 조회 | 사용 내역, 일별, 캠페인 요약 | GET /v1/owner/stores/{storeId}/coupon-usages, /daily, /v1/owner/campaigns/{id}/coupons/summary | AUTH-006 | status != ACTIVE | 403 (쿠폰 도메인이 AUTH-006 사용) | 없음 |
 | B-363 | ACTIVE 점주가 입점 단계 API 호출 | ACTIVE AT | PUT /v1/owner/store/basic, /location, PUT /v1/owner/terms-agreements, POST /v1/owner/store:complete | OWNER-002 | status ACTIVE | 403 (ONBOARDING 전용) | 없음 |
 | B-364 | ONBOARDING 점주가 튜토리얼 완료 | ONBOARDING AT | PATCH /v1/owner/me/tutorial | OWNER-002 | status ONBOARDING | 403 (ACTIVE 전용) | 없음 |
