@@ -54,9 +54,9 @@
 | GET /v1/coupons | user | features/coupon/useCouponHistory.ts |
 | GET /v1/coupons/issuance-limit | 없음(함수만 있음) | api/coupon.ts fetchIssuanceLimit 를 부르는 화면 없음 |
 | GET /v1/coupons/summary | user | features/coupon/CouponHistory.tsx, features/mypage/ProfileSummary.tsx |
-| GET /v1/coupons/{memberCouponId} | user | features/coupon/useLatestCoupon.ts |
+| GET /v1/coupons/{memberCouponId} | user | features/coupon/CouponPin.tsx |
 | DELETE /v1/coupons/{memberCouponId} | user | features/coupon/AvailableCoupons.tsx |
-| POST /v1/coupons/{memberCouponId}:generateQr | user | features/coupon/useQrToken.ts |
+| POST /v1/coupons/{memberCouponId}:redeem | user | features/coupon/CouponPin.tsx |
 | POST /v1/events | 없음 | - |
 | GET /v1/feed | user | features/swipe/SwipeFeed.tsx |
 | GET /v1/feed-filter | user | features/swipe/useFeedFilter.ts |
@@ -86,7 +86,6 @@
 | POST /v1/owner/campaigns/{campaignId}:end | owner | features/campaign/list/CurrentCampaignActions.tsx |
 | POST /v1/owner/campaigns/{campaignId}:pause | owner | features/campaign/list/CurrentCampaignActions.tsx |
 | POST /v1/owner/campaigns/{campaignId}:resume | owner | features/campaign/list/CurrentCampaignActions.tsx |
-| POST /v1/owner/coupon-usages | 없음 | - |
 | GET /v1/owner/me | owner | auth/AuthProvider.tsx, features/signup/SignupCompleteAction.tsx |
 | PATCH /v1/owner/me/tutorial | owner | features/home/FirstVisitTutorial.tsx |
 | GET /v1/owner/onboarding | 없음 | - |
@@ -204,18 +203,20 @@
 | COMMON-006 | MaxUploadSizeExceededException 핸들러뿐, multipart 엔드포인트 없음 | 사실상 불가 (조작한 multipart 요청으로만) |
 | COMMON-007 | JSON consumes 경로에 다른 Content-Type | 가능 |
 | COUPON-001 | POST /v1/coupons (이벤트 없음), GET /v1/coupons/{id} (없음/남의 것) | 가능 |
-| COUPON-002 | POST /v1/coupons (발급 시간 밖/이벤트 상태), QR 생성/사용 (ISSUED 아님) | 가능 |
-| COUPON-003 | POST /v1/coupons, :generateQr, POST /v1/owner/coupon-usages (회원 비 ACTIVE) | 가능 |
+| COUPON-002 | POST /v1/coupons (발급 시간 밖/이벤트 상태), 핀 사용 (ISSUED 아님/사용 시간 밖) | 가능 |
+| COUPON-003 | POST /v1/coupons, :redeem (회원 비 ACTIVE) | 가능 |
 | COUPON-004 | POST /v1/coupons (찜 안 함) | 가능 |
 | COUPON-005 | POST /v1/coupons (같은 이벤트 중복) | 가능 |
 | COUPON-006 | POST /v1/coupons (재고 소진) | 가능 |
 | COUPON-007 | POST /v1/coupons (일일 한도) | 가능 |
 | COUPON-008 | POST /v1/coupons (Redis 순번 예약 실패, 대기 초과) | 가능 |
-| COUPON-009 | POST /v1/owner/coupon-usages (위치 반경 밖) | 가능 (화면 없음) |
-| COUPON-010 | POST /v1/owner/coupon-usages (QR 만료/불일치) | 가능 (화면 없음) |
-| COUPON-011 | 쿠폰 단건/삭제/QR (남의 쿠폰), 점주 쿠폰 사용 (남의 가게) | 가능 |
-| COUPON-012 | POST /v1/owner/coupon-usages (이미 사용), 삭제/QR | 가능 |
-| COUPON-013 | POST /v1/owner/coupon-usages (점주 비 ACTIVE) | 가능 (화면 없음) |
+| COUPON-009 | 폐기한 번호 | 불가 |
+| COUPON-010 | 폐기한 번호 | 불가 |
+| COUPON-011 | 쿠폰 단건/삭제/핀 사용 (남의 쿠폰), 점주 사용 이력/수량 (남의 가게, 캠페인) | 가능 |
+| COUPON-012 | :redeem (이미 사용), 삭제 | 가능 |
+| COUPON-013 | 폐기한 번호 | 불가 |
+| COUPON-014 | :redeem (핀 틀림) | 가능 |
+| COUPON-015 | :redeem (5분에 5번 초과) | 가능 |
 | MEMBER-001 | PATCH /v1/members/me, 위치 API, :withdraw (탈퇴 회원) | 가능 (AT 만료 전 탈퇴 직후만) |
 | MEMBER-002 | PUT /v1/members/me/onboarding (이미 완료) | 가능 |
 | MEMBER-003 | POST /v1/auth/tokens (비 ACTIVE 회원, 정지 이력) | 조건부 (회원 정지 API 없음, DB 직접 조작 시만) |

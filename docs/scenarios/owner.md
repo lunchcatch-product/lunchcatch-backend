@@ -1,6 +1,6 @@
 # 점주 앱 시나리오
 
-범위: lc-frontend `apps/owner`. 시나리오 258개 (O-001 ~ O-266). O-141 ~ O-144, O-149 ~ O-152 는 템플릿을 지우며 비었다.
+범위: lc-frontend `apps/owner`. 시나리오 243개 (O-001 ~ O-266). O-141 ~ O-144, O-149 ~ O-152 는 템플릿을, O-089, O-243 ~ O-256 은 QR 사용 화면을 지우며 비었다.
 
 기준 코드: lc-backend develop `9f4ab523`, lc-frontend `3f3e056` (2026-10-22). 개요와 갱신 방법은 [README](README.md)에 있다.
 
@@ -18,7 +18,7 @@
 | O-005 | 앱 시작, 정지 또는 탈퇴 계정 쿠키 | me 200 status SUSPENDED/WITHDRAWN | /login | GET /v1/owner/me | - | 쿠키는 유효하나 계정 상태 SUSPENDED 또는 WITHDRAWN | 로그인 전으로 간주해 /login | - |
 | O-006 | 앱 시작, 상태 확인 실패 | me 5xx 또는 응답 없음 | 모든 route | GET /v1/owner/me | COMMON-001, AUTH-002(재발급 503), 응답 없음 | 서버 장애 또는 네트워크 단절 | "로그인 정보를 확인하지 못했어요" + 다시 시도, 자동 재시도 없음 | 요청 10초 초과 시 끊음 |
 | O-007 | 앱 시작, 재발급 요청 제한 | me 401 -> 재발급 429 | 모든 route | GET /v1/owner/me, POST /v1/owner/auth/tokens:refresh | 429 | 같은 IP 에서 로그인/재발급 1분 한도 초과 | 실패 화면에 남은 초 표시, 카운트다운 동안 다시 시도 버튼 비활성 | Retry-After+1초, 헤더 없으면 60초 |
-| O-008 | 로그인 전 사용자가 보호 화면 진입 | 주소 직접 입력 | /home, /campaigns/*, /store/*, /points/*, /qr-scan, /signup/* | - | - | guest | /login 으로 replace | - |
+| O-008 | 로그인 전 사용자가 보호 화면 진입 | 주소 직접 입력 | /home, /campaigns/*, /store/*, /points/*, /signup/* | - | - | guest | /login 으로 replace | - |
 | O-009 | 로그인 상태와 맞지 않는 화면 진입 | ONBOARDING 이 /home, ACTIVE 가 /signup/*, 로그인 상태가 /login 또는 /signup | 해당 route | - | - | ONBOARDING 또는 ACTIVE | ONBOARDING -> /signup/terms, ACTIVE -> /home | - |
 | O-010 | 회원가입 입력 검증 | 이메일 형식, 비밀번호 10~20자, 비밀번호 확인 일치 | /signup | - | - | guest | 필드를 벗어난 뒤 오류 표시, 오류가 있으면 제출 막음 | - |
 | O-011 | 회원가입 성공 후 자동 로그인 | 가입 -> 같은 계정으로 로그인 -> 약관 단계 | /signup -> /signup/terms | POST /v1/owners, POST /v1/owner/auth/tokens | - | 미가입 이메일 | ONBOARDING 으로 로그인되어 약관 동의 단계로 이동 | - |
@@ -98,7 +98,7 @@
 
 | ID | 시나리오 | 단계 | 화면(route) | API (METHOD path, exactly as in endpoints.txt) | 오류 코드 | 필요한 데이터 상태 | 기대 결과 | 시각 조건 |
 |---|---|---|---|---|---|---|---|---|
-| O-078 | 홈 불러오기 | 가게, 잔액, 캠페인 목록(끝나지 않은 건 상세, DRAFT 는 포스터까지), 최근 실적(mock) 동시 조회 | /home | GET /v1/owner/store, GET /v1/owner/points/balance, GET /v1/owner/campaigns, GET /v1/owner/campaigns/{campaignId}, GET /v1/owner/campaigns/{campaignId}/poster | - | ACTIVE, 가게 확정 | 스켈레톤 후 헤더(가게명, 잔액), QR 링크, 현재 캠페인, 쿠폰 사용 추이 | - |
+| O-078 | 홈 불러오기 | 가게, 잔액, 캠페인 목록(끝나지 않은 건 상세, DRAFT 는 포스터까지), 최근 실적(mock) 동시 조회 | /home | GET /v1/owner/store, GET /v1/owner/points/balance, GET /v1/owner/campaigns, GET /v1/owner/campaigns/{campaignId}, GET /v1/owner/campaigns/{campaignId}/poster | - | ACTIVE, 가게 확정 | 스켈레톤 후 헤더(가게명, 잔액), 현재 캠페인, 쿠폰 사용 추이 | - |
 | O-079 | 홈 불러오기 실패 | 넷 중 하나라도 실패 | /home | 위와 같음 | BILLING-006, BILLING-023, OWNER-002, CAMPAIGN-005, COMMON-001, 응답 없음 | 원장 장애, 가게 없음(storeId null), DRAFT 포스터 조회 실패 등 | "홈 화면을 불러오지 못했어요" + 다시 시도 | - |
 | O-080 | 홈 현재 캠페인 없음 | 끝나지 않은 캠페인 없음 | /home -> /campaigns/new | - | - | 캠페인 없음 또는 모두 ENDED | "운영 중인 캠페인이 없어요" + 캠페인 만들기 | - |
 | O-081 | 홈 작성 중 캠페인 | DRAFT 카드 + 이어서 작성 | /home -> /campaigns/:id/edit | - | - | DRAFT 1건 | 배지 "작성 중", "M.D 등록", 기간 미정이면 "기간 미정", 이어서 작성 링크 | - |
@@ -109,7 +109,6 @@
 | O-086 | 홈 관리자 중단 캠페인 | PAUSED ADMIN | /home | - | - | PAUSED, pausedReason ADMIN | 배지 "관리자 중단" + "운영 정책에 따라 관리자가 노출을 중단했어요." | - |
 | O-087 | 캠페인 제목 규칙 | 쿠폰 조건으로 제목 생성 | /home, /campaigns, /campaigns/:id, /store/analytics | GET /v1/owner/store | - | 할인값 유무, 대상 | "전 메뉴 N원 할인", "메뉴명 N% 할인", 메뉴 못 찾으면 "특정 메뉴", 할인값 없으면 "새 캠페인" | - |
 | O-088 | 홈 잔액에서 충전 | 잔액 버튼 -> 충전 시트 | /home -> /points/charge | GET /v1/owner/point-policy | BILLING-023 | ACTIVE | 포인트 충전 시트 (O-160 이후 흐름), 결제 뒤 /home 으로 복귀 | - |
-| O-089 | 홈 QR 사용 처리 진입 | QR 링크 | /home -> /qr-scan | - | - | ACTIVE | QR 스캔 화면 | - |
 | O-090 | 홈 쿠폰 사용 추이 | 최근 집행일 5회 막대 | /home -> /store/analytics | GET /v1/owner/stores/{storeId}/coupon-usages/daily | - | 최근 집행일 사용 기록 | 날짜별 실제 사용 수로 막대, 오늘 막대는 점선 + "집계 중", 분석 링크 | 오늘은 미확정 |
 | O-091 | 첫 방문 튜토리얼 완료 | 4단계 시트, 다음/이전, 마지막 시작하기 | /home | PATCH /v1/owner/me/tutorial | - | ACTIVE, tutorialViewed false | 저장 성공 후 tutorialViewed true, 시트 닫힘, 새로고침해도 다시 안 뜸 | 시간표 10:00/11:00/12:59 안내 |
 | O-092 | 튜토리얼 건너뛰기 또는 닫기 | 건너뛰기, Esc, 아래로 끌기 (배경 탭 무시) | /home | PATCH /v1/owner/me/tutorial | - | tutorialViewed false | 완료로 저장 후 닫힘 | - |
@@ -296,25 +295,6 @@
 | O-241 | 비교 화면 진입 (미구현) | 다른 캠페인 누름 | /store/analytics/compare?base=&target= | - | - | - | ComingSoon "캠페인 비교", 뒤로는 이전 또는 /store/analytics | - |
 | O-242 | 분석 뒤로 가기 | 상단 뒤로 | /store/analytics | - | - | 홈 또는 가게 관리에서 진입, 직접 진입 | 이전 화면, 직접 진입이면 /store | - |
 
-### QR 사용
-
-| ID | 시나리오 | 단계 | 화면(route) | API (METHOD path, exactly as in endpoints.txt) | 오류 코드 | 필요한 데이터 상태 | 기대 결과 | 시각 조건 |
-|---|---|---|---|---|---|---|---|---|
-| O-243 | 카메라 켜기 | 권한 요청 | /qr-scan | - | - | 카메라 있음, HTTPS | "카메라를 켜는 중이에요" 후 전체 화면 카메라, "손님의 쿠폰 QR을 비춰 주세요" | - |
-| O-244 | 카메라 권한 거부 | NotAllowedError/SecurityError | /qr-scan | - | - | 권한 거부 | "카메라 권한이 필요해요" + iPhone/Android 설정 안내 + 다시 시도 | - |
-| O-245 | 카메라 없음 또는 사용 중 | 기타 오류 | /qr-scan | - | - | 카메라 없음 | "카메라를 켤 수 없어요 / 쓸 수 있는 카메라를 찾지 못했어요..." + 다시 시도 | - |
-| O-246 | 보안 연결 아님 | HTTP 접속 | /qr-scan | - | - | localhost 아닌 HTTP | "보안 연결(HTTPS) 주소에서만 카메라를 쓸 수 있어요." 다시 시도 없음 | - |
-| O-247 | QR 인식기 준비 실패 | 디코더 로드 실패 | /qr-scan | - | - | - | "QR 인식을 준비하지 못했어요" + 다시 시도 | - |
-| O-248 | 사용 처리 성공 (mock) | QR 인식 -> 읽기 멈춤 -> 처리 | /qr-scan | - (mock, POST /v1/owner/coupon-usages 호출 안 함) | - | mock 형식 토큰, 60초 이내, 사용 가능 시간 안 | 진동, "사용 처리했어요" + 쿠폰 이름 + 시각, 다음 손님 스캔 | 발급 후 60초, 쿠폰 사용 가능 시간 |
-| O-249 | QR 만료 (mock) | 발급 60초 초과 | /qr-scan | - | - | 오래된 토큰 | "QR이 만료됐어요" + 다시 스캔 | 60초 |
-| O-250 | 이미 사용된 QR (mock) | 같은 토큰 재사용 | /qr-scan | - | - | 사용한 토큰 | "이미 사용된 QR이에요" | - |
-| O-251 | 이미 사용한 쿠폰 (mock) | 쿠폰 REDEEMED | /qr-scan | - | - | mock-redeemed | "이미 사용한 쿠폰이에요" | - |
-| O-252 | 다른 가게 쿠폰 (mock) | 가게 불일치 | /qr-scan | - | - | mock-other-store | "다른 가게 쿠폰이에요" | - |
-| O-253 | 사용 가능 시간 아님 (mock) | 시간 밖 | /qr-scan | - | - | mock-not-usable-time 또는 현재 시각이 시간 밖 | "지금은 쓸 수 없는 쿠폰이에요" | 사용 가능 시간 |
-| O-254 | 쿠폰 QR 아님 (mock) | 형식 불일치 | /qr-scan | - | - | 아무 QR | "쿠폰 QR이 아니에요" | - |
-| O-255 | 개발용 테스트 QR | 개발 모드 버튼 7종 | /qr-scan | - | - | import.meta.env.DEV | 카메라 없이 결과 화면 확인 | - |
-| O-256 | 스캔 닫기 | 닫기 | /qr-scan -> /home | - | - | - | 이전 화면, 직접 진입이면 /home, 처리 중 결과는 버림 | - |
-
 ### 공통 오류
 
 | ID | 시나리오 | 단계 | 화면(route) | API (METHOD path, exactly as in endpoints.txt) | 오류 코드 | 필요한 데이터 상태 | 기대 결과 | 시각 조건 |
@@ -368,7 +348,6 @@
 | /points/charge | active | O-136, O-198~O-205, O-214 |
 | /points/charge/success | active | O-206~O-212, O-214 |
 | /points/charge/fail | active | O-213, O-214 |
-| /qr-scan | active | O-243~O-256 |
 | 정의되지 않은 경로 | - | O-265 |
 
 ### (b) 점주 앱이 부르는 endpoint 와 커버 ID
@@ -485,7 +464,7 @@
 | savePosterStep 의 포스터 미완성 거절 | canProceed 가 미완성이면 다음을 막아 호출되지 않음 |
 | 확인 단계 PointSummary 외 충전 실패 분기 차이 | O-131, O-136 과 동일 컴포넌트 |
 | *.stories.tsx | Storybook 전용 |
-| 백엔드에 있으나 점주 앱이 부르지 않는 endpoint: GET /v1/owner/onboarding, GET /v1/owner/payments, POST /v1/owner/refund-requests, GET /v1/owner/refund-requests, GET /v1/owner/refund-requests/preview, POST /v1/owner/coupon-usages, GET /v1/owner/campaigns/{campaignId}/coupons/summary, GET /v1/owner/campaigns/{campaignId}/analytics/funnel, GET /v1/owner/stores/{storeId}/coupon-usages, GET /v1/owner/stores/{storeId}/coupon-usages/daily | 프론트 호출 코드 없음 (QR 사용, 쿠폰 사용 추이, 실적은 mock 또는 미표시) |
+| 백엔드에 있으나 점주 앱이 부르지 않는 endpoint: GET /v1/owner/onboarding, GET /v1/owner/payments, POST /v1/owner/refund-requests, GET /v1/owner/refund-requests, GET /v1/owner/refund-requests/preview, GET /v1/owner/campaigns/{campaignId}/coupons/summary, GET /v1/owner/campaigns/{campaignId}/analytics/funnel, GET /v1/owner/stores/{storeId}/coupon-usages, GET /v1/owner/stores/{storeId}/coupon-usages/daily | 프론트 호출 코드 없음 (쿠폰 사용 추이, 실적은 mock 또는 미표시) |
 | PUT /v1/owner/store/hours 의 ACTIVE 분기 (saveActive) | 가게 관리 영업시간 수정이 mock 이라 호출되지 않음 |
 | PATCH 로 ACTIVE 캠페인 하루 예산 변경 | 서버는 허용하나 화면에 기능 없음 |
 | :resume 을 ADMIN/NO_POINTS 중단 캠페인에 호출 | 서버는 사유를 보지 않고 허용하나 화면이 OWNER 에만 버튼을 둠 |

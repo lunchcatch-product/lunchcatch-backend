@@ -52,19 +52,19 @@
 | B-042 | 쿠폰 요약 기간 오류 | to<from, 32일 이상, campaignId<=0 | GET .../coupons/summary | COMMON-002 | OWNER | 400 (IllegalArgumentException) | - |
 | B-043 | 쿠폰 요약 비ACTIVE 점주 | ONBOARDING/SUSPENDED | GET .../coupons/summary | AUTH-006 | OWNER 상태 ACTIVE 아님 | 403 | - |
 | B-044 | 쿠폰 요약 남의 캠페인 | 다른 점주/없는 캠페인 | GET .../coupons/summary | COUPON-011 | OWNER ACTIVE | 403 | - |
-| B-045 | QR 사용 확정 | 점주가 회원 QR 스캔 | POST /v1/owner/coupon-usages | - | OWNER ACTIVE, 매장 관리 권한, 쿠폰 ISSUED, 회원 ACTIVE, 매장 100m 이내, 최신 QR | 201, 쿠폰 USED, 사용 이력 저장, CouponRedeemedEvent -> redeem 이벤트 | 사용 가능 시간 안, QR 만료 60초 창 안 |
-| B-046 | QR 사용 비ACTIVE 점주 | ONBOARDING/SUSPENDED 점주 스캔 | POST /v1/owner/coupon-usages | COUPON-013 | OWNER 상태 ACTIVE 아님 | 403 | - |
-| B-047 | QR 토큰 모름/교체됨 | 없는 토큰 또는 재생성 전 토큰 | POST /v1/owner/coupon-usages | COUPON-010 | qrToken 불일치 또는 qrVersion 다름 | 409 | - |
-| B-048 | QR 만료 | 생성 뒤 60초 지남 | POST /v1/owner/coupon-usages | COUPON-010 | qrExpiresAt 경과 | 409 | now >= qrExpiresAt |
-| B-049 | 남의 매장 쿠폰 | 다른 매장 쿠폰 QR 스캔 | POST /v1/owner/coupon-usages | COUPON-011 | 쿠폰 이벤트 매장 관리 권한 없음 | 403 | - |
-| B-050 | 같은 QR 재요청 | 사용 확정 뒤 같은 토큰 재전송 | POST /v1/owner/coupon-usages | COUPON-012 | 쿠폰 USED, 마지막 토큰 일치 | 409, 멱등 재응답 아님 | - |
-| B-051 | 사용된 쿠폰 다른 토큰 | USED 쿠폰의 옛 토큰 | POST /v1/owner/coupon-usages | COUPON-010 | 쿠폰 USED, 토큰 불일치 | 409 | - |
-| B-052 | 회원 비활성 | 정지/탈퇴 회원 쿠폰 | POST /v1/owner/coupon-usages | COUPON-003 | 회원 상태 ACTIVE 아님 또는 회원 없음 | 403 | - |
-| B-053 | 매장 밖 스캔 | 매장에서 100m 초과 위치 | POST /v1/owner/coupon-usages | COUPON-009 | 매장 좌표 있음 | 403 | - |
-| B-054 | 사용 불가 쿠폰 | EXPIRED/REMOVED 쿠폰 또는 시간 밖 | POST /v1/owner/coupon-usages | COUPON-002 | 쿠폰 ISSUED 아님 또는 사용 시간 밖 | 409 | now < usableStartAt 또는 >= usableEndAt |
-| B-055 | 쿠폰 데이터 손상 | 쿠폰 이벤트 없음, 매장 좌표 없음 | POST /v1/owner/coupon-usages | COMMON-001 | 스냅샷 누락 | 500, ERROR 로그 | - |
-| B-056 | QR 사용 요청 검증 실패 | 위도 91, qrToken 누락, 본문 JSON 오류 | POST /v1/owner/coupon-usages | COMMON-002, COMMON-003 | OWNER | 400 | - |
-| B-057 | 동시 사용 경합 | 같은 쿠폰 두 기기 동시 스캔 | POST /v1/owner/coupon-usages | COUPON-012 | 쿠폰 ISSUED | 행 잠금 직렬화, 하나 201, 다른 하나 409 | - |
+| B-045 | 핀 사용 확정 | 회원 쿠폰에 캠페인 핀 입력 | POST /v1/coupons/{memberCouponId}:redeem | - | MEMBER ACTIVE, 본인 쿠폰 ISSUED, 캠페인 핀 | 200, 쿠폰 USED, 사용 이력 저장, CouponRedeemedEvent -> redeem 이벤트 | 사용 가능 시간 안 |
+| B-046 | 핀 틀림 | 캠페인 핀과 다른 핀 | POST /v1/coupons/{memberCouponId}:redeem | COUPON-014 | 쿠폰 ISSUED | 422, 쿠폰과 사용 이력 그대로, 맞는 핀으로 다시 사용 가능 | - |
+| B-047 | 핀 입력 횟수 초과 | 같은 회원이 6번째 요청 | POST /v1/coupons/{memberCouponId}:redeem | COUPON-015 | 5분 안에 5번 요청함(성공도 셈) | 429, Retry-After 에 남은 초 | 5분에 5번 |
+| B-048 | 핀 횟수 제한 장애 | Redis 정지 상태에서 사용 | POST /v1/coupons/{memberCouponId}:redeem | - | Redis 연결 실패 | 횟수를 세지 않고 통과, coupon_pin_rate_limit_total{result="bypassed"} 증가 | - |
+| B-049 | 남의 쿠폰 사용 | 다른 회원의 쿠폰 ID | POST /v1/coupons/{memberCouponId}:redeem | COUPON-011 | 본인 쿠폰 아님 또는 없는 ID | 403 | - |
+| B-050 | 사용한 쿠폰 재요청 | 사용 확정 뒤 같은 핀 재전송 | POST /v1/coupons/{memberCouponId}:redeem | COUPON-012 | 쿠폰 USED | 409, 멱등 재응답 아님 | - |
+| B-051 | 사용한 쿠폰에 틀린 핀 | USED 쿠폰에 다른 핀 | POST /v1/coupons/{memberCouponId}:redeem | COUPON-012 | 쿠폰 USED | 409, 핀 오류로 바뀌지 않음 | - |
+| B-052 | 핀 사용 회원 비활성 | 정지/탈퇴 회원 쿠폰 | POST /v1/coupons/{memberCouponId}:redeem | COUPON-003 | 회원 상태 ACTIVE 아님 또는 회원 없음 | 403 | - |
+| B-053 | 중단되거나 끝난 캠페인의 쿠폰 | 캠페인 중단/종료 뒤 사용 | POST /v1/coupons/{memberCouponId}:redeem | - | 회차 PAUSED 또는 ENDED, 쿠폰 ISSUED | 200 | 사용 가능 시간 안 |
+| B-054 | 사용 불가 쿠폰 | EXPIRED/REMOVED 쿠폰 또는 시간 밖 | POST /v1/coupons/{memberCouponId}:redeem | COUPON-002 | 쿠폰 ISSUED 아님 또는 사용 시간 밖 | 409 | now < usableStartAt 또는 >= usableEndAt |
+| B-055 | 쿠폰 데이터 손상 | 쿠폰 이벤트 없음, 캠페인 없음 | POST /v1/coupons/{memberCouponId}:redeem | COMMON-001 | 스냅샷이나 캠페인 누락 | 500, ERROR 로그, 쿠폰은 사용 전 그대로 | - |
+| B-056 | 핀 사용 요청 검증 실패 | couponPin 누락, 3자리, 5자리, 숫자 아님, 본문 JSON 오류 | POST /v1/coupons/{memberCouponId}:redeem | COMMON-002, COMMON-003 | MEMBER | 400, 횟수를 세지 않음 | - |
+| B-057 | 동시 사용 경합 | 같은 쿠폰 두 기기 동시 사용 | POST /v1/coupons/{memberCouponId}:redeem | COUPON-012 | 쿠폰 ISSUED | 행 잠금 직렬화, 하나 200, 다른 하나 409 | - |
 | B-058 | 매장 사용 이력 조회 | 기간 지정 커서 조회 | GET /v1/owner/stores/{storeId}/coupon-usages?from&to | - | OWNER ACTIVE, 매장 관리 권한 | 200, 사용 시각 내림차순, 다음 토큰 | 기간 길이 제한 없음 |
 | B-059 | 사용 이력 비ACTIVE/남의 매장 | 상태 비ACTIVE 또는 권한 없음 | GET .../coupon-usages | AUTH-006 | OWNER | 403 | - |
 | B-060 | 사용 이력 입력 오류 | to<from, 다른 조건의 pageToken, 깨진 토큰, pageSize 0/101 | GET .../coupon-usages | COMMON-002 | OWNER ACTIVE | 400 | - |

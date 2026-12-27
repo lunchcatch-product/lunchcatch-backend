@@ -8,7 +8,7 @@
 
 | 항목 | 개수 |
 |---|---|
-| 묶음 | 257 (기본 세계 164, 실행으로 만듦 34, 확인 전용 59) |
+| 묶음 | 256 (기본 세계 163, 실행으로 만듦 34, 확인 전용 59) |
 | 시나리오 | 1,188 (묶음이 붙은 것 804, 데이터가 아닌 것 384) |
 | 데이터가 아닌 시나리오 | NONE:장애 167, NONE:입력 123, NONE:없음 54, NONE:외부 22, NONE:시각 18 |
 
@@ -46,7 +46,6 @@
 | `CPN.COUPON_EXPIRED` | `CPN.MEMBER_COUPON_EXPIRED` |
 | `CPN.COUPON_USED` | `CPN.MEMBER_COUPON_USED` |
 | `CPN.EVENT_ACTIVE` | `CPN.EVENT_D_ACTIVE` |
-| `CPN.ISSUED_TODAY` | `CPN.MEMBER_COUPON_QR_ISSUED` |
 | `MEM.UNLINK_FAILURE_PENDING` | `MEM.UNLINK_PENDING` |
 | `PST.PASSED` | `PST.POSTER_PASSED`, `PST.PUBLISHED` |
 | `STO.NOT_FINALIZED` | `STO.UNFINALIZED` |
@@ -180,7 +179,7 @@
 | `ADS.WISHLIST_ENDED_OLD` | 기본 세계 | 끝난 지 3일이 지나 정리 대상인 찜 | ADS.WISHLIST_ENDED 와 같고 campaign_ended_at=D-4 | uk_wishlist_member_campaign | campaign_ended_at D-4, 00:00 ADSERVING_ENDED_WISHLIST_CLEANUP 실행 후 확인 | 1 | 1 |
 | `ADS.WISHLIST_STORE_MISSING` | 확인 전용 | 가게가 없는(최종 등록 가게가 아닌) 찜 | wishlist(member_id, campaign_id=없는 캠페인 ID, store_id=store 테이블에 없는 ID, campaign_ended_at=NULL) | uk_wishlist_member_campaign; store_id 와 campaign_id 는 FK 가 없어 넣을 수 있음 | - | 1 | 1 |
 
-## CPN 쿠폰 (30)
+## CPN 쿠폰 (29)
 
 | 묶음 | 분류 | 뜻 | 테이블과 핵심 값 | 제약 | 날짜 | 권장 개수 | 시나리오 수 |
 |---|---|---|---|---|---|---|---|
@@ -199,9 +198,8 @@
 | `CPN.EXPIRE_DUE_D` | 기본 세계 | 오늘 사용 시간이 끝난 ISSUED 쿠폰 | coupon_event(D, usable_end_at=now-10분), member_coupon(ISSUED, usable_end_at 동일) | chk_member_coupon_usable_time | D, usable_end_at < now | 3 | 3 |
 | `CPN.EXPIRE_DUE_PAST` | 확인 전용 | 과거 영업일에 만료가 누락된 ISSUED 쿠폰 | coupon_event(D-4), member_coupon(ISSUED, usable_end_at=(D-4) 14:00) | uk_member_coupon_event_member | D-4 | 2 | 2 |
 | `CPN.HISTORY_MANY` | 기본 세계 | 사용 내역이 20개를 넘어 다음 페이지가 있음 | 한 캠페인의 coupon_event 25행(D-30 ~ D-6, 날마다 1), member_coupon 25행(USED 와 EXPIRED 섞음), USED 마다 coupon_usage_history 1행 | uk_coupon_event_campaign_date(날짜가 달라야 함); uk_member_coupon_event_member; uk_member_coupon_coupon_code | D-30 ~ D-6 | 25 | 1 |
-| `CPN.ISSUED_TODAY` | 기본 세계 | 회원이 이 가게 오늘 쿠폰을 받아 사용 가능 | member_coupon(coupon_event_id=CPN.EVENT_ACTIVE, member_id, coupon_code=inventory seq 1 값, qr_version=0, qr_token=NULL, qr_expires_at=NULL, status='ISSUED', usable_start_at/usable_end_at=회차 값); coupon_inventory seq 1 status='ISSUED'; coupon_daily_limit issued_count +1; Valkey available 에서 1 빼고 completed +1 | uk_member_coupon_event_member; uk_member_coupon_coupon_code; FK coupon_event; chk_member_coupon_usable_time | 당일, QR 시험은 usable_start_at <= 시험 시각 < usable_end_at 이 되게 회차와 쿠폰의 사용 시각을 맞춤 | 1 | 29 |
-| `CPN.MEMBER_COUPON_QR_EXPIRED` | 기본 세계 | QR 창이 지난 쿠폰 | member_coupon(ISSUED, qr_token, qr_expires_at=now-1분) | idx_member_coupon_qr_token | D | 1 | 1 |
-| `CPN.QR_ISSUED_SUSPENDED_MEMBER` | 기본 세계 | 정지 회원이 가진 QR 발급 쿠폰 | member(SUSPENDED), member_coupon(ISSUED, qr_token, qr_expires_at=now+60초) | chk_member_suspension | D | 1 | 1 |
+| `CPN.ISSUED_TODAY` | 기본 세계 | 회원이 이 가게 오늘 쿠폰을 받아 사용 가능 | member_coupon(coupon_event_id=CPN.EVENT_ACTIVE, member_id, coupon_code=inventory seq 1 값, status='ISSUED', usable_start_at/usable_end_at=회차 값); coupon_inventory seq 1 status='ISSUED'; coupon_daily_limit issued_count +1; Valkey available 에서 1 빼고 completed +1 | uk_member_coupon_event_member; uk_member_coupon_coupon_code; FK coupon_event; chk_member_coupon_usable_time | 당일, 핀 사용 시험은 usable_start_at <= 시험 시각 < usable_end_at 이 되게 회차와 쿠폰의 사용 시각을 맞춤 | 1 | 29 |
+| `CPN.ISSUED_SUSPENDED_MEMBER` | 기본 세계 | 정지 회원이 가진 미사용 쿠폰 | member(SUSPENDED), member_coupon(ISSUED) | chk_member_suspension | D | 1 | 1 |
 | `CPN.USAGE_HISTORY_31D` | 기본 세계 | 매장 사용 이력 한 달 | coupon_event(D-31 ~ D-1), member_coupon(USED), coupon_usage_history(store_id=OWN.ACTIVE 가게, created_at 날짜별) | fk_coupon_usage_history_member_coupon, idx_coupon_usage_history_store_time | D-31 ~ D-1 (빈 날 포함) | 40 | 3 |
 | `CPN.VERIFY_BULK` | 확인 전용 | 불일치 1,000건 이상. 확인 전용, 기본 세계에 넣지 않음 | coupon_event(D-1, issue_quantity=1,200) 에 재고 0행 등으로 유형별 불일치 1,000건 이상 | uk 들 위반 없이 개수만 어긋나게 | D-1 | 1,200 | 1 |
 | `CPN.VERIFY_DAILY_COUNTER` | 확인 전용 | 일일 한도 카운터가 실제 발급 수와 다름. 확인 전용, 기본 세계에 넣지 않음 | coupon_daily_limit(D-1, issued_count=2), member_coupon(created_at D-1, REMOVED 제외) 1행 | chk_coupon_daily_limit_count | D-1 | 1 | 1 |

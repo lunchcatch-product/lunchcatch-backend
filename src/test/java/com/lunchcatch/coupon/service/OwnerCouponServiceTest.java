@@ -7,50 +7,31 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.lunchcatch.auth.exception.AuthErrorCode;
 import com.lunchcatch.campaign.contract.CampaignInfo;
 import com.lunchcatch.campaign.contract.CampaignQueryService;
-import com.lunchcatch.coupon.contract.CouponRedeemedEvent;
-import com.lunchcatch.coupon.dto.CouponUseRequest;
-import com.lunchcatch.coupon.dto.CouponUseResponse;
 import com.lunchcatch.coupon.dto.OwnerCouponSummaryResponse;
 import com.lunchcatch.coupon.dto.OwnerCouponDailyUsageResponse;
-import com.lunchcatch.coupon.entity.CouponEvent;
 import com.lunchcatch.coupon.entity.CouponUsageHistory;
-import com.lunchcatch.coupon.entity.DiscountTargetType;
-import com.lunchcatch.coupon.entity.DiscountType;
-import com.lunchcatch.coupon.entity.MemberCoupon;
-import com.lunchcatch.coupon.entity.MemberCouponStatus;
 import com.lunchcatch.coupon.exception.CouponErrorCode;
 import com.lunchcatch.coupon.exception.CouponException;
 import com.lunchcatch.coupon.repository.CouponEventRepository;
 import com.lunchcatch.coupon.repository.CouponUsageHistoryRepository;
-import com.lunchcatch.coupon.repository.MemberCouponRepository.QrReference;
-import com.lunchcatch.coupon.repository.MemberCouponRepository;
-import com.lunchcatch.global.config.ClockConfig;
 import com.lunchcatch.global.exception.CommonErrorCode;
-import com.lunchcatch.global.exception.ErrorCode;
 import com.lunchcatch.global.response.CursorPageResponse;
 import com.lunchcatch.global.response.PageCursor;
 import com.lunchcatch.global.response.PageTokens;
-import com.lunchcatch.member.contract.MemberInfo;
-import com.lunchcatch.member.contract.MemberQueryService;
-import com.lunchcatch.member.contract.MemberStatus;
 import com.lunchcatch.owner.contract.OwnerAccountStatus;
 import com.lunchcatch.owner.contract.OwnerStatusQuery;
 import com.lunchcatch.store.contract.StoreQueryService;
-import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -59,18 +40,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.mockito.junit.jupiter.MockitoSettings;
-import org.mockito.quality.Strictness;
 import org.springframework.beans.BeanUtils;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -85,7 +61,6 @@ class OwnerCouponServiceTest {
     @Mock CouponEventRepository events;
     @Mock CouponUsageHistoryRepository histories;
     @Mock StoreQueryService stores;
-    @Mock ApplicationEventPublisher eventPublisher;
     @InjectMocks OwnerCouponService service;
 
     @Test
@@ -322,18 +297,15 @@ class OwnerCouponServiceTest {
         private static final LocalDate TO = LocalDate.of(2026, 9, 30);
         private static final LocalDateTime USE_TIME = TO.atTime(12, 30, 0, 123456000);
 
-        @Mock MemberCouponRepository memberCouponRepository;
         @Mock CouponEventRepository couponEventRepository;
         @Mock CouponUsageHistoryRepository repository;
-        @Mock Clock clock;
         @Mock OwnerStatusQuery ownerStatusQuery;
 
         private OwnerCouponService service;
 
         @BeforeEach
         void setUp() {
-            service = new OwnerCouponService(ownerStatusQuery, campaigns, couponEventRepository, memberCouponRepository,
-                    repository, mock(MemberQueryService.class), stores, clock, mock(CouponUsageRecorder.class));
+            service = new OwnerCouponService(ownerStatusQuery, campaigns, couponEventRepository, repository, stores);
             lenient().when(stores.canManageStore(17L, 10L)).thenReturn(true);
             when(ownerStatusQuery.findCurrentStatus(17L)).thenReturn(Optional.of(OwnerAccountStatus.ACTIVE));
         }
@@ -486,223 +458,6 @@ class OwnerCouponServiceTest {
             ReflectionTestUtils.setField(history, "discountAmount", discountAmount);
             ReflectionTestUtils.setField(history, "createdAt", useTime);
             return history;
-        }
-    }
-
-    @Nested
-    @DisplayName("QR 사용")
-    @MockitoSettings(strictness = Strictness.LENIENT)
-    class Redeem {
-
-        private static final LocalDateTime NOW = LocalDateTime.of(2026, 10, 16, 12, 0, 0, 123456789);
-        private static final LocalDateTime AUDITED_AT = NOW.plusSeconds(1);
-        private static final UUID TOKEN = UUID.fromString("6c75d5bc-cae3-4eeb-a573-fc3bcb1673a5");
-        private final MemberCouponRepository coupons = mock(MemberCouponRepository.class);
-        private final CouponEventRepository events = mock(CouponEventRepository.class);
-        private final CouponUsageHistoryRepository histories = mock(CouponUsageHistoryRepository.class);
-        private final OwnerStatusQuery owners = mock(OwnerStatusQuery.class);
-        private final StoreQueryService stores = mock(StoreQueryService.class);
-        private final MemberQueryService members = mock(MemberQueryService.class);
-        private final CouponEvent event = BeanUtils.instantiateClass(CouponEvent.class);
-        private final QrReference reference = mock(QrReference.class);
-        private OwnerCouponService service;
-        private MemberCoupon coupon;
-
-        @BeforeEach
-        void setUp() {
-            service = new OwnerCouponService(owners, mock(CampaignQueryService.class), events, coupons, histories,
-                    members, stores, Clock.fixed(NOW.atZone(ClockConfig.ZONE).toInstant(), ClockConfig.ZONE),
-                    new CouponUsageRecorder(histories, eventPublisher));
-            coupon = MemberCoupon.issue(17L, 21L, UUID.randomUUID(), NOW.minusHours(1), NOW.plusHours(1));
-            ReflectionTestUtils.setField(coupon, "id", 1001L);
-            coupon.renewQr(TOKEN, NOW.minusSeconds(10));
-        }
-
-        @Test
-        void 현재_권한과_스냅샷으로_사용하고_저장된_이력의_생성_시각을_반환한다() {
-            ready();
-            CouponUseResponse response = service.redeem(9L, request());
-            assertThat(response.memberCouponId()).isEqualTo(1001L);
-            assertThat(response.usageHistoryId()).isEqualTo(55L);
-            assertThat(response.discountAmount()).isEqualTo(680);
-            assertThat(response.useTime().toLocalDateTime()).isEqualTo(AUDITED_AT.withNano(123457000));
-            verify(eventPublisher).publishEvent(new CouponRedeemedEvent(
-                    "coupon-redeemed:1001", AUDITED_AT, 17, 91, 10, 21, 1001));
-            assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.USED);
-            assertThat(coupon.getQrToken()).isEqualTo(TOKEN);
-            ArgumentCaptor<CouponUsageHistory> saved = ArgumentCaptor.forClass(CouponUsageHistory.class);
-            verify(histories).saveAndFlush(saved.capture());
-            assertThat(saved.getValue().getCreatedAt()).isEqualTo(AUDITED_AT);
-            assertThat(saved.getValue().getUpdatedAt()).isEqualTo(AUDITED_AT);
-            assertThat(saved.getValue().getDiscountAmount()).isEqualTo(680);
-        }
-
-        @ParameterizedTest
-        @CsvSource({"AMOUNT,3000,1500,3000", "PERCENT,15,3820,680"})
-        void 메뉴_한_개의_스냅샷_차액을_할인한다(DiscountType type, int value, long discountedPrice, int expected) {
-            ready();
-            ReflectionTestUtils.setField(event, "discountType", type);
-            ReflectionTestUtils.setField(event, "discountValue", value);
-            ReflectionTestUtils.setField(event, "targetMenuDiscountedPrice", discountedPrice);
-
-            CouponUseResponse response = service.redeem(9L, request());
-
-            assertThat(response.discountAmount()).isEqualTo(expected);
-        }
-
-        @ParameterizedTest
-        @CsvSource({"3000,3000", "3005,3010"})
-        void 전체_메뉴_정액은_주문_금액_없이_스냅샷_할인액을_반올림한다(int value, int expected) {
-            ready();
-            ReflectionTestUtils.setField(event, "discountTargetType", DiscountTargetType.ALL);
-            ReflectionTestUtils.setField(event, "discountType", DiscountType.AMOUNT);
-            ReflectionTestUtils.setField(event, "discountValue", value);
-
-            assertThat(service.redeem(9L, request()).discountAmount()).isEqualTo(expected);
-        }
-
-        @Test
-        void 전체_메뉴_정률은_사용하지_않고_상태와_이력을_유지한다() {
-            ready();
-            ReflectionTestUtils.setField(event, "discountTargetType", DiscountTargetType.ALL);
-
-            assertError(CommonErrorCode.INTERNAL_ERROR);
-            assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.ISSUED);
-            verify(eventPublisher, never()).publishEvent(any(CouponRedeemedEvent.class));
-        }
-
-        @ParameterizedTest
-        @EnumSource(value = OwnerAccountStatus.class, names = {"ONBOARDING", "SUSPENDED", "WITHDRAWN"})
-        void 비활성_점주는_쿠폰을_조회하기_전에_거절한다(OwnerAccountStatus state) {
-            when(owners.findCurrentStatus(9L)).thenReturn(Optional.of(state));
-            assertError(CouponErrorCode.OWNER_ACCOUNT_NOT_ALLOWED);
-            verify(coupons, never()).findQrReference(any());
-        }
-
-        @Test
-        void 점주가_없어도_상태_오류로_거절한다() {
-            assertError(CouponErrorCode.OWNER_ACCOUNT_NOT_ALLOWED);
-        }
-
-        @Test
-        void QR이_없으면_유효하지_않은_QR로_거절한다() {
-            when(owners.findCurrentStatus(9L)).thenReturn(Optional.of(OwnerAccountStatus.ACTIVE));
-            assertError(CouponErrorCode.QR_NOT_VALID);
-        }
-
-        @Test
-        void 잠금_조회에서_쿠폰이_사라지면_QR_오류로_거절한다() {
-            ready();
-            when(coupons.findByIdForUpdate(1001L)).thenReturn(Optional.empty());
-            assertError(CouponErrorCode.QR_NOT_VALID);
-        }
-
-        @Test
-        void 매장_권한_검사는_사용_완료_판정보다_먼저_한다() {
-            ready();
-            ReflectionTestUtils.setField(coupon, "status", MemberCouponStatus.USED);
-            when(stores.canManageStore(9L, 10L)).thenReturn(false);
-            assertError(CouponErrorCode.COUPON_ACCESS_DENIED);
-        }
-
-        @Test
-        void 사용_완료_QR은_만료와_회원_상태를_검사하기_전에_거절한다() {
-            ready();
-            ReflectionTestUtils.setField(coupon, "status", MemberCouponStatus.USED);
-            ReflectionTestUtils.setField(coupon, "qrExpiresAt", NOW.minusDays(1));
-            assertError(CouponErrorCode.COUPON_ALREADY_USED);
-            verify(members, never()).findById(any());
-        }
-
-        @ParameterizedTest
-        @EnumSource(value = MemberStatus.class, names = {"SUSPENDED", "WITHDRAWN"})
-        void 쿠폰_소유_회원의_현재_상태가_비활성이면_거절한다(MemberStatus state) {
-            ready();
-            when(members.findById(17L)).thenReturn(Optional.of(member(state)));
-            assertError(CouponErrorCode.MEMBER_ACCOUNT_NOT_ALLOWED);
-        }
-
-        @Test
-        void 쿠폰_소유_회원이_없으면_거절한다() {
-            ready();
-            when(members.findById(17L)).thenReturn(Optional.empty());
-            assertError(CouponErrorCode.MEMBER_ACCOUNT_NOT_ALLOWED);
-        }
-
-        @ParameterizedTest
-        @ValueSource(doubles = {37.501, 38.0, -80.0})
-        void 매장에서_멀리_떨어져_있어도_사용한다(double latitude) {
-            ready();
-
-            CouponUseResponse response = service.redeem(9L, new CouponUseRequest(127.0, latitude, TOKEN));
-
-            assertThat(response.discountAmount()).isEqualTo(680);
-            assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.USED);
-            verify(stores, never()).findAllById(any());
-        }
-
-        @Test
-        void 위치가_없어도_사용한다() {
-            ready();
-
-            service.redeem(9L, new CouponUseRequest(null, null, TOKEN));
-
-            assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.USED);
-            verify(stores, never()).findAllById(any());
-        }
-
-        @Test
-        void 스냅샷_누락은_서버_정합성_오류다() {
-            ready();
-            when(events.findById(21L)).thenReturn(Optional.empty());
-            assertError(CommonErrorCode.INTERNAL_ERROR);
-        }
-
-        @Test
-        void 공개_조회_장애를_계정_부재나_성공으로_바꾸지_않는다() {
-            DataAccessResourceFailureException failure = new DataAccessResourceFailureException("test failure");
-            when(owners.findCurrentStatus(9L)).thenThrow(failure);
-            assertThatThrownBy(() -> service.redeem(9L, request())).isSameAs(failure);
-        }
-
-        private void ready() {
-            when(owners.findCurrentStatus(9L)).thenReturn(Optional.of(OwnerAccountStatus.ACTIVE));
-            when(coupons.findQrReference(TOKEN)).thenReturn(Optional.of(reference));
-            when(reference.getId()).thenReturn(1001L);
-            when(reference.getQrVersion()).thenReturn(coupon.getQrVersion());
-            when(coupons.findByIdForUpdate(1001L)).thenReturn(Optional.of(coupon));
-            when(events.findById(21L)).thenReturn(Optional.of(event));
-            ReflectionTestUtils.setField(event, "id", 21L);
-            ReflectionTestUtils.setField(event, "campaignId", 91L);
-            ReflectionTestUtils.setField(event, "storeId", 10L);
-            ReflectionTestUtils.setField(event, "discountTargetType", DiscountTargetType.MENU);
-            ReflectionTestUtils.setField(event, "discountType", DiscountType.PERCENT);
-            ReflectionTestUtils.setField(event, "discountValue", 15);
-            ReflectionTestUtils.setField(event, "targetMenuPrice", 4500L);
-            ReflectionTestUtils.setField(event, "targetMenuDiscountedPrice", 3820L);
-            when(stores.canManageStore(9L, 10L)).thenReturn(true);
-            when(members.findById(17L)).thenReturn(Optional.of(member(MemberStatus.ACTIVE)));
-            when(histories.saveAndFlush(any())).thenAnswer(invocation -> {
-                CouponUsageHistory history = invocation.getArgument(0);
-                ReflectionTestUtils.setField(history, "id", 55L);
-                ReflectionTestUtils.setField(history, "createdAt", AUDITED_AT);
-                ReflectionTestUtils.setField(history, "updatedAt", AUDITED_AT);
-                return history;
-            });
-        }
-
-        private MemberInfo member(MemberStatus state) {
-            return new MemberInfo(17L, "테스트 회원", state, true, false, false, null, null, null, null);
-        }
-
-        private CouponUseRequest request() {
-            return new CouponUseRequest(127.0, 37.5, TOKEN);
-        }
-
-        private void assertError(ErrorCode expected) {
-            assertThatThrownBy(() -> service.redeem(9L, request())).isInstanceOfSatisfying(CouponException.class,
-                    error -> assertThat(error.getErrorCode()).isEqualTo(expected));
-            verify(histories, never()).saveAndFlush(any());
         }
     }
 }

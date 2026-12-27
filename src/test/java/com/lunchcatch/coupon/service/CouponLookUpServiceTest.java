@@ -61,7 +61,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -420,7 +419,6 @@ class CouponLookUpServiceTest {
         private static final LocalDateTime START_TIME = LocalDateTime.of(2026, 10, 10, 11, 0);
         private static final LocalDateTime END_TIME = LocalDateTime.of(2026, 10, 10, 14, 0);
         private static final LocalDateTime USE_TIME = LocalDateTime.of(2026, 10, 10, 12, 10);
-        private static final UUID QR_TOKEN = UUID.fromString("00000000-0000-0000-0000-000000000004");
 
         @Mock MemberCouponRepository memberCouponRepository;
         @Mock CouponEventRepository couponEventRepository;
@@ -533,9 +531,6 @@ class CouponLookUpServiceTest {
 
             assertThat(response.state()).isEqualTo(MemberCouponStatus.EXPIRED);
             assertThat(coupon.getStatus()).isEqualTo(MemberCouponStatus.EXPIRED);
-            assertThat(coupon.getQrToken()).isEqualTo(QR_TOKEN);
-            assertThat(coupon.getQrVersion()).isEqualTo(4);
-            assertThat(coupon.getQrExpiresAt()).isEqualTo(USE_TIME);
             verify(publisher).publishEvent(new CouponExpiredEvent("coupon-expired:" + COUPON_ID, END_TIME,
                     MEMBER_ID, 91L, 10L, EVENT_ID, COUPON_ID));
         }
@@ -679,7 +674,7 @@ class CouponLookUpServiceTest {
             when(couponEventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event));
         }
 
-        // 상세 조회에 사용할 회원 쿠폰의 상태와 사용 기간, QR 정보를 구성한다.
+        // 상세 조회에 사용할 회원 쿠폰의 상태와 사용 기간을 구성한다.
         private MemberCoupon coupon(MemberCouponStatus status) {
             MemberCoupon coupon = BeanUtils.instantiateClass(MemberCoupon.class);
             ReflectionTestUtils.setField(coupon, "id", COUPON_ID);
@@ -689,9 +684,6 @@ class CouponLookUpServiceTest {
             ReflectionTestUtils.setField(coupon, "createdAt", ISSUE_TIME);
             ReflectionTestUtils.setField(coupon, "usableStartAt", START_TIME);
             ReflectionTestUtils.setField(coupon, "usableEndAt", END_TIME);
-            ReflectionTestUtils.setField(coupon, "qrToken", QR_TOKEN);
-            ReflectionTestUtils.setField(coupon, "qrVersion", 4);
-            ReflectionTestUtils.setField(coupon, "qrExpiresAt", USE_TIME);
             return coupon;
         }
 

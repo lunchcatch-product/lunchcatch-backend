@@ -1,11 +1,9 @@
 package com.lunchcatch.coupon.service;
 
 import com.lunchcatch.campaign.contract.CampaignQueryService;
-import com.lunchcatch.coupon.CouponQrImageEncoder;
 import com.lunchcatch.coupon.config.CouponIssuanceMetrics;
 import com.lunchcatch.coupon.config.CouponProperties;
 import com.lunchcatch.coupon.dto.CouponIssueResponse;
-import com.lunchcatch.coupon.dto.CouponQrResponse;
 import com.lunchcatch.coupon.dto.CouponUseResponse;
 import com.lunchcatch.coupon.entity.CouponEvent;
 import com.lunchcatch.coupon.entity.MemberCoupon;
@@ -27,7 +25,6 @@ import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -57,7 +54,6 @@ public class CouponCommandService {
     private final MemberCouponRepository memberCouponRepository;
     private final CouponDailyLimitRepository couponDailyLimitRepository;
     private final MemberQueryService memberQueryService;
-    private final CouponQrImageEncoder imageEncoder;
     private final Clock clock;
     private final CouponSoldOutNotificationService soldOutNotifications;
     private final CouponSequenceService sequenceService;
@@ -79,7 +75,7 @@ public class CouponCommandService {
 
     public CouponCommandService(CouponProperties properties, MemberCouponRepository memberCouponRepository,
             CouponDailyLimitRepository couponDailyLimitRepository, MemberQueryService memberQueryService,
-            CouponQrImageEncoder imageEncoder, Clock clock, CouponSoldOutNotificationService soldOutNotifications,
+            Clock clock, CouponSoldOutNotificationService soldOutNotifications,
             CouponSequenceService sequenceService, CouponSequenceRecoveryService sequenceRecoveryService,
             CouponIssueBatcher batcher, CouponIssuanceMetrics issuanceMetrics, BacklogMetrics backlogMetrics,
             CouponEventRepository couponEventRepository, CampaignQueryService campaignQueryService,
@@ -88,7 +84,6 @@ public class CouponCommandService {
         this.memberCouponRepository = memberCouponRepository;
         this.couponDailyLimitRepository = couponDailyLimitRepository;
         this.memberQueryService = memberQueryService;
-        this.imageEncoder = imageEncoder;
         this.clock = clock;
         this.soldOutNotifications = soldOutNotifications;
         this.sequenceService = sequenceService;
@@ -315,23 +310,6 @@ public class CouponCommandService {
                 }
                 throw error;
             }
-        }
-    }
-
-    // 본인 쿠폰을 잠가 현재 회원 상태와 사용 조건을 확인하고 QR을 교체한다.
-    public CouponQrResponse generateQr(Long memberId, Long memberCouponId) {
-        try {
-            MemberCoupon coupon = findOwnedCoupon(memberId, memberCouponId);
-            checkMemberStatusActive(coupon);
-
-            LocalDateTime now = LocalDateTime.now(clock.withZone(ClockConfig.ZONE));
-            coupon.renewQr(UUID.randomUUID(), now);
-            return new CouponQrResponse(imageEncoder.encode(coupon.getQrToken()),
-                    coupon.getQrExpiresAt().atZone(ClockConfig.ZONE).toOffsetDateTime());
-        } catch (CouponException e) {
-            log.info("event=COUPON_QR_GENERATION_FAILED memberId={} memberCouponId={} errorCode={}",
-                    memberId, memberCouponId, e.getErrorCode().getCode());
-            throw e;
         }
     }
 

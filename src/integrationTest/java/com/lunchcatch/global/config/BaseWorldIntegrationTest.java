@@ -16,8 +16,10 @@ import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 /*
  * 기본 세계(db/base 의 V2 ~)가 빈 데이터베이스에 끝까지 들어가는지와 걸린 시간을 본다 (#741).
@@ -107,6 +109,36 @@ class BaseWorldIntegrationTest extends IntegrationTestSupport {
         return "SQRT(POW((" + lat + " - " + stationLat + ") * 111000, 2) + POW((" + lng + " - " + stationLng + ") * 88200, 2))";
     }
 
+    private List<String> memberCouponQrColumns() {
+        return jdbc.queryForList("SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                + "AND table_name = 'member_coupon' AND column_name LIKE 'qr%'", String.class);
+    }
+
+    @Test
+    void QR_열을_지워도_쿠폰과_사용_이력은_남는다() {
+        new DomainFlywayMigrator(dataSource).afterPropertiesSet();
+        jdbc.update("INSERT INTO coupon_event (coupon_event_id, campaign_id, business_date, issue_quantity, usable_start_at, "
+                + "usable_end_at, status, store_id, store_name, discount_target_type, discount_type, discount_value, created_at, "
+                + "updated_at) VALUES (81, 81, '2026-10-28', 10, '2026-10-28 11:30:00', '2026-10-28 15:00:00', 'ACTIVE', 10, "
+                + "'런치식당', 'ALL', 'AMOUNT', 3000, NOW(6), NOW(6))");
+        jdbc.update("INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code, qr_version, qr_token, "
+                + "qr_expires_at, status, usable_start_at, usable_end_at, created_at, updated_at) VALUES (1001, 81, 17, "
+                + "UUID_TO_BIN(UUID()), 1, UUID_TO_BIN(UUID()), '2026-10-28 12:01:00', 'USED', '2026-10-28 11:30:00', "
+                + "'2026-10-28 15:00:00', NOW(6), NOW(6))");
+        jdbc.update("INSERT INTO coupon_usage_history (member_coupon_id, store_id, discount_amount, created_at, updated_at) "
+                + "VALUES (1001, 10, 3000, NOW(6), NOW(6))");
+        String remaining = "SELECT HEX(c.coupon_code) code, c.coupon_event_id, c.member_id, c.status, c.usable_start_at, "
+                + "c.usable_end_at, c.created_at, c.updated_at, h.discount_amount, h.created_at used_at "
+                + "FROM member_coupon c JOIN coupon_usage_history h ON h.member_coupon_id = c.member_coupon_id";
+        List<Map<String, Object>> before = jdbc.queryForList(remaining);
+        assertThat(memberCouponQrColumns()).hasSize(3);
+
+        new ResourceDatabasePopulator(new ClassPathResource("db/base/V15__drop_member_coupon_qr.sql")).execute(dataSource);
+
+        assertThat(memberCouponQrColumns()).isEmpty();
+        assertThat(jdbc.queryForList(remaining)).hasSize(1).isEqualTo(before);
+    }
+
     @Test
     void 기본_세계가_빈_데이터베이스에_끝까지_들어간다() {
         new DomainFlywayMigrator(dataSource).afterPropertiesSet();
@@ -141,6 +173,9 @@ class BaseWorldIntegrationTest extends IntegrationTestSupport {
         // 쓰지 않게 된 시간대별 목표 표는 시드 V8 이 지운다(#829)
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables "
                 + "WHERE table_schema = DATABASE() AND table_name = 'budget_hourly_target'", Long.class)).isZero();
+
+        // 회원 쿠폰의 QR 열은 시드 V15 가 지운다(#192)
+        assertThat(memberCouponQrColumns()).isEmpty();
 
         // 기본 세계 환불 요청 8건의 수수료는 상태와 상관없이 0 이다(#896)
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM refund_request "
