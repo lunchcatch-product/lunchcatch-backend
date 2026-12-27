@@ -4,6 +4,8 @@ import com.lunchcatch.admin.dto.AdminLoginRequest;
 import com.lunchcatch.admin.dto.AdminLoginResult;
 import com.lunchcatch.admin.entity.Admin;
 import com.lunchcatch.admin.repository.AdminRepository;
+import com.lunchcatch.auth.LoginAttemptLimiter;
+import com.lunchcatch.auth.Role;
 import com.lunchcatch.auth.exception.AuthErrorCode;
 import com.lunchcatch.auth.exception.AuthException;
 import java.nio.charset.StandardCharsets;
@@ -21,21 +23,26 @@ public class AdminLoginService {
     private final PasswordEncoder passwordEncoder;
     private final AdminSessionService sessions;
     private final AdminLoginAuditService loginAudit;
+    private final LoginAttemptLimiter attempts;
     private final String dummyPasswordHash;
 
     public AdminLoginService(AdminRepository adminRepository, PasswordEncoder passwordEncoder,
-            AdminSessionService sessions, AdminLoginAuditService loginAudit) {
+            AdminSessionService sessions, AdminLoginAuditService loginAudit, LoginAttemptLimiter attempts) {
         this.adminRepository = adminRepository;
         this.passwordEncoder = passwordEncoder;
         this.sessions = sessions;
         this.loginAudit = loginAudit;
+        this.attempts = attempts;
         this.dummyPasswordHash = passwordEncoder.encode("dummy-password-for-admin-login");
     }
 
     @Transactional(propagation = Propagation.NEVER)
     public AdminLoginResult login(AdminLoginRequest request) {
         Objects.requireNonNull(request, "request");
-        Optional<Admin> found = adminRepository.findByLoginId(request.loginId());
+        Optional<Admin> found = adminRepository.findByLoginId(request.loginId())
+                .filter(admin -> LoginAttemptLimiter.isSameLoginId(admin.getLoginId(), request.loginId()));
+        // 잠긴 계정의 거절은 감사 저장소에 쓰지 않고 AdminLoginAuditFilter 가 지표로 센다. 공격이 DB 쓰기로 이어지지 않는다.
+        attempts.acquire(Role.ADMIN, request.loginId());
         try {
             AdminLoginResult result = authenticate(request, found);
             loginAudit.record(result.response().adminId(), true);
@@ -65,6 +72,7 @@ public class AdminLoginService {
         }
 
         Admin admin = found.get();
+        attempts.clear(Role.ADMIN, request.loginId());
         return sessions.issue(admin.getId(), hash);
     }
 }

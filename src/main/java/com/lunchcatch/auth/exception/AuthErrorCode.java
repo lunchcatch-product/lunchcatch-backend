@@ -87,7 +87,11 @@ public enum AuthErrorCode implements ErrorCode {
             "접근 권한이 없습니다."),
 
     KAKAO_AUTHENTICATION_FAILED(HttpStatus.UNAUTHORIZED, "AUTH-007",
-            "카카오 인증에 실패했습니다. 다시 시도해 주세요.");
+            "카카오 인증에 실패했습니다. 다시 시도해 주세요."),
+
+    // 없는 계정도 똑같이 잠겨 이 응답으로 계정이 있는지 알 수 없다.
+    LOGIN_LOCKED(HttpStatus.TOO_MANY_REQUESTS, "AUTH-008",
+            "로그인을 여러 번 실패해 잠시 막혔습니다. 잠시 후 다시 시도해 주세요.");
 
     private final HttpStatus httpStatus;
     private final String code;
