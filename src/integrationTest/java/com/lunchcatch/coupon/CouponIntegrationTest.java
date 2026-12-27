@@ -4334,16 +4334,14 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
 
         @Test
         void 삭제가_먼저_잠그면_대기하던_사용_요청은_삭제_후_거절된다() throws Exception {
-            assertRejectedAfterLock(() -> couponCommandService.deleteCoupon(17L, 1001L));
+            assertRejectedAfterLock(() -> couponCommandService.deleteCoupon(17L, 1001L), () -> { });
             assertThat(state()).isEqualTo("REMOVED");
         }
 
         @Test
         void 잠금을_기다리는_중_사용_시간이_끝나면_잠금_획득_후_거절된다() throws Exception {
-            assertRejectedAfterLock(() -> {
-                memberCouponRepository.findByIdAndMemberId(1001L, 17L).orElseThrow();
-                CLOCK.set(NOW.plusHours(1).atZone(ClockConfig.ZONE).toInstant());
-            });
+            assertRejectedAfterLock(() -> memberCouponRepository.findByIdAndMemberId(1001L, 17L).orElseThrow(),
+                    () -> CLOCK.set(NOW.plusHours(1).atZone(ClockConfig.ZONE).toInstant()));
             assertThat(state()).isEqualTo("ISSUED");
         }
 
@@ -4358,7 +4356,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         }
 
         // 다른 트랜잭션이 쿠폰을 잠근 동안 사용 요청이 기다렸다가 사용할 수 없는 쿠폰으로 거절되는지 확인한다.
-        private void assertRejectedAfterLock(Runnable lockCoupon) throws Exception {
+        private void assertRejectedAfterLock(Runnable lockCoupon, Runnable whileWaiting) throws Exception {
             CountDownLatch started = new CountDownLatch(1);
             AtomicReference<Future<MvcResult>> pending = new AtomicReference<>();
             try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -4370,6 +4368,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     }));
                     assertDoesNotThrow(() -> assertThat(started.await(5, TimeUnit.SECONDS)).isTrue());
                     assertThatThrownBy(() -> pending.get().get(200, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                    whileWaiting.run();
                 });
                 MvcResult response = pending.get().get(5, TimeUnit.SECONDS);
                 status().isConflict().match(response);
