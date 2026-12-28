@@ -5,6 +5,7 @@ import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.classic.spi.LoggingEvent;
 import ch.qos.logback.classic.spi.StackTraceElementProxy;
 import java.util.Arrays;
+import java.util.List;
 import net.logstash.logback.stacktrace.ShortenedThrowableConverter;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.Environment;
@@ -37,7 +38,7 @@ public class MaskingThrowableConverter extends ShortenedThrowableConverter {
     private IThrowableProxy masked(IThrowableProxy failure) {
         return failure == null ? null : new MaskedThrowable(failure, maskMessage(failure.getMessage()),
                 maskMessage(failure.getOverridingMessage()), masked(failure.getCause()),
-                Arrays.stream(failure.getSuppressed()).map(this::masked).toArray(IThrowableProxy[]::new));
+                Arrays.stream(failure.getSuppressed()).map(this::masked).toList());
     }
 
     // 스택은 어차피 이 길이에서 잘리므로 그보다 긴 메시지는 가리기 전에 자른다.
@@ -62,7 +63,7 @@ public class MaskingThrowableConverter extends ShortenedThrowableConverter {
     }
 
     private record MaskedThrowable(IThrowableProxy original, String message, String overridingMessage,
-                                   IThrowableProxy cause, IThrowableProxy[] suppressed) implements IThrowableProxy {
+                                   IThrowableProxy cause, List<IThrowableProxy> suppressed) implements IThrowableProxy {
 
         @Override
         public String getMessage() {
@@ -96,7 +97,7 @@ public class MaskingThrowableConverter extends ShortenedThrowableConverter {
 
         @Override
         public IThrowableProxy[] getSuppressed() {
-            return suppressed;
+            return suppressed.toArray(IThrowableProxy[]::new);
         }
 
         @Override

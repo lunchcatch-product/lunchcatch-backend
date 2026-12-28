@@ -75,7 +75,8 @@ class MaskingThrowableConverterTest {
             "http://localhost:8080 kakaoUserId=TAILLEAK",
             "Authorization header Bearer abcdefgh.TAILLEAK",
             "invalid jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.TAILLEAK",
-            "이미 가입한 이메일입니다: TAILLEAK@test.com"
+            "이미 가입한 이메일입니다: TAILLEAK@test.com",
+            "user@test.com%TAILLEAK@test.com"
     })
     void 예외_메시지의_민감한_값을_가린다(String message) {
         // when
