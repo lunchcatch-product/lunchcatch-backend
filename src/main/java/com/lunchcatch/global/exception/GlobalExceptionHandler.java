@@ -5,6 +5,7 @@ import com.lunchcatch.global.response.ResponseEnvelope;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -107,11 +108,13 @@ public class GlobalExceptionHandler {
     /*
      * 요청을 읽는 단계에서 깨진 것이라 검증까지 가지 못한 경우다.
      * 본문이 JSON 이 아니거나, 타입이 맞지 않거나, 필수 파라미터가 빠졌다.
+     * 이름이 없거나 인코딩이 깨진 파라미터는 톰캣이 InvalidParameterException 으로 알린다.
      */
     @ExceptionHandler({
             HttpMessageNotReadableException.class,
             MethodArgumentTypeMismatchException.class,
-            MissingServletRequestParameterException.class
+            MissingServletRequestParameterException.class,
+            InvalidParameterException.class
     })
     public ResponseEntity<ResponseEnvelope<Void>> handleMalformedRequest(Exception e) {
         // 파싱 예외 메시지에는 로그인 요청의 비밀번호가 포함될 수 있어 예외 종류만 기록한다.
