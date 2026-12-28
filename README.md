@@ -23,7 +23,7 @@
 | 분류 | 쓰는 것 |
 |---|---|
 | 언어와 빌드 | Java 21 (`eclipse-temurin:21.0.9`), Gradle 8.14.3 (wrapper) |
-| 프레임워크 | Spring Boot 4.0.5, Spring Security, springdoc-openapi 3.0.3 |
+| 프레임워크 | Spring Boot 4.0.11, Spring Security, springdoc-openapi 3.0.3 |
 | 저장소 | MySQL 8.4, Valkey 9.0, Spring Data JPA, QueryDSL, Flyway |
 | 인증과 외부 연동 | JJWT 0.12.7, OAuth2 Client (카카오), 토스페이먼츠, AWS S3, Rekognition |
 | 복원력과 관측 | resilience4j 2.4.0, Micrometer Prometheus, logstash-logback-encoder 8.0 |
