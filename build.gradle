@@ -42,6 +42,13 @@ repositories {
     mavenCentral()
 }
 
+/*
+ * Spring Boot 4.0.11 이 정한 버전에 알려진 취약점이 있어 직접 올린다(#201).
+ * Spring Boot 가 이 버전 이상을 정하면 두 줄을 지운다.
+ */
+ext['httpclient5.version'] = '5.6.4'
+ext['httpcore5.version'] = '5.4.3'
+
 configurations {
     compileOnly.extendsFrom annotationProcessor
 }
