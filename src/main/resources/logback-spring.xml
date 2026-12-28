@@ -54,8 +54,8 @@
                 <includeMdcKeyName>clientIp</includeMdcKeyName>
                 <includeMdcKeyName>job</includeMdcKeyName>
                 <includeMdcKeyName>trace_id</includeMdcKeyName>
-                <!-- 스택트레이스 폭주 방지: 프레임/길이 제한 + 패키지 축약 -->
-                <throwableConverter class="net.logstash.logback.stacktrace.ShortenedThrowableConverter">
+                <!-- 스택트레이스 폭주 방지: 프레임/길이 제한 + 패키지 축약. 예외 메시지의 민감한 값도 가린다 -->
+                <throwableConverter class="com.lunchcatch.global.logging.MaskingThrowableConverter">
                     <maxDepthPerThrowable>30</maxDepthPerThrowable>
                     <maxLength>8192</maxLength>
                     <shortenedClassNameLength>36</shortenedClassNameLength>

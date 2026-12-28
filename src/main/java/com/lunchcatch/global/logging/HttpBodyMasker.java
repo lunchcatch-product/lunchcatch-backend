@@ -111,7 +111,7 @@ final class HttpBodyMasker {
         return URLDecoder.decode(value, StandardCharsets.UTF_8).replaceAll("\\p{Cntrl}", " ");
     }
 
-    private static String maskPatterns(String body) {
+    static String maskPatterns(String body) {
         String masked = replace(body, EMAIL_PATTERN, PiiMasker::maskEmail);
         return replace(masked, PHONE_PATTERN, PiiMasker::maskPhone);
     }
