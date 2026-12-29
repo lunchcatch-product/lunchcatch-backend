@@ -15,6 +15,7 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.hibernate.engine.jdbc.spi.SQLExceptionLogging;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -126,6 +127,12 @@ class MaskingThrowableConverterTest {
     @Test
     void 메시지가_없는_예외도_남긴다() {
         assertThat(stackTrace(new IllegalStateException())).contains("IllegalStateException");
+    }
+
+    // 로거 이름은 Hibernate 의 상수를 쓴다. 이름이 바뀌면 설정이 듣지 않는 것을 여기서 잡는다.
+    @Test
+    void Hibernate_가_SQL_오류_문장을_직접_남기지_않는다() {
+        assertThat(context.getLogger(SQLExceptionLogging.ERROR_NAME).isErrorEnabled()).isFalse();
     }
 
     @Test
