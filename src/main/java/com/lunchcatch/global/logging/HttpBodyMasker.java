@@ -26,8 +26,9 @@ final class HttpBodyMasker {
     // 응답 직렬화 설정이 바뀌어도 마스킹이 달라지지 않게 매퍼 빈을 쓰지 않는다.
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
+    // 긴 문자열을 글자마다 다시 훑지 않게 단어의 처음이나 앞 이메일이 끝난 자리에서만 찾기 시작한다.
     private static final Pattern EMAIL_PATTERN = Pattern.compile(
-            "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}");
+            "(?:(?<![a-zA-Z0-9._%+-])|\\G)[a-zA-Z0-9._%+-]++@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}");
 
     private static final Pattern PHONE_PATTERN = Pattern.compile("01[016789]-?\\d{3,4}-?\\d{4}");
 
@@ -111,7 +112,7 @@ final class HttpBodyMasker {
         return URLDecoder.decode(value, StandardCharsets.UTF_8).replaceAll("\\p{Cntrl}", " ");
     }
 
-    private static String maskPatterns(String body) {
+    static String maskPatterns(String body) {
         String masked = replace(body, EMAIL_PATTERN, PiiMasker::maskEmail);
         return replace(masked, PHONE_PATTERN, PiiMasker::maskPhone);
     }

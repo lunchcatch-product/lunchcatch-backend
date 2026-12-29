@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import java.net.URI;
+import java.io.IOException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -86,10 +87,11 @@ class ExternalApiLoggingExchangeFilterTest {
     }
 
     @Test
-    void 호출이_실패하면_WARN으로_남기고_스택트레이스도_함께_남긴다() {
+    void 호출이_실패하면_WARN으로_예외의_종류만_남긴다() {
         // given
         ClientRequest request = request("http://localhost/oauth/token");
-        ExchangeFunction failing = req -> Mono.error(new IllegalStateException("connection reset"));
+        ExchangeFunction failing = req -> Mono.error(new IllegalStateException(
+                "GET http://localhost/oauth/token?code=secret-code", new IOException("connection reset")));
 
         // when
         assertThatThrownBy(() -> ExternalApiLoggingExchangeFilter.logCalls().filter(request, failing).block())
@@ -100,9 +102,9 @@ class ExternalApiLoggingExchangeFilterTest {
         assertThat(event.getLevel()).isEqualTo(Level.WARN);
         assertThat(event.getFormattedMessage())
                 .startsWith("event=EXTERNAL_API_CALL_FAILED method=POST path=/oauth/token durationMs=")
-                .contains("err=java.lang.IllegalStateException: connection reset");
-        assertThat(event.getThrowableProxy()).isNotNull();
-        assertThat(event.getThrowableProxy().getMessage()).isEqualTo("connection reset");
+                .endsWith("exceptionTypes=[IllegalStateException, IOException]")
+                .doesNotContain("secret-code");
+        assertThat(event.getThrowableProxy()).isNull();
     }
 
     @Test
