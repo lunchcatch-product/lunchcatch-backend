@@ -4,7 +4,6 @@ import com.lunchcatch.auth.Role;
 import com.lunchcatch.auth.exception.AuthErrorCode;
 import com.lunchcatch.auth.exception.AuthException;
 import com.lunchcatch.auth.jwt.JwtTokenProvider;
-import com.lunchcatch.auth.jwt.CutoffPolicy;
 import com.lunchcatch.auth.opaque.OpaqueTokenGenerator;
 import com.lunchcatch.auth.opaque.TokenHasher;
 import com.lunchcatch.global.config.ClockConfig;
@@ -150,30 +149,18 @@ public class OwnerSessionService {
         }
     }
 
-    public boolean isValid(Long ownerId, Object key, CutoffPolicy policy) {
+    // 로그아웃은 DB 에 먼저 저장하므로 DB 만 확인한다. Redis 의 세션 정보는 RT 재발급에만 쓴다.
+    public boolean isValid(Long ownerId, Object key) {
         if (!(key instanceof String text) || !text.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
             return false;
         }
         // 별도 트랜잭션에서 커밋된 점주 상태와 세션을 함께 읽는다.
-        boolean valid = Boolean.TRUE.equals(transactions.execute(tx -> {
+        return Boolean.TRUE.equals(transactions.execute(tx -> {
             Owner owner = owners.findById(ownerId).orElse(null);
             // 업무별 상태 제한은 기존 점주 서비스가 판정하며 내 정보 조회·로그아웃은 유지한다.
             return owner != null && sessions.findCurrent(text, ownerId)
                     .filter(session -> session.isActive(owner.getSessionGeneration(), now())).isPresent();
         }));
-        if (!valid) {
-            return false;
-        }
-        try {
-            return !tokens.isRevoked(text);
-        } catch (DataAccessException e) {
-            if (policy == CutoffPolicy.REQUIRED) {
-                throw e;
-            }
-            log.warn("event=OWNER_SESSION_ACCESS_CACHE_FAILED ownerId={} exceptionType={} fallback=ALLOW_DB_VALIDATED",
-                    ownerId, e.getClass().getSimpleName());
-            return true;
-        }
     }
 
     public void publishIssued(OwnerLoginResult result) {
@@ -243,7 +230,7 @@ public class OwnerSessionService {
 
     private void revokeCache(OwnerSession session) {
         long remaining = Duration.between(clock.instant(), session.getExpiresAt().atZone(ClockConfig.ZONE).toInstant()).toMillis();
-        Duration ttl = Duration.ofMillis(Math.max(Math.max(remaining, jwt.getAccessTokenValidityMs()), 1L));
+        Duration ttl = Duration.ofMillis(Math.max(remaining, 1L));
         tokens.revoke(session.getSessionKey(), session.getRefreshTokenHash(), session.getRotationVersion(), ttl);
     }
 

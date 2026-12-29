@@ -40,7 +40,7 @@ public class OwnerAccessTokenPolicy implements AccessTokenValidationPolicy {
         if (!supports(role) || subjectId == null || issuedAt == null) { return false; }
         if (claims.containsKey(OwnerSessionService.SESSION_CLAIM)) {
             try {
-                return sessions.isValid(subjectId, claims.get(OwnerSessionService.SESSION_CLAIM), policy);
+                return sessions.isValid(subjectId, claims.get(OwnerSessionService.SESSION_CLAIM));
             } catch (DataAccessException | TransactionException e) {
                 /*
                  * 세션을 확인하지 못한 토큰은 일반 요청에서도 통과시키지 않고 저장소 장애로 답한다(#1226).

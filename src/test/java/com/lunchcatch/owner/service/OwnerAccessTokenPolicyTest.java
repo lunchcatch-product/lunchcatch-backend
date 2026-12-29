@@ -158,9 +158,9 @@ class OwnerAccessTokenPolicyTest {
 
     @Test
     void 세션_AT는_해당_세션의_DB_검증을_따른다() {
-        when(sessions.isValid(eq(7L), eq("key"), any())).thenReturn(true);
+        when(sessions.isValid(7L, "key")).thenReturn(true);
         assertThat(valid(Map.of(OwnerSessionService.SESSION_CLAIM, "key"))).isTrue();
-        when(sessions.isValid(eq(7L), eq("key"), any())).thenReturn(false);
+        when(sessions.isValid(7L, "key")).thenReturn(false);
         assertThat(valid(Map.of(OwnerSessionService.SESSION_CLAIM, "key"))).isFalse();
         verifyNoInteractions(versions, revocations);
     }
@@ -168,7 +168,7 @@ class OwnerAccessTokenPolicyTest {
     @ParameterizedTest
     @EnumSource(CutoffPolicy.class)
     void 세션_DB_조회_장애는_일반_인증도_AUTH002다(CutoffPolicy cutoff) {
-        when(sessions.isValid(eq(7L), eq("key"), any())).thenThrow(new DataAccessResourceFailureException("DB"));
+        when(sessions.isValid(7L, "key")).thenThrow(new DataAccessResourceFailureException("DB"));
         var claims = Map.<String, Object>of(OwnerSessionService.SESSION_CLAIM, "key");
         assertThatThrownBy(() -> policy.isValid(Role.OWNER, 7L, ISSUED_AT, claims, cutoff))
                 .isInstanceOfSatisfying(AuthException.class,
