@@ -6,6 +6,7 @@ import com.lunchcatch.auth.StoreFailures;
 import com.lunchcatch.auth.exception.AuthErrorCode;
 import com.lunchcatch.auth.exception.AuthException;
 import com.lunchcatch.auth.jwt.AccessTokenValidAfterRepository;
+import com.lunchcatch.global.logging.FailureLogDetails;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.EnumMap;
@@ -223,7 +224,7 @@ public class OpaqueRefreshTokenLifecycle {
         try {
             currentHash = store(role).findCurrentHash(subjectId).orElse(null);
         } catch (DataAccessException | TransactionException confirmationFailure) {
-            compensate(newHash, role, subjectId);
+            restoreOrCompensate(oldHash, newHash, role, subjectId);
             if (rotationFailure == null) {
                 throw StoreFailures.toResponse(confirmationFailure);
             }
@@ -249,6 +250,23 @@ public class OpaqueRefreshTokenLifecycle {
         } catch (DataAccessException rollbackFailure) {
             throw StoreFailures.toResponse(rollbackFailure);
         }
+    }
+
+    /*
+     * DB 에 저장됐는지 모를 때도 옛 토큰을 되살린다. 새 토큰만 지우면 DB 가 돌아온 뒤 다시 부른 사용자가 로그아웃된다(#218).
+     * DB 에 이미 저장됐어도 다음 회전이 DB 해시를 비교해 거절하므로 옛 토큰으로 새 토큰이 나가지 않는다.
+     */
+    private void restoreOrCompensate(String oldHash, String newHash, Role role, Long subjectId) {
+        try {
+            if (refreshTokenRepository.rollbackRotation(oldHash, newHash, role, subjectId)) {
+                return;
+            }
+        } catch (DataAccessException e) {
+            log.warn("event=REFRESH_CACHE_ROTATION_RESTORE_FAILED role={} subjectId={} reason={} exceptionType={} origin={}",
+                    role, subjectId, RedisFailureClassifier.causeLabel(e), e.getClass().getSimpleName(),
+                    FailureLogDetails.from(e).origin());
+        }
+        compensate(newHash, role, subjectId);
     }
 
     private void compensate(String hash, Role role, Long subjectId) {
