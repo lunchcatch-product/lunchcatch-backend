@@ -170,10 +170,24 @@ class AdminSessionServiceTest {
     }
 
     @Test
-    void 복구가_불명이면_이번_회전_캐시만_정리한다() {
-        prepareRotation();
-        when(transactions.rotate(eq(10L), eq(Role.ADMIN), eq(oldHash), any())).thenThrow(dbFailure());
-        when(transactions.confirmRotation(eq(10L), eq(Role.ADMIN), eq(oldHash), any())).thenThrow(dbFailure());
+    void DB_확인까지_실패해도_이전_Redis_토큰을_복원한다() {
+        prepareUnconfirmedRotation();
+        when(tokens.rollbackRotation(eq(oldHash), any(), eq(Role.ADMIN), eq(10L))).thenReturn(true);
+        assertCode(() -> service.reissue("old"), AuthErrorCode.REFRESH_TOKEN_STORE_UNAVAILABLE);
+        verify(tokens, never()).revokeIfActiveHashMatches(any(), any(), any());
+    }
+
+    @Test
+    void 복원하지_못하면_이번_회전_캐시만_정리한다() {
+        prepareUnconfirmedRotation();
+        assertCode(() -> service.reissue("old"), AuthErrorCode.REFRESH_TOKEN_STORE_UNAVAILABLE);
+        verify(tokens).revokeIfActiveHashMatches(any(), eq(Role.ADMIN), eq(10L));
+    }
+
+    @Test
+    void 복원이_예외로_끝나도_이번_회전_캐시를_정리한다() {
+        prepareUnconfirmedRotation();
+        when(tokens.rollbackRotation(any(), any(), any(), any())).thenThrow(dbFailure());
         assertCode(() -> service.reissue("old"), AuthErrorCode.REFRESH_TOKEN_STORE_UNAVAILABLE);
         verify(tokens).revokeIfActiveHashMatches(any(), eq(Role.ADMIN), eq(10L));
     }
@@ -231,6 +245,12 @@ class AdminSessionServiceTest {
         when(tokens.find("old")).thenReturn(Optional.of(owner));
         when(tokens.compareAndRotate(eq("old"), any(), any())).thenReturn(RotateOutcome.success(owner));
         when(transactions.rotate(eq(10L), eq(Role.ADMIN), eq(oldHash), any())).thenReturn(state);
+    }
+
+    private void prepareUnconfirmedRotation() {
+        prepareRotation();
+        when(transactions.rotate(eq(10L), eq(Role.ADMIN), eq(oldHash), any())).thenThrow(dbFailure());
+        when(transactions.confirmRotation(eq(10L), eq(Role.ADMIN), eq(oldHash), any())).thenThrow(dbFailure());
     }
 
     private void prepareFallback() {
