@@ -18,6 +18,7 @@ import com.lunchcatch.owner.repository.OwnerSessionTokenRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
@@ -58,7 +59,14 @@ public class OwnerSessionService {
     @Transactional(propagation = Propagation.MANDATORY)
     public OwnerLoginResult issue(Owner owner) {
         LocalDateTime now = now();
-        sessions.deleteExpired(owner.getId(), now);
+        /*
+         * 만료된 세션을 조건으로 바로 지우지 않는다. 지울 행이 없는 DELETE 도 인덱스의 빈 구간을 잠가,
+         * 처음 로그인하는 점주 둘이 서로의 INSERT 를 막아 교착이 난다(#217). 조회는 잠그지 않고 기본 키 삭제는 그 행만 잠근다.
+         */
+        List<Long> expired = sessions.findExpiredIds(owner.getId(), now);
+        if (!expired.isEmpty()) {
+            sessions.deleteAllByIdInBatch(expired);
+        }
         String token = OpaqueTokenGenerator.generate();
         OwnerSession session = sessions.saveAndFlush(OwnerSession.create(owner.getId(), owner.getSessionGeneration(),
                 TokenHasher.sha256(token), now.plus(Duration.ofMillis(jwt.refreshTokenValidityMs(Role.OWNER))), now));
