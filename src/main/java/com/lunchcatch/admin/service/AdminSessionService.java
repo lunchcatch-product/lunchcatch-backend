@@ -12,6 +12,7 @@ import com.lunchcatch.auth.opaque.OpaqueTokenGenerator;
 import com.lunchcatch.auth.opaque.RefreshTokenRepository.RefreshTokenData;
 import com.lunchcatch.auth.opaque.RefreshTokenRepository.RotateOutcome;
 import com.lunchcatch.auth.opaque.TokenHasher;
+import com.lunchcatch.global.logging.FailureLogDetails;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
@@ -180,7 +181,9 @@ public class AdminSessionService {
         try {
             if (tokens.rollbackRotation(oldHash, newHash, owner.role(), owner.id())) { return; }
         } catch (DataAccessException failure) {
-            safeLog("ROTATION_RESTORE_FAILED", failure);
+            log.warn("event=ADMIN_SESSION_FAILED step=ROTATION_RESTORE sessionId={} reason={} exceptionType={} origin={}",
+                    owner.id(), RedisFailureClassifier.causeLabel(failure), failure.getClass().getSimpleName(),
+                    FailureLogDetails.from(failure).origin());
         }
         compensate(owner, newHash);
     }

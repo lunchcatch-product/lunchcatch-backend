@@ -19,6 +19,7 @@ import java.time.*;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.QueryTimeoutException;
 
@@ -181,7 +182,7 @@ class AdminSessionServiceTest {
     void 복원하지_못하면_이번_회전_캐시만_정리한다() {
         prepareUnconfirmedRotation();
         assertCode(() -> service.reissue("old"), AuthErrorCode.REFRESH_TOKEN_STORE_UNAVAILABLE);
-        verify(tokens).revokeIfActiveHashMatches(any(), eq(Role.ADMIN), eq(10L));
+        verifyNewTokenRevoked();
     }
 
     @Test
@@ -189,7 +190,7 @@ class AdminSessionServiceTest {
         prepareUnconfirmedRotation();
         when(tokens.rollbackRotation(any(), any(), any(), any())).thenThrow(dbFailure());
         assertCode(() -> service.reissue("old"), AuthErrorCode.REFRESH_TOKEN_STORE_UNAVAILABLE);
-        verify(tokens).revokeIfActiveHashMatches(any(), eq(Role.ADMIN), eq(10L));
+        verifyNewTokenRevoked();
     }
 
     @Test
@@ -251,6 +252,12 @@ class AdminSessionServiceTest {
         prepareRotation();
         when(transactions.rotate(eq(10L), eq(Role.ADMIN), eq(oldHash), any())).thenThrow(dbFailure());
         when(transactions.confirmRotation(eq(10L), eq(Role.ADMIN), eq(oldHash), any())).thenThrow(dbFailure());
+    }
+
+    private void verifyNewTokenRevoked() {
+        var newToken = ArgumentCaptor.forClass(String.class);
+        verify(transactions).rotate(eq(10L), eq(Role.ADMIN), eq(oldHash), newToken.capture());
+        verify(tokens).revokeIfActiveHashMatches(TokenHasher.sha256(newToken.getValue()), Role.ADMIN, 10L);
     }
 
     private void prepareFallback() {

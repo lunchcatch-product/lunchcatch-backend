@@ -230,7 +230,8 @@ class MemberTokenRefreshIntegrationTest extends AbstractMemberIntegrationTest {
 
         MvcResult retried = refresh(oldToken);
 
-        assertThat(retried.getResponse().getStatus()).isNotEqualTo(200);
+        status().isServiceUnavailable().match(retried);
+        jsonPath("$.code").value("AUTH-002").match(retried);
         assertThat(retried.getResponse().getCookie("refreshToken")).isNull();
         assertThat(members.findById(memberId).orElseThrow().getRefreshTokenHash()).isEqualTo(committedHash);
     }

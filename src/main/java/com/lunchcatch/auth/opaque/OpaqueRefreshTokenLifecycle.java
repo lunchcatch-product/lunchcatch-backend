@@ -6,6 +6,7 @@ import com.lunchcatch.auth.StoreFailures;
 import com.lunchcatch.auth.exception.AuthErrorCode;
 import com.lunchcatch.auth.exception.AuthException;
 import com.lunchcatch.auth.jwt.AccessTokenValidAfterRepository;
+import com.lunchcatch.global.logging.FailureLogDetails;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.EnumMap;
@@ -261,7 +262,9 @@ public class OpaqueRefreshTokenLifecycle {
                 return;
             }
         } catch (DataAccessException e) {
-            log.warn("event=REFRESH_CACHE_ROTATION_RESTORE_FAILED role={} subjectId={}", role, subjectId, e);
+            log.warn("event=REFRESH_CACHE_ROTATION_RESTORE_FAILED role={} subjectId={} reason={} exceptionType={} origin={}",
+                    role, subjectId, RedisFailureClassifier.causeLabel(e), e.getClass().getSimpleName(),
+                    FailureLogDetails.from(e).origin());
         }
         compensate(newHash, role, subjectId);
     }
