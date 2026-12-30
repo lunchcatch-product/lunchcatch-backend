@@ -70,7 +70,8 @@ owner/
 │   └── OwnerStatus.java
 ├── exception/
 │   ├── OwnerErrorCode.java
-│   └── OwnerException.java
+│   ├── OwnerException.java
+│   └── OwnerFindEmailLimitedException.java
 ├── listener/
 │   └── StoreFinalizedListener.java    가게 최종 등록 이벤트를 동기로 받는다
 ├── repository/
@@ -84,6 +85,7 @@ owner/
 │   └── OwnerStatusCacheRepository.java    Valkey. 점주 상태 조회 캐시를 관리한다
 └── service/
     ├── OwnerAccessTokenPolicy.java    auth의 AccessTokenValidationPolicy를 구현한다
+    ├── OwnerFindEmailLimiter.java    Valkey. 사업자등록번호마다 아이디 찾기 횟수를 센다
     ├── OwnerFindEmailService.java    사업자 정보로 가린 이메일을 찾는다
     ├── OwnerLoginResult.java
     ├── OwnerLoginService.java

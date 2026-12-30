@@ -3,10 +3,14 @@ package com.lunchcatch.owner.controller;
 import com.lunchcatch.global.response.ResponseEnvelope;
 import com.lunchcatch.owner.dto.OwnerFindEmailRequest;
 import com.lunchcatch.owner.dto.OwnerFindEmailResponse;
+import com.lunchcatch.owner.exception.OwnerFindEmailLimitedException;
 import com.lunchcatch.owner.service.OwnerFindEmailService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -20,5 +24,13 @@ public class OwnerFindEmailController {
     @PostMapping("/v1/owners:findEmail")
     public ResponseEnvelope<OwnerFindEmailResponse> findEmail(@Valid @RequestBody OwnerFindEmailRequest request) {
         return ResponseEnvelope.success(service.findEmail(request));
+    }
+
+    // 공통 예외 처리는 Retry-After 에 고정값을 넣으므로 남은 시간을 싣는 이 예외만 여기서 받는다.
+    @ExceptionHandler(OwnerFindEmailLimitedException.class)
+    public ResponseEntity<ResponseEnvelope<Void>> handleLimited(OwnerFindEmailLimitedException e) {
+        return ResponseEntity.status(e.getErrorCode().getHttpStatus())
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(e.getRetryAfterSeconds()))
+                .body(ResponseEnvelope.fail(e.getErrorCode()));
     }
 }

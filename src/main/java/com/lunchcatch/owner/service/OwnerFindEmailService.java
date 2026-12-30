@@ -16,8 +16,10 @@ import org.springframework.stereotype.Service;
 public class OwnerFindEmailService {
     private final StoreQueryService stores;
     private final OwnerRepository owners;
+    private final OwnerFindEmailLimiter limiter;
 
     public OwnerFindEmailResponse findEmail(OwnerFindEmailRequest request) {
+        limiter.acquire(request.businessRegistrationNumber());
         List<Owner> found = owners.findAllById(stores.findOwnerIdsByBusinessInfo(
                 request.businessRegistrationNumber(), request.representativeName()));
         if (found.isEmpty()) {

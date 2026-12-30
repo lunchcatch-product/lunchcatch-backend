@@ -2,7 +2,9 @@ package com.lunchcatch.owner.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.lunchcatch.owner.dto.OwnerFindEmailRequest;
@@ -11,6 +13,7 @@ import com.lunchcatch.owner.entity.Owner;
 import com.lunchcatch.owner.entity.OwnerStatus;
 import com.lunchcatch.owner.exception.OwnerErrorCode;
 import com.lunchcatch.owner.exception.OwnerException;
+import com.lunchcatch.owner.exception.OwnerFindEmailLimitedException;
 import com.lunchcatch.owner.repository.OwnerRepository;
 import com.lunchcatch.store.contract.StoreQueryService;
 import java.util.List;
@@ -22,7 +25,8 @@ class OwnerFindEmailServiceTest {
 
     private final StoreQueryService stores = mock(StoreQueryService.class);
     private final OwnerRepository owners = mock(OwnerRepository.class);
-    private final OwnerFindEmailService service = new OwnerFindEmailService(stores, owners);
+    private final OwnerFindEmailLimiter limiter = mock(OwnerFindEmailLimiter.class);
+    private final OwnerFindEmailService service = new OwnerFindEmailService(stores, owners, limiter);
 
     @Test
     void 이메일을_가리고_정지나_탈퇴한_계정은_로그인할_수_없다고_알린다() {
@@ -40,6 +44,14 @@ class OwnerFindEmailServiceTest {
 
         assertThatThrownBy(() -> service.findEmail(REQUEST)).isInstanceOfSatisfying(OwnerException.class,
                 e -> assertThat(e.getErrorCode()).isEqualTo(OwnerErrorCode.ACCOUNT_NOT_FOUND));
+    }
+
+    @Test
+    void 상한을_넘으면_찾지_않고_거절한다() {
+        doThrow(new OwnerFindEmailLimitedException(60)).when(limiter).acquire("1234567890");
+
+        assertThatThrownBy(() -> service.findEmail(REQUEST)).isInstanceOf(OwnerFindEmailLimitedException.class);
+        verifyNoInteractions(stores, owners);
     }
 
     private void found(Owner... result) {

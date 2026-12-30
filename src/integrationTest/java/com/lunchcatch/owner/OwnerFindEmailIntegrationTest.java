@@ -1,7 +1,9 @@
 package com.lunchcatch.owner;
 
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -52,6 +54,28 @@ class OwnerFindEmailIntegrationTest extends AbstractOwnerIntegrationTest {
     void 형식이_틀리면_400이다(String businessNumber, String name) throws Exception {
         find(businessNumber, name).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("COMMON-002"));
+    }
+
+    @Test
+    void 같은_번호로_여섯_번째부터는_맞는_값이어도_막는다() throws Exception {
+        register("ab", "ACTIVE");
+        for (int i = 0; i < 5; i++) {
+            find(number, "김길동").andExpect(status().isNotFound());
+        }
+
+        find(number, "홍길동").andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("OWNER-004"))
+                .andExpect(header().string("Retry-After", matchesPattern("8[89][0-9]|900")));
+    }
+
+    @Test
+    void 번호를_바꿔도_같은_IP에서_분당_열_번을_넘으면_막는다() throws Exception {
+        for (int i = 0; i < 10; i++) {
+            find("%010d".formatted(ThreadLocalRandom.current().nextLong(1_000_000_000L)), "홍길동")
+                    .andExpect(status().isNotFound());
+        }
+
+        find(number, "홍길동").andExpect(status().isTooManyRequests()).andExpect(header().exists("Retry-After"));
     }
 
     @Test
