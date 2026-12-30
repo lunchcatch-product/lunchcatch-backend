@@ -1,6 +1,6 @@
 # 점주 API 설계
 
-회원가입·로그인·내 정보 조회·최초 튜토리얼 완료의 서버 내부 처리를 설명한다. 프론트 계약은 [owner-api-spec.md](../../api-spec/owner-api-spec.md), 공통 토큰 정책과 점주 재발급·로그아웃 설계는 [auth-api-design.md](../auth/auth-api-design.md#점주)를 따른다. 가게 최종 등록과 ACTIVE 전환은 [가게 API 설계](../store/store-api-design.md#가게-최종-등록-502)를 따른다.
+회원가입·아이디 찾기·로그인·내 정보 조회·최초 튜토리얼 완료의 서버 내부 처리를 설명한다. 프론트 계약은 [owner-api-spec.md](../../api-spec/owner-api-spec.md), 공통 토큰 정책과 점주 재발급·로그아웃 설계는 [auth-api-design.md](../auth/auth-api-design.md#점주)를 따른다. 가게 최종 등록과 ACTIVE 전환은 [가게 API 설계](../store/store-api-design.md#가게-최종-등록-502)를 따른다.
 
 ## 회원가입
 
@@ -12,6 +12,19 @@
 4. `TransactionTemplate` 안에서 저장하고 커밋한 뒤 가입 정보를 반환한다. 토큰은 발급하지 않는다.
 
 사전 중복 검사를 동시에 통과해도 DB의 `uk_owner_email` UNIQUE 제약으로 중복을 막는다. 해당 제약 위반만 OWNER-001로 바꾸고, 다른 DB 실패는 공통 예외 처리에 맡긴다. 이메일을 임의로 소문자화하거나 비밀번호를 정리하지 않으며 중복 판정은 DB 제약을 따른다.
+
+## 아이디 찾기
+
+로그인 아이디가 이메일이라 이메일을 잊은 점주에게 메일로 알려 줄 수 없다. 이미 받은 사업자등록번호와 대표자명으로 찾는다.
+
+1. 요청 DTO에서 두 값의 필수값·형식·길이를 검증한다.
+2. `OwnerFindEmailLimiter`가 사업자등록번호마다 조회 횟수를 센다. 찾기 전에 세므로 가입하지 않은 번호도 똑같이 막힌다.
+3. store의 `StoreQueryService.findOwnerIdsByBusinessInfo`로 두 값이 모두 맞는 점주 ID를 찾는다.
+4. 점주를 읽어 이메일을 `PiiMasker.maskEmail`로 가리고 `Owner.canLogin`과 함께 반환한다. 없으면 `OWNER-003`이다.
+
+두 값은 영수증 등으로 남도 알 수 있으므로 이메일 전체를 주지 않는다. 정지와 탈퇴도 구분하지 않고 로그인할 수 있는지만 준다. 두 값을 이미 아는 사람이 가린 이메일과 `canLogin`을 보는 것은 막지 못한다.
+
+IP 제한은 `AuthRateLimitFilter`가 로그인과 같은 카운터로 센다. 이 제한만으로는 IP를 바꿔 가며 한 번호에 이름을 넣어 보는 시도를 막지 못해 번호마다 따로 센다. 번호는 해시로 바꿔 Redis에 원문이 남지 않는다. Redis 장애로 세지 못하면 로그인과 같이 통과시킨다.
 
 ## 로그인
 

@@ -1,12 +1,13 @@
 # 점주 API 명세
 
-점주 회원가입·로그인·내 정보 조회·최초 튜토리얼 완료의 요청과 응답을 정의한다. 공통 규약은 [api-spec.md](api-spec.md)를 따른다. 공통 토큰 정책·재발급·로그아웃은 [auth-api-spec.md](auth-api-spec.md), 서버 내부 처리는 [owner-api-design.md](../design/owner/owner-api-design.md)를 참고한다.
+점주 회원가입·아이디 찾기·로그인·내 정보 조회·최초 튜토리얼 완료의 요청과 응답을 정의한다. 공통 규약은 [api-spec.md](api-spec.md)를 따른다. 공통 토큰 정책·재발급·로그아웃은 [auth-api-spec.md](auth-api-spec.md), 서버 내부 처리는 [owner-api-design.md](../design/owner/owner-api-design.md)를 참고한다.
 
 ## API 목록
 
 | 메서드 | 경로 | 기능 | 인증·상태 조건 |
 |---|---|---|---|
 | POST | `/v1/owners` | 회원가입 | 인증 없이 호출 |
+| POST | `/v1/owners:findEmail` | 아이디 찾기 | 인증 없이 호출 |
 | POST | `/v1/owner/auth/tokens` | 로그인 | 인증 없이 호출, ONBOARDING·ACTIVE 계정만 성공 |
 | GET | `/v1/owner/me` | 내 정보 조회 | OWNER 인증, ONBOARDING 조회 가능 |
 | PATCH | `/v1/owner/me/tutorial` | 최초 튜토리얼 완료 | OWNER 인증, ACTIVE 상태 |
@@ -60,6 +61,69 @@
 | 400 | COMMON-002 | 필수값 누락·이메일 형식·비밀번호 길이 등 입력 검증 실패 |
 | 400 | COMMON-003 | 요청 본문 누락 또는 읽을 수 없는 JSON |
 | 409 | OWNER-001 | 이미 가입한 이메일 |
+| 500 | COMMON-001 | DB 처리 실패 등 처리하지 못한 서버 오류 |
+
+## 아이디 찾기
+
+`POST /v1/owners:findEmail`
+
+인증 없이 사업자등록번호와 대표자명으로 가입한 이메일을 찾는다. 로그인 아이디가 이메일이다. 두 값이 URL에 남지 않도록 조회지만 `POST`로 받는다.
+
+### 요청
+
+```json
+{
+  "businessRegistrationNumber": "1234567890",
+  "representativeName": "홍길동"
+}
+```
+
+| 필드 | 타입 | 필수 | null 허용 | 조건 |
+|---|---|---|---|---|
+| businessRegistrationNumber | string | 예 | 아니요 | 기호를 뺀 숫자 10자리 |
+| representativeName | string | 예 | 아니요 | 공백만 입력 불가, 최대 100자. 앞뒤 공백은 무시한다 |
+
+### 성공 응답 `200`
+
+```json
+{
+  "code": "SUCCESS",
+  "message": "요청이 성공적으로 처리되었습니다.",
+  "data": {
+    "accounts": [
+      { "email": "ho***@example.com", "canLogin": true }
+    ]
+  }
+}
+```
+
+| 필드 | 타입 | 필수 | null 허용 | 설명 |
+|---|---|---|---|---|
+| accounts | array | 예 | 아니요 | 두 값이 모두 맞는 계정. 항상 1개 이상이고 순서는 보장하지 않는다 |
+| accounts[].email | string | 예 | 아니요 | 가린 이메일. `@` 앞 두 글자까지와 도메인을 보여 준다 |
+| accounts[].canLogin | boolean | 예 | 아니요 | 정지되었거나 탈퇴한 계정이면 `false` |
+
+같은 사업자등록번호로 여러 계정이 가입할 수 있어 배열로 준다. `*`는 최소 3개라 `@` 앞이 4자 이하인 이메일은 실제보다 길게 보인다.
+
+프론트는 결과를 다음 문구로 안내한다.
+
+| 결과 | 안내 |
+|---|---|
+| `canLogin`이 `true` | 가입한 이메일은 `ho***@example.com`입니다. `*` 개수는 실제 글자 수와 다를 수 있습니다. |
+| `canLogin`이 `false` | 정지되었거나 탈퇴한 계정입니다. lunchcatch@gmail.com 으로 문의해 주세요. |
+| `OWNER-003` | 입력한 정보와 일치하는 계정이 없습니다. |
+
+가게 정보를 등록하기 전인 점주는 사업자등록번호가 없어 `OWNER-003`을 받는다.
+
+### 오류
+
+| HTTP | 코드 | 조건 |
+|---|---|---|
+| 400 | COMMON-002 | 필수값 누락·사업자등록번호 형식·대표자명 길이 등 입력 검증 실패 |
+| 400 | COMMON-003 | 요청 본문 누락 또는 읽을 수 없는 JSON |
+| 404 | OWNER-003 | 두 값이 모두 맞는 계정이 없음. 어느 값이 틀렸는지는 알려 주지 않는다 |
+| 429 | OWNER-004 | 같은 사업자등록번호로 15분에 5번을 넘게 조회함. `Retry-After`는 다시 조회할 수 있을 때까지 남은 초 |
+| 429 | 없음 | [IP별 인증 요청 제한](auth-api-spec.md#로그인재발급-요청-제한) 초과. 본문 없이 `Retry-After` 제공 |
 | 500 | COMMON-001 | DB 처리 실패 등 처리하지 못한 서버 오류 |
 
 ## 로그인
