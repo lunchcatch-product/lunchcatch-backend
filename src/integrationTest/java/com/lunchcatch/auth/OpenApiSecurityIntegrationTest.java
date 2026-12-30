@@ -33,6 +33,7 @@ class OpenApiSecurityIntegrationTest extends AbstractAuthIntegrationTest {
     private static final Set<String> PUBLIC_OPERATIONS = Set.of(
             "POST /v1/auth/tokens", "POST /v1/auth/tokens:refresh", "GET /v1/auth/kakao/authorize",
             "POST /v1/owner/auth/tokens", "POST /v1/owner/auth/tokens:refresh", "POST /v1/owners",
+            "POST /v1/owners:findEmail",
             "POST /v1/admin/auth/tokens", "POST /v1/admin/auth/tokens:refresh",
             "GET /webhook/kakao/unlink", "POST /webhook/kakao/unlink", "POST /webhook/payments",
             "GET /v1/version");

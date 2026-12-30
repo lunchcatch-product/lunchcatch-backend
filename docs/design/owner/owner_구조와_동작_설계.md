@@ -1,6 +1,6 @@
 # owner 구조와 동작 설계
 
-점주 회원가입·로그인·토큰 재발급·로그아웃·본인 정보 조회·최초 튜토리얼 확인과 가게 등록 진입점을 다룬다.
+점주 회원가입·아이디 찾기·로그인·토큰 재발급·로그아웃·본인 정보 조회·최초 튜토리얼 확인과 가게 등록 진입점을 다룬다.
 기능별 구현 이슈와 develop에 반영된 코드·테스트를 근거로 작성했다. HTTP별 절차는 [점주 API 설계](owner-api-design.md), 토큰 회전은 [인증 설계](../auth/auth-api-design.md)가 소유한다.
 
 ## 1. 범위
@@ -50,6 +50,7 @@ owner/
 │   ├── OwnerAccountStatus.java
 │   └── OwnerStatusQuery.java    다른 도메인에 점주 상태 조회를 공개한다
 ├── controller/
+│   ├── OwnerFindEmailController.java
 │   ├── OwnerLoginController.java
 │   ├── OwnerLogoutController.java
 │   ├── OwnerProfileController.java
@@ -83,6 +84,7 @@ owner/
 │   └── OwnerStatusCacheRepository.java    Valkey. 점주 상태 조회 캐시를 관리한다
 └── service/
     ├── OwnerAccessTokenPolicy.java    auth의 AccessTokenValidationPolicy를 구현한다
+    ├── OwnerFindEmailService.java    사업자 정보로 가린 이메일을 찾는다
     ├── OwnerLoginResult.java
     ├── OwnerLoginService.java
     ├── OwnerLogoutService.java
@@ -338,6 +340,7 @@ AT 검증은 요청마다 DB 폐기 조회를 추가한다. 내 정보 조회는
 | 로그인·토큰 재발급이 경합하거나 Redis가 실패한다 | 현재 해시·순번을 기준으로 처리한다 | `OwnerLoginServiceTest`, `OwnerTokenRefreshConcurrencyIntegrationTest` |
 | 로그아웃 후 Redis 폐기 키가 없거나 장애다 | DB에서 폐기된 AT를 허용하지 않는다 | `OwnerAccessTokenPolicyTest`, `OwnerLogoutSecurityIntegrationTest` |
 | `ACTIVE` 계정이 튜토리얼 완료를 반복한다 | 상태·토큰을 건드리지 않고 `true`로 수렴한다 | `OwnerTutorialIntegrationTest` |
+| 사업자등록번호와 대표자명으로 아이디를 찾는다 | 두 값이 모두 맞는 계정의 가린 이메일만 준다 | `OwnerFindEmailServiceTest`, `OwnerFindEmailIntegrationTest` |
 | 가게 확정 중 수신 처리가 실패한다 | 전체 롤백하며 성공 때만 `ACTIVE`로 전환한다 | `StoreCompleteIntegrationTest` |
 | 상태 캐시가 실패하거나 트랜잭션 중 조회한다 | DB 폴백·캐시 우회와 커밋 후 무효화를 지킨다 | `OwnerStatusServiceTest`, `OwnerStatusCacheInvalidationServiceTest` |
 | 필수 로고와 미완료 내부 이미지가 있는 가게를 최종 등록한다 | 다른 필수 조건을 갖추면 가게 확정·점주 `ACTIVE` 전환이 함께 성공한다 | develop의 `StoreCompleteIntegrationTest` |
