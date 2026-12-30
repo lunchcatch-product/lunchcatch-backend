@@ -120,6 +120,16 @@ class StoreQueryIntegrationTest extends AbstractStoreIntegrationTest {
         assertThat(service.findOwnerIdsByBusinessInfo("0000000000", "홍길동")).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"홍길동\t", "\u3000홍길동\u3000"})
+    void 저장된_대표자명_앞뒤의_탭과_전각_공백도_무시한다(String saved) {
+        String number = String.valueOf(5_000_000_000L + ownerId);
+        jdbc.update("update store set business_registration_number = ?, representative_name = ? where store_id = ?",
+                number, saved, storeId);
+
+        assertThat(service.findOwnerIdsByBusinessInfo(number, "홍길동")).containsExactly(ownerId);
+    }
+
     @Test
     void 일만_건에서_백명_요약은_SQL_한번이며_조회는_일초_이내다() {
         long firstOwner = OWNER_IDS.addAndGet(10000);
