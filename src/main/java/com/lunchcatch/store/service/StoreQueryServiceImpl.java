@@ -120,6 +120,13 @@ class StoreQueryServiceImpl implements StoreQueryService {
     }
 
     @Override
+    public List<Long> findOwnerIdsByBusinessInfo(String businessRegistrationNumber, String representativeName) {
+        Objects.requireNonNull(businessRegistrationNumber, "사업자등록번호가 필요합니다.");
+        Objects.requireNonNull(representativeName, "대표자명이 필요합니다.");
+        return stores.findOwnerIdsByBusinessInfo(businessRegistrationNumber, representativeName.strip());
+    }
+
+    @Override
     public List<StoreSummary> findSummariesByOwnerIds(Collection<Long> ownerIds) {
         validateIds(ownerIds);
         if (ownerIds.size() > MAX_SUMMARY_OWNER_IDS) {

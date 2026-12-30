@@ -107,6 +107,20 @@ class StoreQueryIntegrationTest extends AbstractStoreIntegrationTest {
     }
 
     @Test
+    void 사업자등록번호와_대표자명이_모두_맞는_점주만_등록_전_가게까지_찾는다() {
+        String number = String.valueOf(ownerId * 10);
+        jdbc.update("update store set business_registration_number = ? where store_id in (?, ?, ?)",
+                number, storeId, otherStoreId, draftStoreId);
+        jdbc.update("update store set representative_name = '홍길동' where store_id = ?", storeId);
+        jdbc.update("update store set representative_name = ' 홍길동 ' where store_id = ?", draftStoreId);
+
+        assertThat(service.findOwnerIdsByBusinessInfo(number, "홍길동"))
+                .containsExactlyInAnyOrder(ownerId, ownerId + 2);
+        assertThat(service.findOwnerIdsByBusinessInfo(number, "홍길")).isEmpty();
+        assertThat(service.findOwnerIdsByBusinessInfo("0000000000", "홍길동")).isEmpty();
+    }
+
+    @Test
     void 일만_건에서_백명_요약은_SQL_한번이며_조회는_일초_이내다() {
         long firstOwner = OWNER_IDS.addAndGet(10000);
         var owners = java.util.stream.LongStream.range(firstOwner, firstOwner + 10000).boxed().toList();
