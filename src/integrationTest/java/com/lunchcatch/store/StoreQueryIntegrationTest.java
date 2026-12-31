@@ -130,6 +130,17 @@ class StoreQueryIntegrationTest extends AbstractStoreIntegrationTest {
         assertThat(service.findOwnerIdsByBusinessInfo(number, "홍길동")).containsExactly(ownerId);
     }
 
+    // U+00A0 은 웹에서 복사한 글자에 붙어 오고 String.strip() 이 지우지 않는다.
+    @ParameterizedTest
+    @ValueSource(strings = {" 홍길동 ", "\u00A0홍길동\u00A0", "\u3000홍길동\t"})
+    void 입력한_대표자명도_저장된_값과_같은_규칙으로_앞뒤_공백을_무시한다(String input) {
+        String number = String.valueOf(5_000_000_000L + ownerId);
+        jdbc.update("update store set business_registration_number = ?, representative_name = '홍길동' where store_id = ?",
+                number, storeId);
+
+        assertThat(service.findOwnerIdsByBusinessInfo(number, input)).containsExactly(ownerId);
+    }
+
     @Test
     void 일만_건에서_백명_요약은_SQL_한번이며_조회는_일초_이내다() {
         long firstOwner = OWNER_IDS.addAndGet(10000);

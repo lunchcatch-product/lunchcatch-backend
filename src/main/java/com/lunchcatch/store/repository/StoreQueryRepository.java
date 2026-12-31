@@ -27,12 +27,16 @@ public class StoreQueryRepository {
                 (rs, rowNum) -> rs.getLong("owner_id"));
     }
 
-    // 가게 정보를 저장할 때 대표자명의 앞뒤 공백을 지우지 않으므로 탭과 전각 공백까지 비교할 때 지운다.
+    /*
+     * 가게 정보를 저장할 때 대표자명의 앞뒤 공백을 지우지 않으므로 비교할 때 지운다.
+     * String.strip() 은 U+00A0 을 지우지 않아 입력값도 여기서 같은 규칙으로 지운다.
+     */
     public List<Long> findOwnerIdsByBusinessInfo(String businessRegistrationNumber, String representativeName) {
         return jdbc.query("""
                 select owner_id from store
                 where business_registration_number = :number
-                  and regexp_replace(representative_name, '^[[:space:]]+|[[:space:]]+$', '') = :name
+                  and regexp_replace(representative_name, '^[[:space:]]+|[[:space:]]+$', '')
+                      = regexp_replace(:name, '^[[:space:]]+|[[:space:]]+$', '')
                 """, Map.of("number", businessRegistrationNumber, "name", representativeName),
                 (rs, rowNum) -> rs.getLong("owner_id"));
     }

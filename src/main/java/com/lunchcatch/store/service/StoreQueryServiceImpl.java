@@ -123,7 +123,7 @@ class StoreQueryServiceImpl implements StoreQueryService {
     public List<Long> findOwnerIdsByBusinessInfo(String businessRegistrationNumber, String representativeName) {
         Objects.requireNonNull(businessRegistrationNumber, "사업자등록번호가 필요합니다.");
         Objects.requireNonNull(representativeName, "대표자명이 필요합니다.");
-        return stores.findOwnerIdsByBusinessInfo(businessRegistrationNumber, representativeName.strip());
+        return stores.findOwnerIdsByBusinessInfo(businessRegistrationNumber, representativeName);
     }
 
     @Override

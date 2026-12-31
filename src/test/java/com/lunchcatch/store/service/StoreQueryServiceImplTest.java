@@ -99,10 +99,10 @@ class StoreQueryServiceImplTest {
     }
 
     @Test
-    void 사업자_정보로_찾을_때_대표자명의_앞뒤_공백을_지운다() {
+    void 사업자_정보로_점주_ID를_찾는다() {
         when(repository.findOwnerIdsByBusinessInfo("1234567890", "홍길동")).thenReturn(List.of(1L, 2L));
 
-        assertThat(service.findOwnerIdsByBusinessInfo("1234567890", " 홍길동 ")).containsExactly(1L, 2L);
+        assertThat(service.findOwnerIdsByBusinessInfo("1234567890", "홍길동")).containsExactly(1L, 2L);
     }
 
     @Test
