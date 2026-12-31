@@ -46,7 +46,7 @@ VALUES (9901, 9901, 1, UNHEX('00000000000000000000000000009901'), 'ISSUED',
         TIMESTAMP(DATE_SUB('${seedBusinessDate}', INTERVAL 30 DAY), '14:00:00'), NOW(6), NOW(6))
 ON DUPLICATE KEY UPDATE coupon_inventory_id = coupon_inventory_id;
 
--- memberCouponId 9901로 상세 조회, QR 생성, 삭제를 시험하며 QR 토큰은 생성 API가 넣는다.
+-- memberCouponId 9901로 상세 조회와 삭제를 시험한다.
 INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code, status,
                            usable_start_at, usable_end_at, created_at, updated_at)
 VALUES (9901, 9901, 1, UNHEX('00000000000000000000000000009901'), 'ISSUED',
@@ -82,7 +82,6 @@ VALUES (9901, 1, 1, DATE_SUB('${seedBusinessDate}', INTERVAL 1 DAY), NOW(6), NOW
 ON DUPLICATE KEY UPDATE coupon_daily_limit_id = coupon_daily_limit_id;
 
 /*
- * QR 사용은 owner4@seed.lunchcatch.com으로 로그인하고 latitude=37.4954, longitude=127.0276으로 요청한다.
  * 사용 이력 조회는 owner7@seed.lunchcatch.com으로 로그인하고 storeId=9007, from과 to는 2일 전 날짜로 요청한다.
  * 신규 발급 eventId는 POST /v1/coupon-events:getStatus에 storeIds=[9001,9002]를 보내 확인한다.
  * 신규 발급은 한국 시간 11:00 이상 14:00 미만에만 가능하다.

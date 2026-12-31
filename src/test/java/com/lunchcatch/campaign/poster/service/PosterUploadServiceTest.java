@@ -550,7 +550,7 @@ class PosterUploadServiceTest {
         Campaign campaign = Campaign.create(
                 OWNER_ID, STORE_ID,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10000L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31),
@@ -564,7 +564,7 @@ class PosterUploadServiceTest {
         return Campaign.create(
                 OWNER_ID, STORE_ID,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 null, null, null,
@@ -575,7 +575,7 @@ class PosterUploadServiceTest {
         Campaign campaign = Campaign.create(
                 OWNER_ID, STORE_ID,
                 DiscountTargetType.MENU, DiscountType.AMOUNT, 3000, 42L,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10000L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31),
@@ -587,7 +587,7 @@ class PosterUploadServiceTest {
         Campaign campaign = Campaign.create(
                 OWNER_ID, STORE_ID,
                 DiscountTargetType.MENU, DiscountType.PERCENT, 15, 42L,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "1234",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 10000L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31),

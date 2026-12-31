@@ -101,7 +101,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -113,7 +112,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -230,7 +228,6 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
     @MockitoBean CandidateStateUpdater candidates;
     @MockitoBean com.lunchcatch.coupon.service.CouponSoldOutNotificationService soldOutNotifications;
     @MockitoBean(name = "ownerAccessTokenPolicy") AccessTokenValidationPolicy ownerTokenPolicy;
-    @MockitoSpyBean CouponQrImageEncoder imageEncoder;
     @MockitoSpyBean MemberQueryService members;
     @MockitoSpyBean CouponEventRepository events;
     @MockitoSpyBean CouponInventoryRepository inventories;
@@ -1229,18 +1226,11 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     .content("{\"eventId\":81}")).andExpect(status().isCreated());
             CouponIssuedEvent issued = (CouponIssuedEvent) funnel.received.getFirst();
             long couponId = issued.memberCouponId();
-            mockMvc.perform(post("/v1/coupons/" + couponId + ":generateQr").with(user(MEMBER)))
-                    .andExpect(status().isOk());
-            UUID token = memberCouponRepository.findById(couponId).orElseThrow().getQrToken();
-            when(ownerStatusQuery.findCurrentStatus(9L)).thenReturn(Optional.of(OwnerAccountStatus.ACTIVE));
-            when(stores.canManageStore(9L, 10L)).thenReturn(true);
-            when(stores.findAllById(List.of(10L))).thenReturn(List.of(
-                    new StoreInfo(10L, "매장", "https://example.test/store.png", 37.5, 127.0)));
+            redis.delete("coupon:pinRateLimit:17");
+            when(campaignQueryService.matchesCouponPin(anyLong(), any())).thenReturn(true);
 
-            mockMvc.perform(post("/v1/owner/coupon-usages").with(user(new CustomUserDetails(9L, Role.OWNER)))
-                    .contentType("application/json").content("""
-                            {"qrToken":"%s","latitude":37.5,"longitude":127.0}
-                            """.formatted(token))).andExpect(status().isCreated());
+            mockMvc.perform(post("/v1/coupons/" + couponId + ":redeem").with(user(MEMBER))
+                    .contentType("application/json").content("{\"couponPin\":\"0482\"}")).andExpect(status().isOk());
 
             assertThat(funnel.received).hasSize(2);
             CouponRedeemedEvent redeemed = (CouponRedeemedEvent) funnel.received.getLast();
@@ -2692,9 +2682,9 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     .setParameter("startAt", useTime.minusHours(1)).setParameter("endAt", useTime.plusHours(1))
                     .setParameter("storeId", storeId).setParameter("useTime", useTime).executeUpdate();
             entityManager.createNativeQuery("""
-                    INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code, qr_version,
+                    INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code,
                             status, usable_start_at, usable_end_at, created_at, updated_at)
-                    VALUES (:id, :id, 17, :code, 0, 'USED', :startAt, :endAt, :useTime, :useTime)
+                    VALUES (:id, :id, 17, :code, 'USED', :startAt, :endAt, :useTime, :useTime)
                     """).setParameter("id", id).setParameter("code", UUID.randomUUID())
                     .setParameter("startAt", useTime.minusHours(1)).setParameter("endAt", useTime.plusHours(1))
                     .setParameter("useTime", useTime).executeUpdate();
@@ -2907,9 +2897,9 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     .setParameter("start", start).setParameter("end", end).setParameter("issueTime", issueTime)
                     .executeUpdate();
             entityManager.createNativeQuery("""
-                    INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code, qr_version,
+                    INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code,
                             status, usable_start_at, usable_end_at, created_at, updated_at)
-                    VALUES (:id, :id, :memberId, :code, 0, :state, :start, :end, :issueTime, :issueTime)
+                    VALUES (:id, :id, :memberId, :code, :state, :start, :end, :issueTime, :issueTime)
                     """).setParameter("id", id).setParameter("memberId", memberId)
                     .setParameter("code", UUID.randomUUID()).setParameter("state", state)
                     .setParameter("start", start).setParameter("end", end).setParameter("issueTime", issueTime)
@@ -3028,9 +3018,9 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     """, id, id, menuPrice, menuPrice / 2);
             jdbcTemplate.update("""
                     INSERT INTO member_coupon
-                        (member_coupon_id, coupon_event_id, member_id, coupon_code, qr_version, status,
+                        (member_coupon_id, coupon_event_id, member_id, coupon_code, status,
                          usable_start_at, usable_end_at, created_at, updated_at)
-                    VALUES (?, ?, ?, UNHEX(LPAD(HEX(?), 32, '0')), 0, ?,
+                    VALUES (?, ?, ?, UNHEX(LPAD(HEX(?), 32, '0')), ?,
                             '2026-10-09 11:00:00', '2026-10-09 13:00:00',
                             '2026-10-09 11:00:00', '2026-10-09 11:00:00')
                     """, id, id, memberId, id, status);
@@ -3151,11 +3141,11 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     """, NOW.minusHours(1), NOW.plusHours(2), NOW, NOW);
             jdbcTemplate.update("""
                     INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code,
-                            qr_version, qr_token, qr_expires_at, status, usable_start_at, usable_end_at,
+                            status, usable_start_at, usable_end_at,
                             created_at, updated_at)
-                    VALUES (1001, 81, 17, UNHEX('00112233445566778899AABBCCDDEEFF'), 3,
-                            UNHEX('FFEEDDCCBBAA99887766554433221100'), ?, 'ISSUED', ?, ?, ?, ?)
-                    """, NOW.plusMinutes(1), NOW.minusHours(1), NOW.plusHours(2), NOW.minusMinutes(90), NOW);
+                    VALUES (1001, 81, 17, UNHEX('00112233445566778899AABBCCDDEEFF'),
+                            'ISSUED', ?, ?, ?, ?)
+                    """, NOW.minusHours(1), NOW.plusHours(2), NOW.minusMinutes(90), NOW);
             jdbcTemplate.update("""
                     INSERT INTO coupon_daily_limit (member_id, business_date, issued_count, created_at, updated_at)
                     VALUES (17, ?, 1, ?, ?)
@@ -3172,7 +3162,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         }
 
         @Test
-        void 본인_쿠폰의_스냅샷과_한국_시각을_반환하고_내부_식별자와_QR은_노출하지_않는다() throws Exception {
+        void 본인_쿠폰의_스냅샷과_한국_시각을_반환하고_내부_식별자는_노출하지_않는다() throws Exception {
             Map<String, Object> before = findCoupon();
 
             mockMvc.perform(get(PATH).with(user(MEMBER)))
@@ -3188,8 +3178,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                               "usableEndTime":"2026-10-10T14:00:00+09:00","useTime":null,"discountAmount":null
                             }}
                             """))
-                    .andExpect(jsonPath("$.data.eventId").doesNotExist())
-                    .andExpect(jsonPath("$.data.qrToken").doesNotExist());
+                    .andExpect(jsonPath("$.data.eventId").doesNotExist());
 
             assertThat(findCoupon()).usingRecursiveComparison().isEqualTo(before);
         }
@@ -3207,7 +3196,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         }
 
         @Test
-        void 만료를_저장해도_QR과_발급_횟수와_재고와_사용_이력은_유지한다() throws Exception {
+        void 만료를_저장해도_발급_횟수와_재고와_사용_이력은_유지한다() throws Exception {
             setTime(Instant.parse("2026-10-10T05:00:00Z"));
             Map<String, Object> before = findCoupon();
             var limitBefore = jdbcTemplate.queryForList("SELECT * FROM coupon_daily_limit");
@@ -3406,7 +3395,6 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
             }
 
             assertThat(findCoupon().get("status")).isEqualTo("REMOVED");
-            assertThat(findCoupon().get("qr_token")).isNull();
         }
 
         @Nested
@@ -3414,7 +3402,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         class ListMutationQuery {
 
             @Test
-            void 만료_저장은_QR과_발급_횟수와_재고와_사용_이력을_보존한다() throws Exception {
+            void 만료_저장은_발급_횟수와_재고와_사용_이력을_보존한다() throws Exception {
                 setTime(Instant.parse("2026-10-10T05:00:00Z"));
                 Map<String, Object> before = findCoupon();
                 var limit = jdbcTemplate.queryForList("SELECT * FROM coupon_daily_limit");
@@ -3585,11 +3573,11 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     """, NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
             jdbcTemplate.update("""
                     INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code,
-                            qr_version, qr_token, qr_expires_at, status, usable_start_at, usable_end_at,
+                            status, usable_start_at, usable_end_at,
                             created_at, updated_at)
-                    VALUES (1001, 81, 17, UNHEX('00112233445566778899AABBCCDDEEFF'), 3,
-                            UNHEX('FFEEDDCCBBAA99887766554433221100'), ?, 'ISSUED', ?, ?, ?, ?)
-                    """, NOW.plusMinutes(1), NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
+                    VALUES (1001, 81, 17, UNHEX('00112233445566778899AABBCCDDEEFF'),
+                            'ISSUED', ?, ?, ?, ?)
+                    """, NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
             jdbcTemplate.update("""
                     INSERT INTO coupon_daily_limit (member_id, business_date, issued_count, created_at, updated_at)
                     VALUES (17, ?, 1, ?, ?)
@@ -3607,7 +3595,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
 
         @ParameterizedTest
         @EnumSource(value = MemberCouponStatus.class, names = {"ISSUED", "EXPIRED"})
-        void 삭제는_204를_반환하고_발급_횟수를_차감하며_QR을_무효화한다(MemberCouponStatus state)
+        void 삭제는_204를_반환하고_발급_횟수를_차감한다(MemberCouponStatus state)
                 throws Exception {
             jdbcTemplate.update("UPDATE member_coupon SET status = ? WHERE member_coupon_id = 1001", state.name());
             Map<String, Object> before = findCoupon();
@@ -3618,11 +3606,8 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
 
             Map<String, Object> coupon = findCoupon();
             assertThat(coupon.get("status")).isEqualTo("REMOVED");
-            assertThat(coupon.get("qr_version")).isEqualTo(4);
-            assertThat(coupon.get("qr_token")).isNull();
-            assertThat(coupon.get("qr_expires_at")).isNull();
             assertThat(coupon).usingRecursiveComparison()
-                    .ignoringFields("status", "qr_version", "qr_token", "qr_expires_at", "updated_at")
+                    .ignoringFields("status", "updated_at")
                     .isEqualTo(before);
             assertThat(jdbcTemplate.queryForList("SELECT * FROM coupon_inventory"))
                     .usingRecursiveComparison().isEqualTo(inventoryBefore);
@@ -3646,7 +3631,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         }
 
         @Test
-        void 사용_완료_쿠폰은_409를_반환하고_사용_이력과_QR을_변경하지_않는다() throws Exception {
+        void 사용_완료_쿠폰은_409를_반환하고_사용_이력을_변경하지_않는다() throws Exception {
             jdbcTemplate.update("UPDATE member_coupon SET status = 'USED' WHERE member_coupon_id = 1001");
             jdbcTemplate.update("""
                     INSERT INTO coupon_usage_history (member_coupon_id, store_id, discount_amount, created_at, updated_at)
@@ -3720,9 +3705,6 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
 
             Map<String, Object> coupon = findCoupon();
             assertThat(coupon.get("status")).isEqualTo("REMOVED");
-            assertThat(coupon.get("qr_version")).isEqualTo(4);
-            assertThat(coupon.get("qr_token")).isNull();
-            assertThat(coupon.get("qr_expires_at")).isNull();
             assertThat(findIssuedCount()).isEqualTo(1);
         }
 
@@ -3737,8 +3719,8 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     """, NOW.toLocalDate(), NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
             jdbcTemplate.update("""
                     INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code,
-                            qr_version, status, usable_start_at, usable_end_at, created_at, updated_at)
-                    VALUES (1002, 82, 17, UNHEX('11112233445566778899AABBCCDDEEFF'), 0, 'ISSUED', ?, ?, ?, ?)
+                            status, usable_start_at, usable_end_at, created_at, updated_at)
+                    VALUES (1002, 82, 17, UNHEX('11112233445566778899AABBCCDDEEFF'), 'ISSUED', ?, ?, ?, ?)
                     """, NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
 
             deleteConcurrently(1002L,
@@ -3815,7 +3797,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         }
 
         @Test
-        void 쿠폰_저장이_실패하면_횟수_차감과_상태와_QR_변경을_함께_롤백한다() throws Exception {
+        void 쿠폰_저장이_실패하면_횟수_차감과_상태_변경을_함께_롤백한다() throws Exception {
             Map<String, Object> before = findCoupon();
             var limitBefore = jdbcTemplate.queryForList("SELECT * FROM coupon_daily_limit");
             jdbcTemplate.execute("""
@@ -3842,7 +3824,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         }
 
         @Test
-        void 횟수_저장이_실패해도_쿠폰_상태와_QR과_횟수_차감을_함께_롤백한다() throws Exception {
+        void 횟수_저장이_실패해도_쿠폰_상태와_횟수_차감을_함께_롤백한다() throws Exception {
             Map<String, Object> before = findCoupon();
             var limitBefore = jdbcTemplate.queryForList("SELECT * FROM coupon_daily_limit");
             jdbcTemplate.execute("""
@@ -3860,7 +3842,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
             }
         }
 
-        // 삭제 전후의 상태와 QR 정보를 비교할 회원 쿠폰을 DB에서 조회한다.
+        // 삭제 전후의 상태를 비교할 회원 쿠폰을 DB에서 조회한다.
         private Map<String, Object> findCoupon() {
             return jdbcTemplate.queryForMap("SELECT * FROM member_coupon WHERE member_coupon_id = 1001");
         }
@@ -3869,227 +3851,6 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
             return jdbcTemplate.queryForObject(
                     "SELECT issued_count FROM coupon_daily_limit WHERE member_id = 17 AND business_date = ?",
                     Integer.class, NOW.toLocalDate());
-        }
-    }
-
-    @Nested
-    @DisplayName("QR 생성과 갱신")
-    class GenerateQr {
-
-        private static final LocalDateTime NOW = LocalDateTime.of(2026, 10, 10, 12, 0);
-        private static final String QR_PATH = "/v1/coupons/1001:generateQr";
-
-        @BeforeEach
-        void setUp() {
-            CLOCK.set(NOW.atZone(ClockConfig.ZONE).toInstant());
-            jdbcTemplate.update("""
-                    INSERT INTO member (member_id, provider_user_id, nickname, status, created_at, updated_at)
-                    VALUES (17, 'coupon-qr-test', '점심헌터', 'ACTIVE', ?, ?)
-                    """, NOW, NOW);
-            jdbcTemplate.update("""
-                    INSERT INTO coupon_event (coupon_event_id, campaign_id, business_date, issue_quantity,
-                            usable_start_at, usable_end_at, status, store_id, store_name, discount_target_type,
-                            discount_type, discount_value, created_at, updated_at)
-                    VALUES (81, 81, ?, 100, ?, ?, 'ACTIVE', 10, '런치식당', 'ALL', 'AMOUNT', 3000, ?, ?)
-                    """, NOW.toLocalDate(), NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
-            jdbcTemplate.update("""
-                    INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code,
-                            qr_version, qr_token, qr_expires_at, status, usable_start_at, usable_end_at, created_at, updated_at)
-                    VALUES (1001, 81, 17, UNHEX('00112233445566778899AABBCCDDEEFF'), 3,
-                            UNHEX('FFEEDDCCBBAA99887766554433221100'), ?, 'ISSUED', ?, ?, ?, ?)
-                    """, NOW.plusSeconds(30), NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
-            jdbcTemplate.update("""
-                    INSERT INTO coupon_inventory (coupon_event_id, sequence_no, coupon_code, status,
-                            usable_start_at, usable_end_at, created_at, updated_at)
-                    VALUES (81, 1, UNHEX('00112233445566778899AABBCCDDEEFF'), 'ISSUED', ?, ?, ?, ?)
-                    """, NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
-            jdbcTemplate.update("""
-                    INSERT INTO coupon_daily_limit (member_id, business_date, issued_count, created_at, updated_at)
-                    VALUES (17, ?, 1, ?, ?)
-                    """, NOW.toLocalDate(), NOW, NOW);
-        }
-
-        @AfterEach
-        void cleanUp() {
-            jdbcTemplate.update("DELETE FROM member_coupon");
-            jdbcTemplate.update("DELETE FROM coupon_inventory");
-            jdbcTemplate.update("DELETE FROM coupon_daily_limit");
-            jdbcTemplate.update("DELETE FROM coupon_event");
-            jdbcTemplate.update("DELETE FROM member WHERE member_id = 17");
-        }
-
-        @Test
-        void QR_API는_PNG와_60초_만료와_no_store를_반환하고_갱신을_저장한다() throws Exception {
-            jdbcTemplate.update("UPDATE coupon_event SET status = 'PAUSED' WHERE coupon_event_id = 81");
-            var inventoryBefore = jdbcTemplate.queryForList("SELECT * FROM coupon_inventory");
-            var limitBefore = jdbcTemplate.queryForList("SELECT * FROM coupon_daily_limit");
-            var usageBefore = jdbcTemplate.queryForList("SELECT * FROM coupon_usage_history");
-            mockMvc.perform(post(QR_PATH).with(user(MEMBER)))
-                    .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
-                    .andExpect(jsonPath("$.code").value("SUCCESS"))
-                    .andExpect(jsonPath("$.data.qrImageBytes").isNotEmpty())
-                    .andExpect(jsonPath("$.data.expireTime").value("2026-10-10T12:01:00+09:00"));
-            Map<String, Object> first = coupon();
-
-            mockMvc.perform(post(QR_PATH).with(user(MEMBER))).andExpect(status().isOk());
-
-            assertThat(first.get("qr_version")).isEqualTo(4);
-            assertThat(coupon().get("qr_version")).isEqualTo(5);
-            assertThat(coupon().get("qr_token")).isNotEqualTo(first.get("qr_token"));
-            assertThat(jdbcTemplate.queryForList("SELECT * FROM coupon_inventory"))
-                    .usingRecursiveComparison().isEqualTo(inventoryBefore);
-            assertThat(jdbcTemplate.queryForList("SELECT * FROM coupon_daily_limit"))
-                    .usingRecursiveComparison().isEqualTo(limitBefore);
-            assertThat(jdbcTemplate.queryForList("SELECT * FROM coupon_usage_history")).isEqualTo(usageBefore);
-        }
-
-        @Test
-        void 양수가_아닌_QR_생성_쿠폰_ID는_공통_입력_오류로_반환한다() throws Exception {
-            Map<String, Object> before = coupon();
-            mockMvc.perform(post("/v1/coupons/0:generateQr").with(user(MEMBER)))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON-002"));
-            assertThat(coupon()).usingRecursiveComparison().isEqualTo(before);
-        }
-
-        @Test
-        void 인증_없이는_QR을_생성할_수_없다() throws Exception {
-            mockMvc.perform(post(QR_PATH)).andExpect(status().isUnauthorized())
-                    .andExpect(jsonPath("$.code").value("AUTH-005"));
-            assertThat(coupon().get("qr_version")).isEqualTo(3);
-        }
-
-        @Test
-        void 회원_외_역할은_QR을_생성할_수_없다() throws Exception {
-            mockMvc.perform(post(QR_PATH).with(user(new CustomUserDetails(17L, Role.OWNER))))
-                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("AUTH-006"));
-        }
-
-        @Test
-        void 다른_회원의_쿠폰은_접근을_거절한다() throws Exception {
-            mockMvc.perform(post(QR_PATH)
-                            .with(user(new CustomUserDetails(18L, Role.MEMBER))))
-                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("COUPON-011"));
-        }
-
-        @Test
-        void 회원의_현재_DB_상태가_정지면_QR을_변경하지_않는다() throws Exception {
-            jdbcTemplate.update("UPDATE member SET status = 'SUSPENDED', suspended_at = ? WHERE member_id = 17", NOW);
-            Map<String, Object> before = coupon();
-            mockMvc.perform(post(QR_PATH).with(user(MEMBER))).andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.code").value("COUPON-003"));
-            assertThat(coupon()).usingRecursiveComparison().isEqualTo(before);
-        }
-
-        @Test
-        void 이미지_생성이_실패하면_토큰과_버전_교체도_롤백한다() throws Exception {
-            Map<String, Object> before = coupon();
-            doThrow(new IllegalStateException("test image failure")).when(imageEncoder).encode(any(UUID.class));
-            mockMvc.perform(post(QR_PATH).with(user(MEMBER))).andExpect(status().isInternalServerError())
-                    .andExpect(jsonPath("$.code").value("COMMON-001"));
-            assertThat(coupon()).usingRecursiveComparison().isEqualTo(before);
-        }
-
-        @Test
-        void 쿠폰_저장이_실패하면_QR_변경을_롤백한다() throws Exception {
-            Map<String, Object> before = coupon();
-            jdbcTemplate.execute("ALTER TABLE member_coupon ADD CONSTRAINT chk_test_qr_failure CHECK (qr_version <= 3)");
-            try {
-                mockMvc.perform(post(QR_PATH).with(user(MEMBER)))
-                        .andExpect(status().isInternalServerError())
-                        .andExpect(jsonPath("$.code").value("COMMON-001"));
-
-                assertThat(coupon()).usingRecursiveComparison().isEqualTo(before);
-            } finally {
-                jdbcTemplate.execute("ALTER TABLE member_coupon DROP CHECK chk_test_qr_failure");
-            }
-        }
-
-        @Test
-        void 동시_QR_갱신은_직렬화하여_마지막_토큰만_저장한다() throws Exception {
-            CountDownLatch started = new CountDownLatch(1);
-            AtomicReference<Future<MvcResult>> second = new AtomicReference<>();
-            MvcResult last;
-            try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-                new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
-                    couponCommandService.generateQr(17L, 1001L);
-                    second.set(executor.submit(() -> {
-                        started.countDown();
-                        return mockMvc.perform(post(QR_PATH).with(user(MEMBER))).andReturn();
-                    }));
-                    assertBlocked(started, second.get());
-                });
-                last = second.get().get(5, TimeUnit.SECONDS);
-            }
-            Map<String, Object> saved = coupon();
-            ByteBuffer bytes = ByteBuffer.wrap((byte[]) saved.get("qr_token"));
-            UUID token = new UUID(bytes.getLong(), bytes.getLong());
-            assertThat(saved.get("qr_version")).isEqualTo(5);
-            status().isOk().match(last);
-            jsonPath("$.data.qrImageBytes").value(imageEncoder.encode(token)).match(last);
-        }
-
-        @Test
-        void 삭제가_먼저_잠그면_대기하던_QR_갱신은_삭제_후_거절된다() throws Exception {
-            CountDownLatch started = new CountDownLatch(1);
-            AtomicReference<Future<MvcResult>> renewal = new AtomicReference<>();
-            try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-                new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
-                    couponCommandService.deleteCoupon(17L, 1001L);
-                    renewal.set(executor.submit(() -> {
-                        started.countDown();
-                        return mockMvc.perform(post(QR_PATH).with(user(MEMBER))).andReturn();
-                    }));
-                    assertBlocked(started, renewal.get());
-                });
-                assertRenewalRejected(renewal.get());
-            }
-            assertThat(coupon().get("status")).isEqualTo("REMOVED");
-            assertThat(coupon().get("qr_token")).isNull();
-            assertThat(coupon().get("qr_expires_at")).isNull();
-            assertThat(coupon().get("qr_version")).isEqualTo(4);
-        }
-
-        @Test
-        void 잠금을_기다리는_중_사용_시간이_끝나면_잠금_획득_후_거절된다() throws Exception {
-            jdbcTemplate.update("UPDATE member_coupon SET usable_end_at = ?", NOW.plusSeconds(30));
-            CountDownLatch started = new CountDownLatch(1);
-            AtomicReference<Future<MvcResult>> renewal = new AtomicReference<>();
-            try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-                new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
-                    memberCouponRepository.findByIdAndMemberId(1001L, 17L).orElseThrow();
-                    renewal.set(executor.submit(() -> {
-                        started.countDown();
-                        return mockMvc.perform(post(QR_PATH).with(user(MEMBER))).andReturn();
-                    }));
-                    assertBlocked(started, renewal.get());
-                    CLOCK.set(NOW.plusSeconds(30).atZone(ClockConfig.ZONE).toInstant());
-                });
-                assertRenewalRejected(renewal.get());
-            }
-            assertThat(coupon().get("qr_version")).isEqualTo(3);
-        }
-
-        // 별도 스레드의 요청이 시작되었으며 행 잠금 해제까지 대기하는지 검증한다.
-        private void assertBlocked(CountDownLatch started, Future<?> pending) {
-            try {
-                assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
-            } catch (InterruptedException exception) {
-                Thread.currentThread().interrupt();
-                throw new AssertionError(exception);
-            }
-            assertThatThrownBy(() -> pending.get(200, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-        }
-
-        // 잠금 획득 후 사용할 수 없게 된 쿠폰의 QR 갱신이 거절되는지 검증한다.
-        private void assertRenewalRejected(Future<MvcResult> renewal) throws Exception {
-            MvcResult response = renewal.get(5, TimeUnit.SECONDS);
-            status().isConflict().match(response);
-            jsonPath("$.code").value("COUPON-002").match(response);
-        }
-
-        // QR 갱신 전후의 토큰과 버전, 상태를 비교할 회원 쿠폰을 DB에서 조회한다.
-        private Map<String, Object> coupon() {
-            return jdbcTemplate.queryForMap("SELECT * FROM member_coupon WHERE member_coupon_id = 1001");
         }
     }
 
@@ -4125,9 +3886,9 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
             insertInventory(3, "ISSUED");
             jdbcTemplate.update("""
                     INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code,
-                            qr_version, status, usable_start_at, usable_end_at, created_at, updated_at)
-                    VALUES (1001, 501, 17, UNHEX(LPAD('1001', 32, '0')), 0, 'REMOVED', ?, ?, ?, ?),
-                           (1002, 502, 18, UNHEX(LPAD('1002', 32, '0')), 0, 'ISSUED', ?, ?, ?, ?)
+                            status, usable_start_at, usable_end_at, created_at, updated_at)
+                    VALUES (1001, 501, 17, UNHEX(LPAD('1001', 32, '0')), 'REMOVED', ?, ?, ?, ?),
+                           (1002, 502, 18, UNHEX(LPAD('1002', 32, '0')), 'ISSUED', ?, ?, ?, ?)
                     """, NOW, NOW.plusHours(3), NOW, NOW, NOW, NOW.plusHours(3), NOW, NOW);
             jdbcTemplate.update("""
                     INSERT INTO coupon_daily_limit (member_id, business_date, issued_count, created_at, updated_at)
@@ -4341,25 +4102,21 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
     }
 
     @Nested
-    @DisplayName("QR 사용")
-    class Redeem {
+    @DisplayName("쿠폰 핀 사용")
+    class PinRedeem {
 
-        private static final String PATH = "/v1/owner/coupon-usages";
-        private static final UUID TOKEN = UUID.fromString("6c75d5bc-cae3-4eeb-a573-fc3bcb1673a5");
-        private static final LocalDateTime NOW = LocalDateTime.of(2026, 10, 10, 12, 0, 0, 123456789);
-        private static final CustomUserDetails OWNER = new CustomUserDetails(9L, Role.OWNER);
+        private static final String PATH = "/v1/coupons/1001:redeem";
+        private static final String PIN = "0482";
+        private static final LocalDateTime NOW = LocalDateTime.of(2026, 10, 10, 12, 0);
 
         @BeforeEach
         void setUp() {
             CLOCK.set(NOW.atZone(ClockConfig.ZONE).toInstant());
-            when(ownerStatusQuery.findCurrentStatus(9L)).thenReturn(Optional.of(OwnerAccountStatus.ACTIVE));
-            when(stores.canManageStore(9L, 10L)).thenReturn(true);
-            when(stores.findAllById(List.of(10L))).thenReturn(List.of(store(37.5)));
-            when(ownerTokenPolicy.supports(Role.OWNER)).thenReturn(true);
-            when(ownerTokenPolicy.isValid(any(), anyLong(), any(), any(), any())).thenReturn(true);
+            redis.delete("coupon:pinRateLimit:17");
+            when(campaignQueryService.matchesCouponPin(81L, PIN)).thenReturn(true);
             jdbcTemplate.update("""
                     INSERT INTO member (member_id, provider_user_id, nickname, status, created_at, updated_at)
-                    VALUES (17, 'coupon-use-test', '점심헌터', 'ACTIVE', ?, ?)
+                    VALUES (17, 'coupon-pin-test', '점심헌터', 'ACTIVE', ?, ?)
                     """, NOW, NOW);
             jdbcTemplate.update("""
                     INSERT INTO coupon_event (coupon_event_id, campaign_id, business_date, issue_quantity,
@@ -4369,52 +4126,41 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     """, NOW.toLocalDate(), NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
             jdbcTemplate.update("""
                     INSERT INTO member_coupon (member_coupon_id, coupon_event_id, member_id, coupon_code,
-                        qr_version, qr_token, qr_expires_at, status, usable_start_at, usable_end_at, created_at, updated_at)
-                    VALUES (1001, 81, 17, UUID_TO_BIN(UUID()), 3, UUID_TO_BIN(?), ?, 'ISSUED', ?, ?, ?, ?)
-                    """, TOKEN.toString(), NOW.plusSeconds(30), NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
+                        status, usable_start_at, usable_end_at, created_at, updated_at)
+                    VALUES (1001, 81, 17, UUID_TO_BIN(UUID()), 'ISSUED', ?, ?, ?, ?)
+                    """, NOW.minusHours(1), NOW.plusHours(1), NOW, NOW);
         }
 
         @AfterEach
         void cleanUp() {
+            redis.delete("coupon:pinRateLimit:17");
             jdbcTemplate.update("DELETE FROM coupon_usage_history");
             jdbcTemplate.update("DELETE FROM member_coupon");
             jdbcTemplate.update("DELETE FROM coupon_event");
             jdbcTemplate.update("DELETE FROM member WHERE member_id=17");
         }
 
-        @ParameterizedTest
-        @EnumSource(value = CouponEventStatus.class, names = {"PAUSED", "ENDED"})
-        void 캠페인이_중단되거나_끝나도_기존_쿠폰의_QR을_갱신하고_사용한다(CouponEventStatus target) throws Exception {
-            var before = jdbcTemplate.queryForMap("SELECT * FROM member_coupon WHERE member_coupon_id=1001");
-            Object event = target == CouponEventStatus.ENDED
-                    ? new CampaignEndedEvent(81, NOW)
-                    : new CampaignStatusChangedEvent(81, TODAY, false, NOW);
+        @Test
+        void 핀이_맞으면_쿠폰과_이력을_확정하고_사용_이벤트를_발행한다() throws Exception {
+            redeem(PIN).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value("SUCCESS"))
+                    .andExpect(jsonPath("$.data.memberCouponId").value(1001))
+                    .andExpect(jsonPath("$.data.usageHistoryId").isNumber())
+                    .andExpect(jsonPath("$.data.discountAmount").value(3000))
+                    .andExpect(jsonPath("$.data.useTime").value("2026-10-10T12:00:00+09:00"));
 
-            new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> publisher.publishEvent(event));
-
-            assertThat(jdbcTemplate.queryForObject("SELECT status FROM coupon_event WHERE coupon_event_id=81", String.class))
-                    .isEqualTo(target.name());
-            assertThat(jdbcTemplate.queryForMap("SELECT * FROM member_coupon WHERE member_coupon_id=1001"))
-                    .usingRecursiveComparison().isEqualTo(before);
-            mockMvc.perform(get("/v1/coupons/1001").with(user(MEMBER)))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.usable").value(true));
-            mockMvc.perform(post("/v1/coupons/1001:generateQr").with(user(MEMBER)))
-                    .andExpect(status().isOk());
-            CLOCK.set(NOW.plusSeconds(1).atZone(ClockConfig.ZONE).toInstant());
-            String token = jdbcTemplate.queryForObject(
-                    "SELECT BIN_TO_UUID(qr_token) FROM member_coupon WHERE member_coupon_id=1001", String.class);
-            mockMvc.perform(post(PATH).with(user(OWNER)).contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"longitude\":127.0,\"latitude\":37.5,\"qrToken\":\"" + token + "\"}"))
-                    .andExpect(status().isCreated()).andExpect(jsonPath("$.data.discountAmount").value(3000));
             assertThat(state()).isEqualTo("USED");
             assertThat(historyCount()).isEqualTo(1);
+            assertThat(funnel.received).containsExactly(
+                    new CouponRedeemedEvent("coupon-redeemed:1001", NOW, 17, 81, 10, 81, 1001));
         }
 
         @ParameterizedTest
         @CsvSource({"ALL,AMOUNT,3000,3000", "ALL,AMOUNT,3005,3010",
                 "MENU,AMOUNT,9000,4500", "MENU,PERCENT,15,680"})
-        void 실제_HTTP로_가격_없이_세_할인_조합과_JPA_저장_결과를_확인한다(
+        void 실제_HTTP로_할인_조합마다_할인액과_사용_시각을_저장한다(
                 String target, String type, int value, int expected) throws Exception {
+            CLOCK.set(NOW.withNano(123456789).atZone(ClockConfig.ZONE).toInstant());
             if (target.equals("MENU")) {
                 jdbcTemplate.update("""
                         UPDATE coupon_event SET discount_type=?, discount_value=?, discount_target_type='MENU', target_menu_id=701,
@@ -4425,34 +4171,18 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                 jdbcTemplate.update("UPDATE coupon_event SET discount_value=? WHERE coupon_event_id=81", value);
             }
             try (HttpClient client = HttpClient.newHttpClient()) {
-                var response = client.send(httpRequest("POST", PATH, body(), accessToken(Role.OWNER, 9L)), HttpResponse.BodyHandlers.ofString());
-                assertThat(response.statusCode()).isEqualTo(201);
+                var response = client.send(httpRequest("POST", PATH, body(PIN), accessToken(Role.MEMBER, 17L)),
+                        HttpResponse.BodyHandlers.ofString());
+                assertThat(response.statusCode()).isEqualTo(200);
                 var data = objectMapper.readTree(response.body()).path("data");
-                assertThat(data.path("memberCouponId").asLong()).isEqualTo(1001);
-                assertThat(data.path("usageHistoryId").asLong()).isPositive();
                 assertThat(data.path("discountAmount").asInt()).isEqualTo(expected);
                 assertThat(data.path("useTime").asText()).isEqualTo("2026-10-10T12:00:00.123457+09:00");
             }
             assertThat(state()).isEqualTo("USED");
-            assertThat(historyCount()).isEqualTo(1);
-            assertThat(jdbcTemplate.queryForObject("SELECT discount_amount FROM coupon_usage_history", Integer.class)).isEqualTo(expected);
-            assertThat(jdbcTemplate.queryForObject("SELECT created_at FROM coupon_usage_history", LocalDateTime.class))
-                    .isEqualTo(NOW.withNano(123457000));
-            assertThat(jdbcTemplate.queryForObject("SELECT updated_at FROM coupon_usage_history", LocalDateTime.class))
-                    .isEqualTo(NOW.withNano(123457000));
-        }
-
-
-
-        @ParameterizedTest
-        @ValueSource(strings = {"qrToken"})
-        void QR_토큰의_필수값을_검사한다(String field) throws Exception {
-            var request = objectMapper.readTree(body()).deepCopy();
-            ((tools.jackson.databind.node.ObjectNode) request).remove(field);
-            mockMvc.perform(post(PATH).with(user(OWNER)).contentType(MediaType.APPLICATION_JSON)
-                            .content(request.toString()))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON-002"));
-            assertUnchanged();
+            var history = jdbcTemplate.queryForMap("SELECT discount_amount, created_at, updated_at FROM coupon_usage_history");
+            assertThat(history).containsEntry("discount_amount", expected)
+                    .containsEntry("created_at", NOW.withNano(123457000))
+                    .containsEntry("updated_at", NOW.withNano(123457000));
         }
 
         @Test
@@ -4463,98 +4193,128 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
                     .rootCause()
                     .isInstanceOf(SQLException.class)
                     .hasMessageContaining("chk_coupon_event_discount_combination");
-            assertUnchanged();
-        }
-
-        @ParameterizedTest
-        @ValueSource(doubles = {37.501, 38.0, -80.0})
-        void 실제_HTTP로_먼_위치에서도_쿠폰을_사용한다(double latitude) throws Exception {
-            var request = objectMapper.readTree(body());
-            ((tools.jackson.databind.node.ObjectNode) request).put("latitude", latitude);
-            try (HttpClient client = HttpClient.newHttpClient()) {
-                var response = client.send(httpRequest("POST", PATH, request.toString(), accessToken(Role.OWNER, 9L)),
-                        HttpResponse.BodyHandlers.ofString());
-                assertThat(response.statusCode()).isEqualTo(201);
-            }
-            assertThat(state()).isEqualTo("USED");
-            assertThat(historyCount()).isEqualTo(1);
         }
 
         @Test
-        void 좌표_없이_QR_토큰만으로_사용한다() throws Exception {
-            mockMvc.perform(post(PATH).with(user(OWNER)).contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"qrToken\":\"" + TOKEN + "\"}"))
-                    .andExpect(status().isCreated());
+        void 핀이_틀리면_쿠폰이_그대로이고_맞는_핀으로_다시_사용한다() throws Exception {
+            redeem("5678").andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("COUPON-014"));
+            assertUnchanged();
+
+            redeem(PIN).andExpect(status().isOk());
             assertThat(state()).isEqualTo("USED");
+        }
+
+        @Test
+        void 이미_사용한_쿠폰은_핀이_틀려도_사용_완료로_거절한다() throws Exception {
+            redeem(PIN).andExpect(status().isOk());
+
+            redeem("5678").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("COUPON-012"));
             assertThat(historyCount()).isEqualTo(1);
         }
 
         @ParameterizedTest
-        @CsvSource({"inactive,COUPON-013", "permission,COUPON-011"})
-        void 점주_상태와_매장_권한을_검사한다(String condition, String code) throws Exception {
-            switch (condition) {
-                case "inactive" -> when(ownerStatusQuery.findCurrentStatus(9L)).thenReturn(Optional.of(OwnerAccountStatus.SUSPENDED));
-                case "permission" -> when(stores.canManageStore(9L, 10L)).thenReturn(false);
-            }
-            assertResponse(use(), 403, code);
+        @CsvSource(delimiter = '|', value = {
+                "UPDATE member_coupon SET member_id=18 | 403 | COUPON-011",
+                "UPDATE member SET status='SUSPENDED', suspended_at=created_at WHERE member_id=17 | 403 | COUPON-003",
+                "UPDATE member_coupon SET status='EXPIRED' | 409 | COUPON-002",
+                "UPDATE member_coupon SET usable_end_at='2026-10-10 12:00:00' | 409 | COUPON-002"
+        })
+        void 사용할_수_없는_쿠폰을_거절한다(String change, int expectedStatus, String code) throws Exception {
+            jdbcTemplate.update(change);
+
+            redeem(PIN).andExpect(status().is(expectedStatus)).andExpect(jsonPath("$.code").value(code));
+            assertThat(state()).isNotEqualTo("USED");
+            assertThat(historyCount()).isZero();
+        }
+
+        @Test
+        void 캠페인이_없으면_핀_오류가_아니라_서버_오류다() throws Exception {
+            when(campaignQueryService.matchesCouponPin(81L, PIN)).thenThrow(new IllegalStateException("campaign not found"));
+
+            redeem(PIN).andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("COMMON-001"));
+            assertUnchanged();
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"{}", "{\"couponPin\":null}", "{\"couponPin\":\"\"}", "{\"couponPin\":\"482\"}",
+                "{\"couponPin\":\"04821\"}", "{\"couponPin\":\"12a4\"}"})
+        void 핀이_숫자_4자리가_아니면_400이고_횟수를_세지_않는다(String body) throws Exception {
+            mockMvc.perform(post(PATH).with(user(MEMBER)).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON-002"));
+            assertThat(redis.hasKey("coupon:pinRateLimit:17")).isFalse();
             assertUnchanged();
         }
 
         @Test
-        void 만료_QR은_거절하고_사용한_QR의_재요청은_만료_후에도_구분한다() throws Exception {
-            jdbcTemplate.update("UPDATE member_coupon SET qr_expires_at=? WHERE member_coupon_id=1001", NOW.truncatedTo(ChronoUnit.MICROS));
-            assertResponse(use(), 409, "COUPON-010");
-            jdbcTemplate.update("UPDATE member_coupon SET qr_expires_at=? WHERE member_coupon_id=1001", NOW.plusSeconds(30));
-            assertResponse(use(), 201, "SUCCESS");
-            CLOCK.set(NOW.plusDays(1).atZone(ClockConfig.ZONE).toInstant());
-            assertResponse(use(), 409, "COUPON-012");
-            assertThat(historyCount()).isEqualTo(1);
-            assertThat(jdbcTemplate.queryForObject("SELECT BIN_TO_UUID(qr_token) FROM member_coupon", String.class)).isEqualTo(TOKEN.toString());
+        void 여섯번째_요청은_핀이_맞아도_남은_시간과_함께_429다() throws Exception {
+            for (int i = 0; i < 5; i++) {
+                redeem("5678").andExpect(status().isUnprocessableContent());
+            }
+
+            String retryAfter = redeem(PIN).andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.code").value("COUPON-015"))
+                    .andReturn().getResponse().getHeader("Retry-After");
+            assertThat(Long.parseLong(retryAfter)).isBetween(200L, 300L);
+            assertUnchanged();
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = CouponEventStatus.class, names = {"PAUSED", "ENDED"})
+        void 캠페인이_중단되거나_끝나고_점주가_정지돼도_사용한다(CouponEventStatus eventStatus) throws Exception {
+            var before = jdbcTemplate.queryForMap("SELECT * FROM member_coupon WHERE member_coupon_id=1001");
+            Object event = eventStatus == CouponEventStatus.ENDED
+                    ? new CampaignEndedEvent(81, NOW)
+                    : new CampaignStatusChangedEvent(81, TODAY, false, NOW);
+            new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> publisher.publishEvent(event));
+            assertThat(jdbcTemplate.queryForObject("SELECT status FROM coupon_event WHERE coupon_event_id=81", String.class))
+                    .isEqualTo(eventStatus.name());
+            assertThat(jdbcTemplate.queryForMap("SELECT * FROM member_coupon WHERE member_coupon_id=1001"))
+                    .usingRecursiveComparison().isEqualTo(before);
+            mockMvc.perform(get("/v1/coupons/1001").with(user(MEMBER)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.usable").value(true));
+            when(ownerStatusQuery.findCurrentStatus(any())).thenReturn(Optional.of(OwnerAccountStatus.SUSPENDED));
+
+            redeem(PIN).andExpect(status().isOk());
+            assertThat(state()).isEqualTo("USED");
         }
 
         @Test
-        void 같은_QR의_실제_HTTP_동시_요청은_한_건만_성공한다() throws Exception {
+        void 같은_쿠폰의_실제_HTTP_동시_요청은_한_건만_성공한다() throws Exception {
             CountDownLatch start = new CountDownLatch(1);
-            HttpRequest request = httpRequest("POST", PATH, body(), accessToken(Role.OWNER, 9L));
+            HttpRequest request = httpRequest("POST", PATH, body(PIN), accessToken(Role.MEMBER, 17L));
             try (HttpClient client = HttpClient.newHttpClient(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
                 List<Future<HttpResponse<String>>> futures = IntStream.range(0, 3).mapToObj(index -> executor.submit(() -> {
                     assertThat(start.await(5, TimeUnit.SECONDS)).isTrue();
                     return client.send(request, HttpResponse.BodyHandlers.ofString());
                 })).toList();
                 start.countDown();
-                List<Integer> statuses = new ArrayList<>();
+                List<String> codes = new ArrayList<>();
                 for (var future : futures) {
-                    var response = future.get(20, TimeUnit.SECONDS);
-                    statuses.add(response.statusCode());
-                    if (response.statusCode() == 409) {
-                        assertThat(objectMapper.readTree(response.body()).path("code").asText()).isEqualTo("COUPON-012");
-                    }
+                    codes.add(objectMapper.readTree(future.get(20, TimeUnit.SECONDS).body()).path("code").asText());
                 }
-                assertThat(statuses).containsExactlyInAnyOrder(201, 409, 409);
+                assertThat(codes).containsExactlyInAnyOrder("SUCCESS", "COUPON-012", "COUPON-012");
             }
             assertThat(historyCount()).isEqualTo(1);
-            assertThat(funnel.received).hasSize(1).allMatch(event -> event instanceof CouponRedeemedEvent);
+            assertThat(funnel.received).hasSize(1);
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"coupon", "history"})
-        void 쿠폰과_이력의_저장_실패는_함께_롤백한다(String target) throws Exception {
-            String table = target.equals("coupon") ? "member_coupon" : "coupon_usage_history";
-            String condition = target.equals("coupon") ? "status<>'USED'" : "discount_amount=0";
-            jdbcTemplate.execute("ALTER TABLE " + table + " ADD CONSTRAINT chk_usage_failure CHECK (" + condition + ")");
+        @CsvSource({"member_coupon,status<>'USED'", "coupon_usage_history,discount_amount=0"})
+        void 쿠폰이나_이력의_저장이_실패하면_함께_되돌린다(String table, String condition) throws Exception {
+            jdbcTemplate.execute("ALTER TABLE " + table + " ADD CONSTRAINT chk_pin_usage_failure CHECK (" + condition + ")");
             try {
-                assertResponse(use(), 500, "COMMON-001");
+                redeem(PIN).andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("COMMON-001"));
                 assertUnchanged();
                 assertThat(funnel.received).isEmpty();
             } finally {
-                jdbcTemplate.execute("ALTER TABLE " + table + " DROP CHECK chk_usage_failure");
+                jdbcTemplate.execute("ALTER TABLE " + table + " DROP CHECK chk_pin_usage_failure");
             }
         }
 
         @Test
-        void HTTP_사용을_감싼_트랜잭션이_롤백하면_분석_리스너와_사용_결과에_남지_않는다() {
+        void 사용을_감싼_트랜잭션이_롤백하면_분석_리스너와_사용_결과에_남지_않는다() {
             new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
-                assertDoesNotThrow(() -> assertThat(use().getResponse().getStatus()).isEqualTo(201));
+                assertDoesNotThrow(() -> redeem(PIN).andExpect(status().isOk()));
                 assertThat(funnel.received).isEmpty();
                 transaction.setRollbackOnly();
             });
@@ -4563,53 +4323,66 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         }
 
         @Test
-        void 새_QR을_사용한_뒤_잠금을_얻은_이전_QR은_유효하지_않다() throws Exception {
-            CountDownLatch read = new CountDownLatch(1);
-            var real = mockingDetails(memberCouponRepository).getMockCreationSettings().getDefaultAnswer();
-            doAnswer(invocation -> {
-                Object result = real.answer(invocation);
-                read.countDown();
-                return result;
-            }).when(memberCouponRepository).findQrReference(TOKEN);
+        void 토큰이_없으면_401이고_점주면_403이다() throws Exception {
+            mockMvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(body(PIN)))
+                    .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("AUTH-005"));
+            mockMvc.perform(post(PATH).with(user(new CustomUserDetails(9L, Role.OWNER)))
+                            .contentType(MediaType.APPLICATION_JSON).content(body(PIN)))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("AUTH-006"));
+            assertUnchanged();
+        }
+
+        @Test
+        void 삭제가_먼저_잠그면_대기하던_사용_요청은_삭제_후_거절된다() throws Exception {
+            assertRejectedAfterLock(() -> couponCommandService.deleteCoupon(17L, 1001L), () -> { });
+            assertThat(state()).isEqualTo("REMOVED");
+        }
+
+        @Test
+        void 잠금을_기다리는_중_사용_시간이_끝나면_잠금_획득_후_거절된다() throws Exception {
+            assertRejectedAfterLock(() -> memberCouponRepository.findByIdAndMemberId(1001L, 17L).orElseThrow(),
+                    () -> CLOCK.set(NOW.plusHours(1).atZone(ClockConfig.ZONE).toInstant()));
+            assertThat(state()).isEqualTo("ISSUED");
+        }
+
+        @Test
+        void 제거한_QR_생성과_QR_사용_API는_호출할_수_없다() throws Exception {
+            mockMvc.perform(post("/v1/coupons/1001:generateQr").with(user(MEMBER)))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("AUTH-006"));
+            mockMvc.perform(post("/v1/owner/coupon-usages").with(user(new CustomUserDetails(9L, Role.OWNER)))
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"qrToken\":\"" + UUID.randomUUID() + "\"}"))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("AUTH-006"));
+            assertUnchanged();
+        }
+
+        // 다른 트랜잭션이 쿠폰을 잠근 동안 사용 요청이 기다렸다가 사용할 수 없는 쿠폰으로 거절되는지 확인한다.
+        private void assertRejectedAfterLock(Runnable lockCoupon, Runnable whileWaiting) throws Exception {
+            CountDownLatch started = new CountDownLatch(1);
             AtomicReference<Future<MvcResult>> pending = new AtomicReference<>();
-            try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
                 new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
-                    jdbcTemplate.queryForObject("SELECT member_coupon_id FROM member_coupon WHERE member_coupon_id=1001 FOR UPDATE", Long.class);
-                    pending.set(executor.submit(this::use));
-                    assertDoesNotThrow(() -> assertThat(read.await(5, TimeUnit.SECONDS)).isTrue());
-                    assertThatThrownBy(() -> pending.get().get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-                    assertDoesNotThrow(() -> {
-                        mockMvc.perform(post("/v1/coupons/1001:generateQr").with(user(MEMBER))).andExpect(status().isOk());
-                        UUID renewed = memberCouponRepository.findById(1001L).orElseThrow().getQrToken();
-                        CLOCK.set(NOW.plusSeconds(1).atZone(ClockConfig.ZONE).toInstant());
-                        mockMvc.perform(post(PATH).with(user(OWNER)).contentType(MediaType.APPLICATION_JSON)
-                                .content(body().replace(TOKEN.toString(), renewed.toString()))).andExpect(status().isCreated());
-                    });
+                    lockCoupon.run();
+                    pending.set(executor.submit(() -> {
+                        started.countDown();
+                        return redeem(PIN).andReturn();
+                    }));
+                    assertDoesNotThrow(() -> assertThat(started.await(5, TimeUnit.SECONDS)).isTrue());
+                    assertThatThrownBy(() -> pending.get().get(200, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                    whileWaiting.run();
                 });
-                assertResponse(pending.get().get(10, TimeUnit.SECONDS), 409, "COUPON-010");
+                MvcResult response = pending.get().get(5, TimeUnit.SECONDS);
+                status().isConflict().match(response);
+                jsonPath("$.code").value("COUPON-002").match(response);
             }
-            assertThat(historyCount()).isEqualTo(1);
+            assertThat(historyCount()).isZero();
         }
 
-
-
-
-
-        private StoreInfo store(double latitude) {
-            return new StoreInfo(10L, "런치식당", "https://example.test/store.png", latitude, 127.0);
+        private ResultActions redeem(String pin) throws Exception {
+            return mockMvc.perform(post(PATH).with(user(MEMBER)).contentType(MediaType.APPLICATION_JSON).content(body(pin)));
         }
 
-        private String body() {
-            return "{\"longitude\":127.0,\"latitude\":37.5,\"qrToken\":\"" + TOKEN + "\"}";
-        }
-
-        private MvcResult use() throws Exception {
-            return mockMvc.perform(post(PATH).with(user(OWNER)).contentType(MediaType.APPLICATION_JSON).content(body())).andReturn();
-        }
-
-        private void assertResponse(MvcResult result, int status, String code) throws Exception {
-            assertThat(result.getResponse().getStatus()).isEqualTo(status);
-            assertThat(objectMapper.readTree(result.getResponse().getContentAsString()).path("code").asText()).isEqualTo(code);
+        private String body(String pin) {
+            return "{\"couponPin\":\"" + pin + "\"}";
         }
 
         private String state() {
@@ -4625,6 +4398,7 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
             assertThat(historyCount()).isZero();
         }
     }
+
     static class FunnelRecorder {
         final List<Object> received = new java.util.concurrent.CopyOnWriteArrayList<>();
 
@@ -4992,17 +4766,14 @@ public class CouponIntegrationTest extends IntegrationTestSupport {
         @CsvSource({
                 "GET, /v1/owner/campaigns/501/coupons/summary?from=2026-10-17&to=2026-10-17",
                 "GET, /v1/owner/stores/20/coupon-usages?from=2026-10-17&to=2026-10-17",
-                "GET, /v1/owner/stores/20/coupon-usages/daily?from=2026-10-17&to=2026-10-17",
-                "POST, /v1/owner/coupon-usages"
+                "GET, /v1/owner/stores/20/coupon-usages/daily?from=2026-10-17&to=2026-10-17"
         })
         void 실제_HTTP로_미인증과_회원의_점주_API_접근을_차단한다(String method, String path) throws Exception {
-            String body = method.equals("POST")
-                    ? "{\"longitude\":127.0,\"latitude\":37.5,\"qrToken\":\"6c75d5bc-cae3-4eeb-a573-fc3bcb1673a5\"}" : null;
             try (HttpClient client = HttpClient.newHttpClient()) {
-                var anonymous = client.send(httpRequest(method, path, body, null), HttpResponse.BodyHandlers.ofString());
+                var anonymous = client.send(httpRequest(method, path, null, null), HttpResponse.BodyHandlers.ofString());
                 assertThat(anonymous.statusCode()).isEqualTo(401);
                 assertThat(objectMapper.readTree(anonymous.body()).path("code").asText()).isEqualTo("AUTH-005");
-                var member = client.send(httpRequest(method, path, body, accessToken(Role.MEMBER, 17L)),
+                var member = client.send(httpRequest(method, path, null, accessToken(Role.MEMBER, 17L)),
                         HttpResponse.BodyHandlers.ofString());
                 assertThat(member.statusCode()).isEqualTo(403);
                 assertThat(objectMapper.readTree(member.body()).path("code").asText()).isEqualTo("AUTH-006");

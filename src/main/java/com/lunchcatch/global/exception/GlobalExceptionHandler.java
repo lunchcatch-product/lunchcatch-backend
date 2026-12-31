@@ -1,10 +1,12 @@
 package com.lunchcatch.global.exception;
 
 import com.lunchcatch.global.logging.AccessLogSignal;
+import com.lunchcatch.global.logging.FailureLogDetails;
 import com.lunchcatch.global.response.ResponseEnvelope;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -20,6 +22,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.util.List;
 import java.util.stream.Collectors;
 
 /*
@@ -87,31 +90,50 @@ public class GlobalExceptionHandler {
         return toResponse(CommonErrorCode.INVALID_INPUT);
     }
 
-    // 경로 변수와 쿼리 파라미터의 검증 실패
-    @ExceptionHandler({ConstraintViolationException.class, HandlerMethodValidationException.class})
-    public ResponseEntity<ResponseEnvelope<Void>> handleValidation(Exception e) {
-        log.warn("invalid parameter. detail={}", e.getMessage());
+    // 경로 변수와 쿼리 파라미터의 검증 실패다. 메시지에 거절된 값이 들어갈 수 있어 어느 파라미터인지만 남긴다.
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ResponseEnvelope<Void>> handleConstraintViolation(ConstraintViolationException e) {
+        return invalidParameter(e, e.getConstraintViolations().stream()
+                .map(violation -> violation.getRootBeanClass().getSimpleName() + "." + violation.getPropertyPath())
+                .sorted()
+                .toList());
+    }
+
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<ResponseEnvelope<Void>> handleMethodValidation(HandlerMethodValidationException e) {
+        String method = e.getMethod().getDeclaringClass().getSimpleName() + "." + e.getMethod().getName();
+        return invalidParameter(e, e.getParameterValidationResults().stream()
+                .map(result -> method + "." + result.getMethodParameter().getParameterName())
+                .toList());
+    }
+
+    private ResponseEntity<ResponseEnvelope<Void>> invalidParameter(Exception e, List<String> parameters) {
+        log.warn("invalid parameter. exceptionType={} parameters={}", e.getClass().getSimpleName(), parameters);
         return toResponse(CommonErrorCode.INVALID_INPUT);
     }
 
     /*
      * 도메인 엔티티가 자기 불변식을 스스로 지키려고 던지는 방어적 검증 실패다 (예: Category.validateName).
      * @Valid 가 먼저 걸러내는 경로가 대부분이지만, 그걸 우회해 여기까지 오는 경우를 위한 두 번째 방어선이다.
+     * 메시지에 입력값이 들어갈 수 있어 예외 종류와 우리 코드에서 난 위치만 남긴다.
      */
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ResponseEnvelope<Void>> handleIllegalArgument(IllegalArgumentException e) {
-        log.warn("invalid argument. detail={}", e.getMessage());
+        log.warn("invalid argument. exceptionType={} origin={}",
+                e.getClass().getSimpleName(), FailureLogDetails.applicationOrigin(e));
         return toResponse(CommonErrorCode.INVALID_INPUT);
     }
 
     /*
      * 요청을 읽는 단계에서 깨진 것이라 검증까지 가지 못한 경우다.
      * 본문이 JSON 이 아니거나, 타입이 맞지 않거나, 필수 파라미터가 빠졌다.
+     * 이름이 없거나 인코딩이 깨진 파라미터는 톰캣이 InvalidParameterException 으로 알린다.
      */
     @ExceptionHandler({
             HttpMessageNotReadableException.class,
             MethodArgumentTypeMismatchException.class,
-            MissingServletRequestParameterException.class
+            MissingServletRequestParameterException.class,
+            InvalidParameterException.class
     })
     public ResponseEntity<ResponseEnvelope<Void>> handleMalformedRequest(Exception e) {
         // 파싱 예외 메시지에는 로그인 요청의 비밀번호가 포함될 수 있어 예외 종류만 기록한다.

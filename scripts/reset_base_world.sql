@@ -206,6 +206,18 @@ UPDATE payment_reconciliation_outbox SET payment_reconciliation_outbox_id = paym
 SET FOREIGN_KEY_CHECKS = 1;
 
 /*
+ * V15 가 지운 회원 쿠폰의 QR 열을 되돌린다 (#192).
+ * V6 이 다시 돌면서 이 열에 값을 넣고 V15 가 다시 지운다. V15 를 적용하기 전의 DB 에는 열이 있어 건너뛴다.
+ */
+SET @restore_qr = IF((SELECT COUNT(*) FROM information_schema.columns
+                       WHERE table_schema = DATABASE() AND table_name = 'member_coupon' AND column_name = 'qr_token') = 0,
+                     'ALTER TABLE member_coupon ADD COLUMN qr_version INT NOT NULL DEFAULT 0, ADD COLUMN qr_token BINARY(16), ADD COLUMN qr_expires_at DATETIME(6)',
+                     'DO 0');
+PREPARE restore_qr FROM @restore_qr;
+EXECUTE restore_qr;
+DEALLOCATE PREPARE restore_qr;
+
+/*
  * 이력이다. V1 기록은 남긴다.
  * V2 이후는 버전이 낮은 순서로 다시 돌아야 해서 모두 지운다. 버전을 나열하지 않아 새 V 를 더해도 이 줄은 고치지 않는다.
  */

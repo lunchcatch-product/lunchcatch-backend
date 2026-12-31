@@ -15,7 +15,7 @@
 
 | 사용자 | 하는 일                                                             |
 | --- | ---------------------------------------------------------------- |
-| 회원  | 지금 위치 주변의 쿠폰 광고를 피드로 받고, 마음에 드는 가게를 찜하고, 선착순 쿠폰을 받아 가게에서 QR 로 쓴다 |
+| 회원  | 지금 위치 주변의 쿠폰 광고를 피드로 받고, 마음에 드는 가게를 찜하고, 선착순 쿠폰을 받아 가게에서 핀 번호로 쓴다 |
 | 점주  | 가게를 등록하고 쿠폰 캠페인을 만들고, 포인트를 충전해 광고를 집행하고, 노출과 발급 실적을 본다           |
 | 관리자 | 점주의 입점과 사업자 정보를 검수하고, 포인트 정책과 환불을 다룬다           |
 ### 기술 스택
@@ -23,7 +23,7 @@
 | 분류 | 쓰는 것 |
 |---|---|
 | 언어와 빌드 | Java 21 (`eclipse-temurin:21.0.9`), Gradle 8.14.3 (wrapper) |
-| 프레임워크 | Spring Boot 4.0.5, Spring Security, springdoc-openapi 3.0.3 |
+| 프레임워크 | Spring Boot 4.0.11, Spring Security, springdoc-openapi 3.0.3 |
 | 저장소 | MySQL 8.4, Valkey 9.0, Spring Data JPA, QueryDSL, Flyway |
 | 인증과 외부 연동 | JJWT 0.12.7, OAuth2 Client (카카오), 토스페이먼츠, AWS S3, Rekognition |
 | 복원력과 관측 | resilience4j 2.4.0, Micrometer Prometheus, logstash-logback-encoder 8.0 |
@@ -162,7 +162,7 @@ src/main/java/com/lunchcatch/
 ├── analytics/     퍼널 이벤트, 일별 집계, 리포트 (143파일)
 ├── campaign/      캠페인, 포스터 (111파일)
 ├── store/         가게, 입점, 메뉴와 이미지 (114파일)
-├── coupon/        발급 회차, 선착순 발급, QR (88파일)
+├── coupon/        발급 회차, 선착순 발급, 핀 사용 (93파일)
 ├── owner/         점주 계정과 상태 (76파일)
 ├── member/        회원 계정과 프로필 (62파일)
 ├── admin/         관리자 계정 (45파일)
@@ -184,7 +184,7 @@ src/main/java/com/lunchcatch/
 | ------------------ | -------------------------------------------------- | ---------------------- |
 | `campaign`(캠페인)    | 캠페인, 상태 이력, 가게별 대상 인원, 포스터와 검수 결과, 포스터 생성 요청         | @yongmaru789           |
 | `adserving`(광고 서빙) | 당일 광고 후보, serve 기록, 노출 로그, 스와이프 이력, 찜 목록, 피드 필터 | @devjohnpark           |
-| `coupon`(쿠폰)       | 발급 회차, 하루 발급 한도, 발급된 쿠폰(순번, QR, 사용 이력)             | @MinhyeokChoi99        |
+| `coupon`(쿠폰)       | 발급 회차, 하루 발급 한도, 발급된 쿠폰(순번, 사용 이력)                 | @MinhyeokChoi99        |
 | `billing`(정산)      | 포인트 원장, 점주 잔액, 결제와 환불, 그날 예약액, 단가 스냅샷, 노출 차감 판정    | @muzimzz               |
 | `store`(가게)        | 가게, 입점 신청, 사업자 검증, 이미지와 메뉴, 그날의 캠페인 요약             | @gyudongjeong          |
 | `member`(회원)       | 회원 계정, 프로필, 저장 위치, 동의 설정                           | @muzimzz               |

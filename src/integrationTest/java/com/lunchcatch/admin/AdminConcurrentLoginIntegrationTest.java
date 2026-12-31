@@ -224,6 +224,37 @@ class AdminConcurrentLoginIntegrationTest extends AbstractAdminIntegrationTest {
         assertAuthorized(refresh(first));
     }
 
+    // DB 가 멈추면 회전도, 회전이 됐는지 보는 확인도 실패한다. 정상 사용자를 재사용으로 판정하면 안 된다(#218)
+    @Test
+    void DB_회전과_확인이_모두_실패해도_DB가_돌아오면_기존_토큰으로_갱신한다() throws Exception {
+        var first = login();
+        failReissueWhileDatabaseIsDown(first);
+
+        assertAuthorized(refresh(first));
+        assertThat(jdbc.queryForList("select detail from audit_log where admin_id = ?", String.class, adminId))
+                .noneMatch(detail -> detail != null && detail.contains("REUSE_DETECTED"));
+    }
+
+    // 되살린 옛 토큰은 DB 해시가 막고, 재사용으로 확정하지 않아 세션의 RT 를 폐기하지 않는다(#218)
+    @Test
+    void 확인하지_못한_회전이_DB에는_저장됐으면_기존_토큰을_거부하고_세션은_유지한다() throws Exception {
+        var first = login();
+        Long id = sessionId(first);
+        failReissueWhileDatabaseIsDown(first);
+        jdbc.update("update admin_login_session set refresh_token_hash = ? where id = ?",
+                TokenHasher.sha256("committed-" + id), id);
+
+        mvc.perform(client(post(PATH + ":refresh")).cookie(first.refresh()))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("AUTH-003"));
+        assertThat(jdbc.queryForObject("select refresh_revoked from admin_login_session where id = ?", Boolean.class, id)).isFalse();
+    }
+
+    private void failReissueWhileDatabaseIsDown(Browser browser) throws Exception {
+        doThrow(new DataAccessResourceFailureException("db down")).when(admins).findByIdForUpdate(adminId);
+        mvc.perform(client(post(PATH + ":refresh")).cookie(browser.refresh())).andExpect(status().isServiceUnavailable());
+        reset(admins);
+    }
+
     @Autowired private org.springframework.data.redis.core.StringRedisTemplate redis;
 
     private Long sessionId(Browser browser) {

@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockAsyncContext;
@@ -31,7 +32,8 @@ class HttpBodyLoggingFilterTest {
     private static final String SECRET = "secret-value";
     private static final String MASKED = "***REDACTED***";
 
-    private final HttpBodyLoggingFilter filter = new HttpBodyLoggingFilter();
+    private final HttpBodyLoggingFilter filter = new HttpBodyLoggingFilter(
+            SensitiveKeysFixture.fromApplicationYml());
     private LogCapture logs;
 
     @BeforeEach
@@ -128,10 +130,7 @@ class HttpBodyLoggingFilterTest {
         assertThat(filter.shouldNotFilter(request)).isTrue();
     }
 
-    /*
-     * 가려야 하는 키 전체다. 운영 코드의 정규식은 이 목록을 문자열로 들고 있어서
-     * 한 줄이 빠지거나 오타가 나도 컴파일은 통과한다.
-     */
+    // 가려야 하는 키 전체다. 설정에서 키가 빠지거나 오타가 나도 앱은 뜨므로 여기서 잡는다.
     static Stream<String> sensitiveKeys() {
         return Stream.of(
                 "password", "accessToken", "refreshToken", "token", "qrToken", "secret",
@@ -141,7 +140,7 @@ class HttpBodyLoggingFilterTest {
                 "lat", "lng", "latitude", "longitude",
                 "initialPassword", "currentPassword", "newPassword", "representativeName", "fid",
                 "providerUserId", "kakaoUserId", "user_id", "paymentKey",
-                "authorizationCode", "state", "nonce");
+                "authorizationCode", "state", "nonce", "couponPin");
     }
 
     private MockHttpServletRequest post(String contentType, String body) {
@@ -196,11 +195,7 @@ class HttpBodyLoggingFilterTest {
                 .doesNotContain(SECRET);
     }
 
-    /*
-     * 폼 바디도 같은 키 목록을 쓴다.
-     * 폼 형식 요청은 서블릿이 파라미터로 먼저 가져가 바디 캐시가 비는 경우가 있어서,
-     * 키=값 문자열을 text/plain 으로 보내 정규식만 확인한다.
-     */
+    // 폼 형식이 아닌 text/plain 으로 보내도 같은 키로 판정한다.
     @ParameterizedTest
     @MethodSource("sensitiveKeys")
     void 키_등호_값_바디의_민감_키는_값이_가려진다(String key) throws Exception {
@@ -214,6 +209,21 @@ class HttpBodyLoggingFilterTest {
         assertThat(logs.only().getFormattedMessage())
                 .contains("&" + key + "=" + MASKED)
                 .doesNotContain(SECRET);
+    }
+
+    @Test
+    void 숫자로_보낸_쿠폰_핀도_가려진다() throws Exception {
+        // given
+        MockHttpServletRequest request = jsonPost("{\"couponPin\": 1234, \"issueQuantity\": 100}");
+
+        // when
+        run(request, respond(400, "{}"));
+
+        // then
+        assertThat(logs.only().getFormattedMessage())
+                .contains("\"couponPin\":\"" + MASKED + "\"")
+                .contains("\"issueQuantity\":100")
+                .doesNotContain("1234");
     }
 
     @Test
@@ -330,8 +340,8 @@ class HttpBodyLoggingFilterTest {
 
         MockHttpServletResponse response = run(request, respond(400, body));
 
-        assertThat(logs.only().getFormattedMessage()).contains("\"" + key + "\" : \"" + MASKED + "\"", "\"count\":7")
-                .doesNotContain("\"" + key + "\" : " + value);
+        assertThat(logs.only().getFormattedMessage()).contains("\"" + key + "\":\"" + MASKED + "\"", "\"count\":7")
+                .doesNotContain("\"" + key + "\":" + value);
         assertThat(response.getContentAsString()).isEqualTo(body);
         assertThat(request.getContentAsByteArray()).isEqualTo(body.getBytes(StandardCharsets.UTF_8));
     }
@@ -357,8 +367,8 @@ class HttpBodyLoggingFilterTest {
     }
 
     @Test
-    void 긴_숫자_좌표도_길이를_자르기_전에_가린다() throws Exception {
-        String body = "{\"latitude\":" + "123456789".repeat(350) + "}";
+    void 긴_민감_값도_길이를_자르기_전에_가린다() throws Exception {
+        String body = "{\"latitude\":\"" + "123456789".repeat(350) + "\"}";
 
         run(jsonPost(body), respond(400, body));
 
@@ -367,13 +377,37 @@ class HttpBodyLoggingFilterTest {
     }
 
     @Test
-    void 캐시_끝에서_지수_숫자가_잘려도_좌표의_앞부분을_남기지_않는다() throws Exception {
+    void 캐시_끝에서_잘린_JSON은_전체를_가린다() throws Exception {
         String body = "{\"latitude\":" + "1".repeat(8179) + "e+123}";
 
         run(jsonPost(body), respond(400, "{}"));
 
-        assertThat(logs.only().getFormattedMessage()).contains("\"latitude\":\"" + MASKED + "\"")
+        assertThat(logs.only().getFormattedMessage()).contains("reqBody=\"" + HttpBodyMasker.UNPARSEABLE + "\"")
                 .doesNotContain("111111111");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/v1/owner/auth/tokens", "/v1/owner/auth/tokens:refresh", "/v1/owners"})
+    void 점주_로그인과_가입은_DEBUG에서도_본문_없이_상태만_남긴다(String path) throws Exception {
+        logs.level(Level.DEBUG);
+        MockHttpServletRequest request = jsonPost("{\"email\":\"owner\",\"password\":\"" + SECRET + "\"}");
+        request.setRequestURI(path);
+
+        MockHttpServletResponse response = run(request, respond(401, "{\"code\":\"AUTH-001\"}"));
+
+        assertThat(logs.only().getLevel()).isEqualTo(Level.WARN);
+        assertThat(logs.only().getFormattedMessage()).contains("status=401", "reqBody=\"\" resBody=\"\"");
+        assertThat(response.getContentAsString()).isEqualTo("{\"code\":\"AUTH-001\"}");
+    }
+
+    @Test
+    void 점주의_다른_경로는_실패하면_본문을_남긴다() throws Exception {
+        MockHttpServletRequest request = jsonPost("{\"nickname\":\"lunch\"}");
+        request.setRequestURI("/v1/owner/store");
+
+        run(request, respond(400, "{}"));
+
+        assertThat(logs.only().getFormattedMessage()).contains("\"nickname\":\"lunch\"");
     }
 
     // --- 로그 수준과 바디 포함 ------------------------------------------------------

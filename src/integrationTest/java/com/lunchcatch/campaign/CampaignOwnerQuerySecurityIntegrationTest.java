@@ -64,7 +64,8 @@ class CampaignOwnerQuerySecurityIntegrationTest extends AbstractCampaignIntegrat
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
                 .andExpect(jsonPath("$.data.items.length()").value(1))
-                .andExpect(jsonPath("$.data.items[0].campaignId").value(mine.getId().intValue()));
+                .andExpect(jsonPath("$.data.items[0].campaignId").value(mine.getId().intValue()))
+                .andExpect(jsonPath("$.data.items[0].couponPin").doesNotHaveJsonPath());
     }
 
     @Test
@@ -79,6 +80,7 @@ class CampaignOwnerQuerySecurityIntegrationTest extends AbstractCampaignIntegrat
                 .andExpect(jsonPath("$.data.discountTargetType").value("ALL"))
                 .andExpect(jsonPath("$.data.discountType").value("AMOUNT"))
                 .andExpect(jsonPath("$.data.discountValue").value(10))
+                .andExpect(jsonPath("$.data.couponPin").value("0482"))
                 .andExpect(jsonPath("$.data.targetRadius").value(1000))
                 .andExpect(jsonPath("$.data.targetGender").value("ALL"))
                 .andExpect(jsonPath("$.data.targetAgeGroups[0]").value("AGE_20S"))
@@ -155,7 +157,7 @@ class CampaignOwnerQuerySecurityIntegrationTest extends AbstractCampaignIntegrat
         return Campaign.create(
                 ownerId, storeId,
                 DiscountTargetType.ALL, DiscountType.AMOUNT, 10, null,
-                50, LocalTime.of(12, 0), LocalTime.of(13, 30),
+                50, LocalTime.of(12, 0), LocalTime.of(13, 30), "0482",
                 null, null,
                 1000, TargetGender.ALL, List.of(AgeGroup.AGE_20S),
                 null, null, null,

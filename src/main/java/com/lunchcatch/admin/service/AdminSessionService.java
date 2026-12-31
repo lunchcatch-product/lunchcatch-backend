@@ -12,6 +12,7 @@ import com.lunchcatch.auth.opaque.OpaqueTokenGenerator;
 import com.lunchcatch.auth.opaque.RefreshTokenRepository.RefreshTokenData;
 import com.lunchcatch.auth.opaque.RefreshTokenRepository.RotateOutcome;
 import com.lunchcatch.auth.opaque.TokenHasher;
+import com.lunchcatch.global.logging.FailureLogDetails;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
@@ -130,7 +131,7 @@ public class AdminSessionService {
                     && tokens.rollbackRotation(oldHash, TokenHasher.sha256(token), owner.role(), owner.id());
         } catch (RuntimeException recoveryFailure) {
             safeLog("RECOVERY_FAILED", recoveryFailure);
-            compensate(owner, TokenHasher.sha256(token));
+            restoreOrCompensate(owner, oldHash, TokenHasher.sha256(token));
             sessionFailureAudit(owner.id(), "ROTATION_RESULT_UNKNOWN");
             throw unavailable();
         }
@@ -170,6 +171,21 @@ public class AdminSessionService {
             tokens.revokeIfActiveHashMatches(revoked.hash(), revoked.role(), revoked.sessionId());
             return true;
         });
+    }
+
+    /*
+     * DB 에 저장됐는지 모를 때도 옛 토큰을 되살린다. 새 토큰만 지우면 DB 가 돌아온 뒤 다시 부른 정상 사용자를 재사용으로 판정한다(#218).
+     * DB 에 이미 저장됐어도 다음 회전이 DB 해시를 비교해 거절하므로 옛 토큰으로 새 토큰이 나가지 않는다.
+     */
+    private void restoreOrCompensate(RefreshTokenData owner, String oldHash, String newHash) {
+        try {
+            if (tokens.rollbackRotation(oldHash, newHash, owner.role(), owner.id())) { return; }
+        } catch (DataAccessException failure) {
+            log.warn("event=ADMIN_SESSION_FAILED step=ROTATION_RESTORE sessionId={} reason={} exceptionType={} origin={}",
+                    owner.id(), RedisFailureClassifier.causeLabel(failure), failure.getClass().getSimpleName(),
+                    FailureLogDetails.from(failure).origin());
+        }
+        compensate(owner, newHash);
     }
 
     private void compensate(RefreshTokenData owner, String hash) {

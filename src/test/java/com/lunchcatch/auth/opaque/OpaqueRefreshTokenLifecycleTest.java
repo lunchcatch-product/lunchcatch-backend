@@ -348,6 +348,28 @@ class OpaqueRefreshTokenLifecycleTest {
     }
 
     @Test
+    void DB_회전_뒤_확인까지_실패해도_Redis_회전을_롤백한다() {
+        stubUnconfirmedRotation();
+        when(refreshTokenRepository.rollbackRotation(TokenHasher.sha256("old"), TokenHasher.sha256("new"), Role.MEMBER, 1L))
+                .thenReturn(true);
+        OpaqueRefreshTokenLifecycle lifecycle = lifecycle();
+
+        assertThatThrownBy(() -> reissue(lifecycle)).isInstanceOf(com.lunchcatch.auth.exception.AuthException.class);
+        verify(refreshTokenRepository, never()).revokeIfActiveHashMatches(any(), any(), any());
+    }
+
+    @Test
+    void 확인_실패_뒤_롤백이_예외로_끝나면_새_토큰을_폐기한다() {
+        stubUnconfirmedRotation();
+        when(refreshTokenRepository.rollbackRotation(any(), any(), any(), any()))
+                .thenThrow(new QueryTimeoutException("redis down"));
+        OpaqueRefreshTokenLifecycle lifecycle = lifecycle();
+
+        assertThatThrownBy(() -> reissue(lifecycle)).isInstanceOf(com.lunchcatch.auth.exception.AuthException.class);
+        verify(refreshTokenRepository).revokeIfActiveHashMatches(TokenHasher.sha256("new"), Role.MEMBER, 1L);
+    }
+
+    @Test
     void DB_회전의_커넥션_실패_뒤_확인까지_실패하면_저장소_장애다() {
         stubSuccessfulRedisRotation();
         when(backupStore.rotateIfMatches(any(), any(), any(), any(), any()))
@@ -408,6 +430,12 @@ class OpaqueRefreshTokenLifecycleTest {
 
     private RefreshTokenBackup backup(Role role, LocalDateTime now) {
         return new RefreshTokenBackup(1L, role, TokenHasher.sha256("old"), now.plusDays(1));
+    }
+
+    private void stubUnconfirmedRotation() {
+        stubSuccessfulRedisRotation();
+        when(backupStore.rotateIfMatches(any(), any(), any(), any(), any())).thenThrow(new QueryTimeoutException("db down"));
+        when(backupStore.findCurrentHash(1L)).thenThrow(new QueryTimeoutException("db down"));
     }
 
     private void stubRedisDown() {

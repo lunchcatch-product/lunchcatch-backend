@@ -14,7 +14,7 @@ import java.time.OffsetDateTime;
         requiredProperties = {"memberCouponId", "storeId", "storeName", "storeImageUrl", "discountTargetType", "discountType",
                 "discountValue", "targetMenu", "state", "usable", "issueTime", "usableStartTime", "usableEndTime", "useTime", "discountAmount"})
 public record CouponDetailResponse(
-        @Schema(description = "조회·삭제·QR 생성에 사용하는 쿠폰 ID다.", example = "1001")
+        @Schema(description = "조회·삭제·사용에 쓰는 쿠폰 ID다.", example = "1001")
         Long memberCouponId,
         @Schema(description = "쿠폰을 사용할 매장 ID다.", example = "10")
         Long storeId,
@@ -34,7 +34,7 @@ public record CouponDetailResponse(
         @Schema(description = "쿠폰의 현재 상태다.",
                 allowableValues = {"ISSUED", "USED", "EXPIRED"}, example = "ISSUED")
         MemberCouponStatus state,
-        @Schema(description = "미사용이고 사용 가능 시간 안이면 true다. 회원 상태와 QR 유효성은 별도로 검증한다.", example = "true")
+        @Schema(description = "미사용이고 사용 가능 시간 안이면 true다. 회원 상태와 핀은 별도로 검증한다.", example = "true")
         boolean usable,
         @Schema(description = "쿠폰 발급 시각이다.", example = "2026-10-13T11:00:00+09:00")
         OffsetDateTime issueTime,

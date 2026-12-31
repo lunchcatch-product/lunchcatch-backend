@@ -53,4 +53,10 @@ public interface CampaignQueryService {
      * 트랜잭션 없이 부르면 구현이 거부한다(MANDATORY, #876). 없는 캠페인 ID면 빈 값이다.
      */
     Optional<CampaignInfo> findByIdForUpdate(Long campaignId);
+
+    /**
+     * 회원이 쿠폰을 쓸 때 입력한 핀이 그 캠페인의 핀과 같은지 본다. 핀 값은 돌려주지 않는다.
+     * 캠페인 상태는 보지 않는다. 없는 캠페인 ID면 데이터가 어긋난 것이라 예외를 던진다.
+     */
+    boolean matchesCouponPin(Long campaignId, String couponPin);
 }

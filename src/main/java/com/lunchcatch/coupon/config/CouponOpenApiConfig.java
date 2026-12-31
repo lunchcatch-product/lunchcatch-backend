@@ -2,17 +2,14 @@ package com.lunchcatch.coupon.config;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.lunchcatch.coupon.CouponQrImageEncoder;
 import com.lunchcatch.coupon.dto.CouponEventStatusResponse.CannotIssueReason;
 import com.lunchcatch.coupon.dto.CouponEventStatusResponse.EventState;
 import com.lunchcatch.coupon.dto.CouponDetailResponse;
 import com.lunchcatch.coupon.dto.CouponEventStatusResponse;
 import com.lunchcatch.coupon.dto.CouponIssueResponse;
 import com.lunchcatch.coupon.dto.CouponIssuanceLimitResponse;
-import com.lunchcatch.coupon.dto.CouponQrResponse;
 import com.lunchcatch.coupon.dto.CouponSummaryResponse;
 import com.lunchcatch.coupon.dto.CouponUsageHistoryResponse;
-import com.lunchcatch.coupon.dto.CouponUseResponse;
 import com.lunchcatch.coupon.entity.DiscountTargetType;
 import com.lunchcatch.coupon.entity.DiscountType;
 import com.lunchcatch.coupon.entity.MemberCouponStatus;
@@ -25,7 +22,6 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -38,13 +34,10 @@ public class CouponOpenApiConfig {
     private static final String OWNER_COUPON_USAGE = "/v1/owner/stores/{storeId}/coupon-usages";
 
     @Bean
-    OpenApiCustomizer couponResponseDocumentation(CouponQrImageEncoder imageEncoder) {
+    OpenApiCustomizer couponResponseDocumentation() {
         // Swagger가 null 필드를 생략하지 않도록 응답 예시를 JSON 트리로 보존한다.
         ObjectMapper exampleMapper = Json31.mapper().copy().setSerializationInclusion(JsonInclude.Include.ALWAYS);
         CouponDetailResponse coupon = couponExample();
-        ResponseEnvelope<CouponQrResponse> qrExample = ResponseEnvelope.success(new CouponQrResponse(
-                imageEncoder.encode(UUID.fromString("00000000-0000-0000-0000-000000000001")),
-                OffsetDateTime.parse("2026-10-13T12:01:00+09:00")));
         Map<String, ResponseEnvelope<?>> successExamples = Map.of(
                 COUPON_LIST, ResponseEnvelope.success(CursorPageResponse.of(List.of(coupon), null)),
                 COUPON_DETAIL, ResponseEnvelope.success(coupon),
@@ -63,9 +56,6 @@ public class CouponOpenApiConfig {
             successExamples.forEach((path, successExample) -> openApi.getPaths().get(path).getGet()
                     .getResponses().get("200").getContent().values()
                     .forEach(media -> media.setExample(exampleMapper.valueToTree(successExample))));
-            openApi.getPaths().get("/v1/coupons/{memberCouponId}:generateQr").getPost()
-                    .getResponses().get("200").getContent().values()
-                    .forEach(media -> media.setExample(exampleMapper.valueToTree(qrExample)));
             openApi.getPaths().get("/v1/coupon-events:getStatus").getPost()
                     .getRequestBody().getContent().values()
                     .forEach(media -> media.setExample(Map.of("storeIds", List.of(10L, 20L, 30L))));
@@ -76,13 +66,6 @@ public class CouponOpenApiConfig {
             openApi.getPaths().get(COUPON_LIST).getPost().getResponses().get("201").getContent().values()
                     .forEach(media -> media.setExample(exampleMapper.valueToTree(ResponseEnvelope.success(
                             new CouponIssueResponse(1001L, OffsetDateTime.parse("2026-10-15T11:00:00+09:00"))))));
-            openApi.getPaths().get("/v1/owner/coupon-usages").getPost().getRequestBody().getContent().values()
-                    .forEach(media -> media.setExample(Map.of("longitude", 127.0, "latitude", 37.5,
-                            "qrToken", "6c75d5bc-cae3-4eeb-a573-fc3bcb1673a5")));
-            openApi.getPaths().get("/v1/owner/coupon-usages").getPost().getResponses().get("201").getContent().values()
-                    .forEach(media -> media.setExample(exampleMapper.valueToTree(ResponseEnvelope.success(
-                            new CouponUseResponse(1001L, 5001L, 3000,
-                                    OffsetDateTime.parse("2026-09-30T12:30:00+09:00"))))));
         };
     }
 

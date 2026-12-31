@@ -1,6 +1,6 @@
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '4.0.5'
+    id 'org.springframework.boot' version '4.0.11'
     id 'io.spring.dependency-management' version '1.1.7'
     id 'jacoco'
     id 'org.sonarqube' version '7.5.0.8588'
@@ -42,6 +42,13 @@ repositories {
     mavenCentral()
 }
 
+/*
+ * Spring Boot 4.0.11 이 정한 버전에 알려진 취약점이 있어 직접 올린다(#201).
+ * Spring Boot 가 이 버전 이상을 정하면 두 줄을 지운다.
+ */
+ext['httpclient5.version'] = '5.6.4'
+ext['httpcore5.version'] = '5.4.3'
+
 configurations {
     compileOnly.extendsFrom annotationProcessor
 }
@@ -51,17 +58,13 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
 
-    // QR 토큰을 PNG 이미지로 인코딩한다.
-    implementation 'com.google.zxing:core:3.5.4'
-    implementation 'com.google.zxing:javase:3.5.4'
-
     /*
      * 로드 밸런서가 /actuator/health/readiness 를 찌르고 Prometheus 가 /actuator/prometheus 를 긁는다
      *. 이 의존성이 없으면 인스턴스가 healthy 가 되지 않는다.
      */
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
 
-    // 버전은 Boot 4.0.5 의 BOM 이 관리한다.
+    // 버전은 Boot 4.0.11 의 BOM 이 관리한다.
     implementation 'io.micrometer:micrometer-registry-prometheus'
     implementation 'io.micrometer:context-propagation'
     // 에이전트가 열어 둔 트레이스의 ID 를 로그의 trace_id 로 쓴다(#1300). 판은 Boot 가 관리하고 에이전트(2.32.0, API 1.66.0)보다 높지 않아야 한다
@@ -182,7 +185,7 @@ dependencies {
     implementation 'net.logstash.logback:logstash-logback-encoder:8.0'
 
     /*
-     * QueryDSL 버전은 Boot 4.0.5 의 BOM 이 5.1.0 으로 관리한다.
+     * QueryDSL 버전은 Boot 4.0.11 의 BOM 이 5.1.0 으로 관리한다.
      * jakarta 분류자를 빼면 javax.persistence 변형이 걸려 Boot 4 에서 깨진다.
      */
     implementation 'com.querydsl:querydsl-jpa::jakarta'
@@ -226,7 +229,7 @@ dependencies {
     testImplementation 'org.springframework.security:spring-security-test'
     testImplementation 'org.springframework.boot:spring-boot-testcontainers'
     /*
-     * Boot 4.0.5 의 BOM 이 Testcontainers 2.0.4 를 관리한다.
+     * Boot 4.0.11 의 BOM 이 Testcontainers 2.0.5 를 관리한다.
      * 2.x 에서 산출물 이름에 testcontainers- 접두사가 붙었다. 1.x 좌표(junit-jupiter, mysql)는 해석되지 않는다.
      */
     testImplementation 'org.testcontainers:testcontainers-junit-jupiter'

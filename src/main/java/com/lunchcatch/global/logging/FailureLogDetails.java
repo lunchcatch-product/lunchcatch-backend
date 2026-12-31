@@ -2,6 +2,7 @@ package com.lunchcatch.global.logging;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -38,5 +39,14 @@ public record FailureLogDetails(
         String location = root != null && root.getStackTrace().length > 0
                 ? root.getStackTrace()[0].toString() : null;
         return new FailureLogDetails(List.copyOf(types), status, state, errorCode, location);
+    }
+
+    // 예외가 지나온 자리 가운데 우리 코드의 첫 위치다. Enum.valueOf 처럼 라이브러리가 던진 예외도 어디서 불렀는지 알 수 있다.
+    public static String applicationOrigin(Throwable failure) {
+        return Arrays.stream(failure.getStackTrace())
+                .filter(frame -> frame.getClassName().startsWith("com.lunchcatch."))
+                .findFirst()
+                .map(StackTraceElement::toString)
+                .orElseGet(() -> from(failure).origin());
     }
 }

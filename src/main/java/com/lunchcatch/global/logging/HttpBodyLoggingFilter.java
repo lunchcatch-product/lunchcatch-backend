@@ -7,15 +7,12 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.UnaryOperator;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -28,8 +25,7 @@ import org.springframework.web.util.ContentCachingResponseWrapper;
  *
  * - ContentCachingRequestWrapper/ResponseWrapper로 스트림을 감싸서 바디를 다시 읽을 수 있게 만든다
  *   (서블릿 InputStream/OutputStream은 원래 한 번만 읽고 버려짐).
- * - password/token/phone/address류 "키"는 값을 통째로 REDACTED 처리(자유 형식 텍스트라 부분 마스킹이
- *   애매해서), email/전화번호는 키 이름과 무관하게 본문 전체에서 패턴으로 찾아 부분 마스킹(catch-all).
+ * - 무엇을 어떻게 가릴지는 HttpBodyMasker 와 SensitiveKeys 가 정한다.
  * - 정상 응답(2xx/3xx)은 상태코드+소요시간만 INFO로 남기고, 에러 응답(4xx/5xx)만 바디까지 남긴다
  *   (로그 볼륨 관리). DEBUG 레벨이면 정상 응답도 바디까지 남긴다 — logAccess() 참고.
  * - 다만 AccessLogSignal 이 붙은 요청은 4xx/5xx 여도 DEBUG로 내린다 — 선착순의 소진/혼잡처럼
@@ -42,6 +38,7 @@ import org.springframework.web.util.ContentCachingResponseWrapper;
  */
 @Slf4j
 @Component
+@EnableConfigurationProperties(SensitiveKeysProperties.class)
 @Order(Ordered.HIGHEST_PRECEDENCE + 1)
 public class HttpBodyLoggingFilter extends OncePerRequestFilter {
 
@@ -58,6 +55,10 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
             "/v1/admin/admins" // 초기 비밀번호를 포함하므로 요청/응답 본문 로깅 제외
     );
 
+    // 점주 로그인과 가입은 본문에 비밀번호가 있어 상태와 소요 시간만 남긴다.
+    private static final String OWNER_AUTH_PATH_PREFIX = "/v1/owner/auth/";
+    private static final String OWNER_SIGNUP_PATH = "/v1/owners";
+
     // (OBS-3-05) 이 목록에 없는 Content-Type은 캐싱/로깅 대상에서 뺀다. 텍스트 계열이 아닌
     // 요청(이미지 업로드 등 multipart/octet-stream)까지 무조건 ContentCachingRequestWrapper로
     // 감싸면, 4xx 응답에서 바이너리를 UTF-8로 억지로 디코드해 깨진 문자를 그대로 로그에 남기게
@@ -66,63 +67,11 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
             "application/json", "text/", "application/x-www-form-urlencoded"
     );
 
-    /*
-     * "password":"1234" 나 "refreshToken": "eyJ..." 같은 키와 값 쌍의 값을 통째로 가린다.
-     *
-     * 자유 형식 텍스트라 부분 마스킹이 애매한 것들을 함께 넣는다. 전화번호와 주소, 이름이 그렇다.
-     * authorizationCode 와 state, nonce 도 넣는다. 로그인 실패는 흔한 4xx 경로라 이 필드가
-     * 빠지면 WARN 로그에 카카오 인가 코드가 상시 평문으로 남는다. 카카오 sub 는 인증 정책이
-     * 아니라 개인정보 정책이 평문 보관을 막는 값이다.
-     *
-     * 좌표를 넣는 이유는 개인정보 정책이다. 노출 로그와 접속 기록에는 소수점 3자리로 반올림한
-     * 값만 남기기로 했는데, 요청 바디가 그대로 로그에 찍히면 그 정책이 로그 쪽에서 뚫린다.
-     *
-     * 도로명 주소와 위치 별칭을 넣는 이유도 같다. 회원이 저장한 위치는 집이나 회사 같은 실제 장소라
-     * 좌표와 같은 급의 개인정보이고, address 는 키 이름이 정확히 같을 때만 걸려서 roadAddress 는
-     * 따로 적어야 잡힌다. 점주가 가게를 등록할 때 보내는 roadAddress 도 함께 가려지지만, 요청 바디
-     * 로그에서 가게 주소를 못 보는 불편이 회원 위치가 새는 위험보다 작다.
-     *
-     * 관리자 비밀번호 변경 바디의 currentPassword 와 newPassword 는 password 와 키 이름이 정확히
-     * 달라서 따로 적어야 잡힌다. 대표자명과 기기 식별자 fid 도 개인정보라 같이 가린다. 카카오 회원번호
-     * (providerUserId, kakaoUserId, 연결 끊기 웹훅의 user_id)와 결제 키 paymentKey 는 값이 새면
-     * 계정이나 결제 건을 특정할 수 있어 넣는다.
-     *
-     * 사업자등록번호는 증빙 서류와 같은 급으로 다룬다. 닉네임은 넣지 않는다. 본인이 정하는
-     * 공개 표시용 값이라 개인정보로 볼 근거가 약하다.
-     *
-     * 값 부분을 별도 캡처 그룹으로 빼서 PiiMasker.redact() 에 넘긴다. 마스킹 리터럴을 여기
-     * 직접 적으면 표기를 바꿀 때 고칠 곳이 여러 군데로 흩어진다.
-     */
-    private static final Pattern SENSITIVE_JSON_FIELD = Pattern.compile(
-            "(?i)(\"(password|accessToken|refreshToken|token|qrToken|secret|authorization|idToken|clientSecret"
-                    + "|phone|address|roadAddress|locationNickname|name|sub|businessRegistrationNumber|businessNumber"
-                    + "|lat|lng|latitude|longitude"
-                    + "|initialPassword|currentPassword|newPassword|representativeName|fid"
-                    + "|providerUserId|kakaoUserId|user_id|paymentKey"
-                    + "|authorizationCode|state|nonce)\"\\s*:\\s*\")([^\"]*)(\")");
+    private final HttpBodyMasker masker;
 
-    // 숫자 좌표와 캐시 끝에서 잘린 숫자 표현도 가려 요청 검증 실패 로그로 실제 위치가 새지 않게 한다.
-    private static final Pattern SENSITIVE_NUMERIC_COORDINATE = Pattern.compile(
-            "(?i)(\"(?:lat|lng|latitude|longitude)\"\\s*:\\s*)([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[-+]?\\d*)?)(?=\\s*(?:[,}\\]]|$))");
-
-    // (OBS-3-04/SEC-4-02) application/x-www-form-urlencoded 바디("password=1234&token=eyJ...")는
-    // 위 JSON 전용 패턴("key":"value")에 안 걸려서 그대로 새어나갔다 — 로그인 폼 등 form-urlencoded로
-    // 오는 요청의 민감 키도 동일한 키 목록으로 잡아서 "key=" 뒤 값(다음 "&" 전까지) 전체를 REDACTED 처리한다.
-    // SENSITIVE_JSON_FIELD와 같은 키 목록을 쓴다 — 인코딩만 다를 뿐 같은 값이 새면 위험도가 같다.
-    private static final Pattern SENSITIVE_FORM_FIELD = Pattern.compile(
-            "(?i)((?:^|&)(?:password|accessToken|refreshToken|token|qrToken|secret|authorization|idToken|clientSecret"
-                    + "|phone|address|roadAddress|locationNickname|name|sub|businessRegistrationNumber|businessNumber"
-                    + "|lat|lng|latitude|longitude"
-                    + "|initialPassword|currentPassword|newPassword|representativeName|fid"
-                    + "|providerUserId|kakaoUserId|user_id|paymentKey"
-                    + "|authorizationCode|state|nonce)=)([^&]*)");
-
-    // 위 키-값 패턴에 안 걸린 이메일/전화번호도 한 번 더 잡아서 부분 마스킹(키 이름이 다르거나
-    // 문자열 안에 섞여 나오는 경우 대비 catch-all).
-    private static final Pattern EMAIL_PATTERN = Pattern.compile(
-            "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}");
-
-    private static final Pattern PHONE_PATTERN = Pattern.compile("01[016789]-?\\d{3,4}-?\\d{4}");
+    public HttpBodyLoggingFilter(SensitiveKeysProperties sensitiveKeys) {
+        this.masker = new HttpBodyMasker(new SensitiveKeys(sensitiveKeys));
+    }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -276,10 +225,11 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
          * 싣는다. 세는 일은 coupon_issue_results_total 이 더 정확히 한다.
          */
         boolean expected = AccessLogSignal.isExpected(request);
-        boolean needsBody = (status >= 400 && !expected) || log.isDebugEnabled();
+        boolean needsBody = !isOwnerCredentialPath(request.getRequestURI())
+                && ((status >= 400 && !expected) || log.isDebugEnabled());
 
-        String reqBody = needsBody ? maskedBody(request.getContentAsByteArray()) : null;
-        String resBody = needsBody ? maskedBody(response.getContentAsByteArray()) : null;
+        String reqBody = needsBody ? maskedBody(request.getContentAsByteArray(), request.getContentType()) : "";
+        String resBody = needsBody ? maskedBody(response.getContentAsByteArray(), response.getContentType()) : "";
 
         if (expected) {
             if (log.isDebugEnabled()) {
@@ -300,43 +250,18 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
         }
     }
 
-    private String maskedBody(byte[] content) {
+    private boolean isOwnerCredentialPath(String uri) {
+        return uri.startsWith(OWNER_AUTH_PATH_PREFIX) || uri.equals(OWNER_SIGNUP_PATH);
+    }
+
+    private String maskedBody(byte[] content, String contentType) {
         if (content == null || content.length == 0) {
             return "";
         }
         // 먼저 가린 뒤 길이를 제한해야 긴 민감 값의 일부가 로그 앞부분에 남지 않는다.
-        String body = mask(new String(content, StandardCharsets.UTF_8));
+        String body = masker.mask(content, contentType);
         return body.length() > MAX_BODY_LOG_LENGTH
                 ? body.substring(0, MAX_BODY_LOG_LENGTH) + "...(truncated)"
                 : body;
-    }
-
-    private String mask(String body) {
-        if (body.isBlank()) {
-            return body;
-        }
-        // group(3)=값(빈 문자열이면 PiiMasker.redact()가 그대로 통과시킴 — "값이 있는데 가렸다"는
-        // 오해를 방지), group(4)=닫는 따옴표.
-        String masked = SENSITIVE_JSON_FIELD.matcher(body).replaceAll(
-                mr -> mr.group(1) + PiiMasker.redact(mr.group(3)) + mr.group(4));
-        masked = SENSITIVE_NUMERIC_COORDINATE.matcher(masked).replaceAll(
-                mr -> mr.group(1) + "\"" + PiiMasker.redact(mr.group(2)) + "\"");
-        // group(1)="&key=" 또는 "key="(구분자+키+등호), group(2)=값. JSON 패턴과 별개로 폼 인코딩
-        // 바디에도 동일하게 적용 — 두 패턴은 문법이 달라 서로 겹쳐 매치되지 않는다.
-        masked = SENSITIVE_FORM_FIELD.matcher(masked).replaceAll(
-                mr -> mr.group(1) + PiiMasker.redact(mr.group(2)));
-        masked = maskPattern(masked, EMAIL_PATTERN, PiiMasker::maskEmail);
-        masked = maskPattern(masked, PHONE_PATTERN, PiiMasker::maskPhone);
-        return masked;
-    }
-
-    private String maskPattern(String body, Pattern pattern, UnaryOperator<String> masker) {
-        Matcher matcher = pattern.matcher(body);
-        StringBuilder sb = new StringBuilder();
-        while (matcher.find()) {
-            matcher.appendReplacement(sb, Matcher.quoteReplacement(masker.apply(matcher.group())));
-        }
-        matcher.appendTail(sb);
-        return sb.toString();
     }
 }
