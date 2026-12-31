@@ -32,6 +32,9 @@ public class OwnerEmailCodeService {
 
     static final int SEND_LIMIT = 5;
     static final Duration SEND_WINDOW = Duration.ofHours(1);
+    // 이메일을 바꿔 가며 요청해 메일 계정의 하루 발송 한도를 다 쓰지 못하게 IP 마다도 센다.
+    static final int IP_SEND_LIMIT = 10;
+    static final Duration IP_SEND_WINDOW = Duration.ofDays(1);
     static final int MAX_FAILURES = 5;
     static final Duration CODE_TTL = Duration.ofMinutes(5);
     static final Duration VERIFIED_TTL = Duration.ofMinutes(30);
@@ -54,34 +57,32 @@ public class OwnerEmailCodeService {
     }
 
     // 코드를 새로 보내고 확인할 수 있는 남은 초를 돌려준다. 이전 코드는 무효가 된다.
-    public long send(String email) {
+    public long send(String email, String clientIp) {
         if (owners.existsByEmail(email)) {
             throw new OwnerException(OwnerErrorCode.EMAIL_ALREADY_EXISTS);
         }
+        // IP 를 먼저 세어 막힌 IP 가 남의 이메일 횟수를 쓰지 못하게 한다.
+        requireSendAllowed("ip:" + clientIp, IP_SEND_LIMIT, IP_SEND_WINDOW);
         String emailHash = emailHash(email);
-        requireSendAllowed(emailHash);
+        requireSendAllowed("email:" + emailHash, SEND_LIMIT, SEND_WINDOW);
 
         String code = "%06d".formatted(RANDOM.nextInt(1_000_000));
+        mailSender.send(email, "[런치캐치] 이메일 인증코드", """
+                안녕하세요, 런치캐치입니다.
+
+                런치캐치 점주 회원가입을 위해 이메일 주소를 확인하고 있습니다.
+                아래 인증코드를 %2$d분 안에 가입 화면에 입력해 주세요.
+
+                인증코드: %1$s
+
+                직접 요청하지 않았다면 이 메일을 무시해 주세요. 코드를 입력하지 않으면 가입되지 않습니다.
+                문의: lunchcatch@gmail.com
+                """.formatted(code, CODE_TTL.toMinutes()));
+        // 보낸 뒤에 저장해 발송이 실패해도 이전에 받은 코드를 계속 쓸 수 있게 한다.
         requireRedis(() -> {
             codes.save(emailHash, codeHash(email, code), CODE_TTL);
             return null;
         });
-        try {
-            mailSender.send(email, "[런치캐치] 이메일 인증코드", """
-                    안녕하세요, 런치캐치입니다.
-
-                    런치캐치 점주 회원가입을 위해 이메일 주소를 확인하고 있습니다.
-                    아래 인증코드를 %2$d분 안에 가입 화면에 입력해 주세요.
-
-                    인증코드: %1$s
-
-                    직접 요청하지 않았다면 이 메일을 무시해 주세요. 코드를 입력하지 않으면 가입되지 않습니다.
-                    문의: lunchcatch@gmail.com
-                    """.formatted(code, CODE_TTL.toMinutes()));
-        } catch (OwnerException e) {
-            discard(email, code);
-            throw e;
-        }
         return CODE_TTL.toSeconds();
     }
 
@@ -108,9 +109,9 @@ public class OwnerEmailCodeService {
         }
     }
 
-    private void requireSendAllowed(String emailHash) {
+    private void requireSendAllowed(String key, int limit, Duration window) {
         long retryAfterSeconds = requireRedis(() ->
-                codes.countSend(emailHash, SEND_WINDOW) > SEND_LIMIT ? codes.sendWindowSeconds(emailHash) : 0L);
+                codes.countSend(key, window) > limit ? codes.sendWindowSeconds(key) : 0L);
         if (retryAfterSeconds > 0) {
             throw new OwnerLimitExceededException(OwnerErrorCode.EMAIL_CODE_SEND_LIMITED, retryAfterSeconds);
         }

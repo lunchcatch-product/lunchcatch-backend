@@ -27,13 +27,13 @@ public class OwnerEmailCodeRepository {
     private final StringRedisTemplate redis;
 
     // 보낸 횟수를 하나 늘리고 이번을 포함한 횟수를 돌려준다. 창은 첫 요청부터 잰다.
-    public long countSend(String emailHash, Duration window) {
-        return redis.execute(COUNT, List.of(SEND_COUNT_KEY_PREFIX + emailHash), String.valueOf(window.toMillis()));
+    public long countSend(String key, Duration window) {
+        return redis.execute(COUNT, List.of(SEND_COUNT_KEY_PREFIX + key), String.valueOf(window.toMillis()));
     }
 
     // 다시 보낼 수 있을 때까지 남은 초다. 그사이 창이 끝났으면 1 이다.
-    public long sendWindowSeconds(String emailHash) {
-        return Math.max(redis.getExpire(SEND_COUNT_KEY_PREFIX + emailHash, TimeUnit.SECONDS), 1);
+    public long sendWindowSeconds(String key) {
+        return Math.max(redis.getExpire(SEND_COUNT_KEY_PREFIX + key, TimeUnit.SECONDS), 1);
     }
 
     public void save(String emailHash, String codeHash, Duration ttl) {

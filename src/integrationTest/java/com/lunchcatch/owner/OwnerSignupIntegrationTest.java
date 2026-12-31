@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -33,6 +34,7 @@ import org.springframework.test.web.servlet.ResultActions;
 // 인증코드를 받아 확인하고 가입하기까지를 HTTP 로 본다.
 class OwnerSignupIntegrationTest extends AbstractOwnerIntegrationTest {
     @Autowired MockMvc mvc;
+    @Autowired StringRedisTemplate redis;
 
     private final String email = UUID.randomUUID() + "@example.com";
 
@@ -89,6 +91,32 @@ class OwnerSignupIntegrationTest extends AbstractOwnerIntegrationTest {
     }
 
     @Test
+    void 같은_IP는_이메일을_바꿔도_하루_열_번까지만_보낸다() throws Exception {
+        String ip = randomIp();
+        for (int i = 0; i < 10; i++) {
+            // 분당 10회인 IP 제한과 따로 보려고 그 카운터를 비운다.
+            redis.delete("authRateLimit:" + ip);
+            call(":sendEmailCode", "{\"email\":\"" + i + email + "\"}", ip).andExpect(status().isOk());
+        }
+
+        redis.delete("authRateLimit:" + ip);
+        call(":sendEmailCode", "{\"email\":\"" + email + "\"}", ip).andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("OWNER-007"))
+                .andExpect(header().string("Retry-After", matchesPattern("86[34][0-9]{2}")));
+    }
+
+    @Test
+    void 다시_받기가_실패해도_이미_받은_코드로_가입한다() throws Exception {
+        send();
+        String code = sentCode();
+        doThrow(new OwnerException(OwnerErrorCode.EMAIL_CODE_UNAVAILABLE))
+                .when(mailSender).send(anyString(), anyString(), anyString());
+        send().andExpect(status().isServiceUnavailable());
+
+        signup(code).andExpect(status().isCreated());
+    }
+
+    @Test
     void 메일을_보내지_못하면_503이고_그_코드로는_가입되지_않는다() throws Exception {
         doThrow(new OwnerException(OwnerErrorCode.EMAIL_CODE_UNAVAILABLE))
                 .when(mailSender).send(anyString(), anyString(), anyString());
@@ -123,12 +151,20 @@ class OwnerSignupIntegrationTest extends AbstractOwnerIntegrationTest {
 
     // IP 마다 분당 10회 제한에 걸리지 않게 요청마다 IP 를 바꾼다.
     private ResultActions call(String action, String body) throws Exception {
+        return call(action, body, randomIp());
+    }
+
+    private ResultActions call(String action, String body, String ip) throws Exception {
         return mvc.perform(post("/v1/owners" + action).contentType(MediaType.APPLICATION_JSON).content(body)
                 .with(request -> {
-                    request.setRemoteAddr("10.%d.%d.%d".formatted(ThreadLocalRandom.current().nextInt(256),
-                            ThreadLocalRandom.current().nextInt(256), ThreadLocalRandom.current().nextInt(256)));
+                    request.setRemoteAddr(ip);
                     return request;
                 }));
+    }
+
+    private static String randomIp() {
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        return "10.%d.%d.%d".formatted(random.nextInt(256), random.nextInt(256), random.nextInt(256));
     }
 
     private String sentCode() {

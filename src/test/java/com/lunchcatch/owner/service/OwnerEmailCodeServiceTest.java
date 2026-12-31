@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -32,6 +33,7 @@ import org.springframework.data.redis.RedisConnectionFailureException;
 
 class OwnerEmailCodeServiceTest {
     private static final String EMAIL = "Owner@example.com";
+    private static final String IP = "203.0.113.1";
     private static final String EMAIL_HASH = TokenHasher.sha256("owner@example.com");
     private static final RedisConnectionFailureException DOWN = new RedisConnectionFailureException("down");
 
@@ -42,7 +44,7 @@ class OwnerEmailCodeServiceTest {
 
     @Test
     void 메일로_보낸_코드의_해시를_5분_동안_저장한다() {
-        assertThat(service.send(EMAIL)).isEqualTo(300);
+        assertThat(service.send(EMAIL, IP)).isEqualTo(300);
 
         ArgumentCaptor<String> saved = ArgumentCaptor.forClass(String.class);
         verify(codes).save(eq(EMAIL_HASH), saved.capture(), eq(Duration.ofMinutes(5)));
@@ -58,45 +60,64 @@ class OwnerEmailCodeServiceTest {
     void 이미_가입한_이메일이면_횟수를_세지도_보내지도_않는다() {
         when(owners.existsByEmail(EMAIL)).thenReturn(true);
 
-        assertCode("OWNER-001", () -> service.send(EMAIL));
+        assertCode("OWNER-001", () -> service.send(EMAIL, IP));
 
         verifyNoInteractions(codes, mailSender);
     }
 
     @Test
-    void 다섯_번까지_보내고_넘으면_남은_초와_함께_거절한다() {
-        when(codes.countSend(EMAIL_HASH, Duration.ofHours(1))).thenReturn(5L, 6L);
-        when(codes.sendWindowSeconds(EMAIL_HASH)).thenReturn(1234L);
+    void 이메일마다_1시간에_다섯_번까지_보내고_넘으면_남은_초와_함께_거절한다() {
+        when(codes.countSend("email:" + EMAIL_HASH, Duration.ofHours(1))).thenReturn(5L, 6L);
+        when(codes.sendWindowSeconds("email:" + EMAIL_HASH)).thenReturn(1234L);
 
-        assertThatCode(() -> service.send(EMAIL)).doesNotThrowAnyException();
-        assertThatThrownBy(() -> service.send(EMAIL)).isInstanceOfSatisfying(OwnerLimitExceededException.class, e -> {
-            assertThat(e.getErrorCode()).isEqualTo(OwnerErrorCode.EMAIL_CODE_SEND_LIMITED);
-            assertThat(e.getRetryAfterSeconds()).isEqualTo(1234L);
-        });
+        assertThatCode(() -> service.send(EMAIL, IP)).doesNotThrowAnyException();
+        assertLimited(1234L);
     }
 
     @Test
-    void 메일을_보내지_못하면_저장한_코드를_지운다() {
+    void IP마다_하루에_열_번까지_보내고_넘으면_이메일의_횟수를_쓰지_않고_거절한다() {
+        when(codes.countSend("ip:" + IP, Duration.ofDays(1))).thenReturn(10L, 11L);
+        when(codes.sendWindowSeconds("ip:" + IP)).thenReturn(80_000L);
+
+        assertThatCode(() -> service.send(EMAIL, IP)).doesNotThrowAnyException();
+        assertLimited(80_000L);
+
+        verify(codes, times(1)).countSend("email:" + EMAIL_HASH, Duration.ofHours(1));
+        verify(mailSender, times(1)).send(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void 메일을_보내지_못하면_이전에_저장한_코드를_건드리지_않는다() {
         doThrow(new OwnerException(OwnerErrorCode.EMAIL_CODE_UNAVAILABLE))
                 .when(mailSender).send(anyString(), anyString(), anyString());
-        doThrow(DOWN).when(codes).delete(anyString(), anyString());
 
-        assertCode("OWNER-008", () -> service.send(EMAIL));
+        assertCode("OWNER-008", () -> service.send(EMAIL, IP));
 
-        ArgumentCaptor<String> saved = ArgumentCaptor.forClass(String.class);
-        verify(codes).save(eq(EMAIL_HASH), saved.capture(), any());
-        verify(codes).delete(EMAIL_HASH, saved.getValue());
+        verify(codes, never()).save(anyString(), anyString(), any());
+        verify(codes, never()).delete(anyString(), anyString());
     }
 
     @Test
-    void Redis_장애로_횟수를_세거나_저장하지_못하면_메일을_보내지_않는다() {
-        when(codes.countSend(anyString(), any())).thenThrow(DOWN).thenReturn(1L);
+    void 코드를_지우지_못해도_실패시키지_않는다() {
+        doThrow(DOWN).when(codes).delete(anyString(), anyString());
+
+        assertThatCode(() -> service.discard(EMAIL, "012345")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void Redis_장애로_횟수를_세지_못하면_메일을_보내지_않는다() {
+        when(codes.countSend(anyString(), any())).thenThrow(DOWN);
+
+        assertCode("OWNER-008", () -> service.send(EMAIL, IP));
+
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void 메일을_보낸_뒤_코드를_저장하지_못하면_실패로_알린다() {
         doThrow(DOWN).when(codes).save(anyString(), anyString(), any());
 
-        assertCode("OWNER-008", () -> service.send(EMAIL));
-        assertCode("OWNER-008", () -> service.send(EMAIL));
-
-        verify(mailSender, never()).send(anyString(), anyString(), anyString());
+        assertCode("OWNER-008", () -> service.send(EMAIL, IP));
     }
 
     @Test
@@ -114,6 +135,13 @@ class OwnerEmailCodeServiceTest {
     void 해시에_섞을_키가_비어_있으면_만들지_못한다() {
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> new OwnerEmailCodeService(owners, codes, mailSender, ""));
+    }
+
+    private void assertLimited(long retryAfterSeconds) {
+        assertThatThrownBy(() -> service.send(EMAIL, IP)).isInstanceOfSatisfying(OwnerLimitExceededException.class, e -> {
+            assertThat(e.getErrorCode()).isEqualTo(OwnerErrorCode.EMAIL_CODE_SEND_LIMITED);
+            assertThat(e.getRetryAfterSeconds()).isEqualTo(retryAfterSeconds);
+        });
     }
 
     private String sentCode() {

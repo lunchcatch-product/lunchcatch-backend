@@ -32,7 +32,7 @@ class OwnerEmailCodeControllerTest {
 
     @Test
     void 보내기와_확인은_남은_초를_준다() throws Exception {
-        when(service.send(EMAIL)).thenReturn(300L);
+        when(service.send(EMAIL, "127.0.0.1")).thenReturn(300L);
         when(service.verify(EMAIL, "012345")).thenReturn(1800L);
 
         call("send", "{\"email\":\"owner@example.com\"}").andExpect(status().isOk())
@@ -43,7 +43,7 @@ class OwnerEmailCodeControllerTest {
 
     @Test
     void 발송_횟수를_넘으면_남은_초를_Retry_After로_준다() throws Exception {
-        when(service.send(EMAIL)).thenThrow(new OwnerLimitExceededException(OwnerErrorCode.EMAIL_CODE_SEND_LIMITED, 123));
+        when(service.send(EMAIL, "127.0.0.1")).thenThrow(new OwnerLimitExceededException(OwnerErrorCode.EMAIL_CODE_SEND_LIMITED, 123));
 
         call("send", "{\"email\":\"owner@example.com\"}").andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "123"))

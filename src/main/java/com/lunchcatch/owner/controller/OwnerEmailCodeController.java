@@ -1,5 +1,6 @@
 package com.lunchcatch.owner.controller;
 
+import com.lunchcatch.global.http.ClientIpResolver;
 import com.lunchcatch.global.response.ResponseEnvelope;
 import com.lunchcatch.owner.dto.OwnerEmailCodeResponse;
 import com.lunchcatch.owner.dto.OwnerEmailCodeSendRequest;
@@ -7,6 +8,7 @@ import com.lunchcatch.owner.dto.OwnerEmailCodeVerifyRequest;
 import com.lunchcatch.owner.exception.OwnerLimitExceededException;
 import com.lunchcatch.owner.service.OwnerEmailCodeService;
 import io.swagger.v3.oas.annotations.Operation;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -23,8 +25,10 @@ public class OwnerEmailCodeController {
 
     @Operation(summary = "가입용 인증코드 보내기", description = "가입할 이메일로 6자리 인증코드를 보내고 확인할 수 있는 남은 초를 반환합니다.")
     @PostMapping("/v1/owners:sendEmailCode")
-    public ResponseEnvelope<OwnerEmailCodeResponse> send(@Valid @RequestBody OwnerEmailCodeSendRequest request) {
-        return ResponseEnvelope.success(new OwnerEmailCodeResponse(service.send(request.email())));
+    public ResponseEnvelope<OwnerEmailCodeResponse> send(@Valid @RequestBody OwnerEmailCodeSendRequest request,
+                                                         HttpServletRequest http) {
+        return ResponseEnvelope.success(new OwnerEmailCodeResponse(
+                service.send(request.email(), ClientIpResolver.resolve(http))));
     }
 
     @Operation(summary = "가입용 인증코드 확인", description = "인증코드가 맞으면 회원가입을 마칠 수 있는 남은 초를 반환합니다.")
