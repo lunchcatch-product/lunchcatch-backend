@@ -1,0 +1,50 @@
+# 진단 회차(KST 16:50:43 ~ 17:00:43)의 피드 응답을 서버 쪽과 ALB 쪽에서 센 원문이다. 받은 때: 2026-12-25T08:57:38Z
+
+## Prometheus (유지 구간 KST 16:55:43 ~ 17:00:43, time=1798185643 의 [5m] 와 [10m])
+query: sum by (instance_id, status) (increase(http_server_requests_seconds_count{job="app",uri="/v1/feed"}[5m]))
+   i-0129d5ce2719d2ce1 200 273
+   i-0129d5ce2719d2ce1 500 9
+   i-03058267f96e48d97 200 386
+   i-07f22993a9f1b6afa 200 175
+   i-07f22993a9f1b6afa 500 75
+query: sum by (instance_id) (changes(process_start_time_seconds{job="app"}[10m]))
+   i-0129d5ce2719d2ce1  2
+   i-03058267f96e48d97  2
+   i-07f22993a9f1b6afa  2
+
+## CloudWatch AWS/ApplicationELB, LoadBalancer=app/lunchcatch-lt-alb/4b1902021d061230, 1분 합계(시각은 KST)
+RequestCount
+  16:50 20
+  16:51 286
+  16:52 300
+  16:53 300
+  16:54 311
+  16:55 517
+  16:56 580
+  16:57 563
+  16:58 654
+  16:59 527
+  17:00 509
+  17:01 0
+HTTPCode_Target_2XX_Count
+  16:50 20
+  16:51 285
+  16:52 300
+  16:53 300
+  16:54 311
+  16:55 517
+  16:56 508
+  16:57 141
+  16:59 2
+  17:00 20
+HTTPCode_Target_5XX_Count
+  16:57 30
+  16:58 343
+  16:59 209
+  17:00 157
+HTTPCode_ELB_502_Count
+  16:56 72
+  16:57 392
+  16:58 311
+  16:59 316
+  17:00 332
