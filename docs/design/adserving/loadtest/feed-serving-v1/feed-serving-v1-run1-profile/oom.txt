@@ -1,0 +1,19 @@
+# 커널 로그(dmesg -T, UTC)에서 회차 구간(2026-12-25 07:50:43 ~ 08:00:43 UTC, KST 16:50:43 ~ 17:00:43)의 OOM 줄이다
+# 회차의 세 번째 API 서버 i-0129d5ce2719d2ce1 은 08:18:38 UTC 에 오토스케일링이 내려 커널 로그가 없다
+# 받은 때: 2026-12-25T08:57:15Z
+
+## i-07f22993a9f1b6afa
+[Fri Dec 25 07:56:36 2026] http-nio-8080-A invoked oom-killer: gfp_mask=0x140cca(GFP_HIGHUSER_MOVABLE|__GFP_COMP), order=0, oom_score_adj=0
+[Fri Dec 25 07:56:36 2026] Out of memory: Killed process 99390 (java) total-vm:4056132kB, anon-rss:1349548kB, file-rss:1408kB, shmem-rss:0kB, UID:10001 pgtables:3140kB oom_score_adj:0
+[Fri Dec 25 07:58:24 2026] Attach Listener invoked oom-killer: gfp_mask=0x140cca(GFP_HIGHUSER_MOVABLE|__GFP_COMP), order=0, oom_score_adj=0
+[Fri Dec 25 07:58:24 2026] Out of memory: Killed process 107762 (java) total-vm:4092216kB, anon-rss:1373392kB, file-rss:2500kB, shmem-rss:0kB, UID:10001 pgtables:3228kB oom_score_adj:0
+[Fri Dec 25 08:00:17 2026] cadvisor invoked oom-killer: gfp_mask=0x140cca(GFP_HIGHUSER_MOVABLE|__GFP_COMP), order=0, oom_score_adj=0
+[Fri Dec 25 08:00:17 2026] Out of memory: Killed process 109108 (java) total-vm:4110448kB, anon-rss:1392500kB, file-rss:8kB, shmem-rss:0kB, UID:10001 pgtables:3288kB oom_score_adj:0
+
+
+## i-03058267f96e48d97
+[Fri Dec 25 07:57:46 2026] gmain invoked oom-killer: gfp_mask=0x140cca(GFP_HIGHUSER_MOVABLE|__GFP_COMP), order=0, oom_score_adj=0
+[Fri Dec 25 07:57:46 2026] Out of memory: Killed process 4671 (java) total-vm:4088708kB, anon-rss:1431760kB, file-rss:8kB, shmem-rss:0kB, UID:10001 pgtables:3360kB oom_score_adj:0
+[Fri Dec 25 07:59:19 2026] coupon-reservat invoked oom-killer: gfp_mask=0x440dc0(GFP_KERNEL_ACCOUNT|__GFP_ZERO|__GFP_COMP), order=0, oom_score_adj=0
+[Fri Dec 25 07:59:19 2026] Out of memory: Killed process 12735 (java) total-vm:4097068kB, anon-rss:1382984kB, file-rss:1800kB, shmem-rss:0kB, UID:10001 pgtables:3252kB oom_score_adj:0
+

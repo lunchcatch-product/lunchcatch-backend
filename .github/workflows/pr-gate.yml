@@ -39,6 +39,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       build_unaffected: ${{ steps.scope.outputs.build_unaffected }}
+      loadtest_affected: ${{ steps.scope.outputs.loadtest_affected }}
     steps:
       # main 으로 가는 PR 은 develop, release/*, hotfix/* 에서만 받는다 (BLD-2-05).
       # GitHub 의 브랜치 보호에는 base 를 제한하는 항목이 없고 조직 룰셋은 Team 플랜이
@@ -77,7 +78,7 @@ jobs:
           if printf '%s' "$BODY" | grep -qiE '(close[sd]?|fix(e[sd])?|resolve[sd]?)[[:space:]]+([-A-Za-z0-9_.]+/[-A-Za-z0-9_.]+)?#[0-9]+'; then
             echo "이슈를 닫는 키워드가 있다."
           else
-            echo "::error::본문의 '변경 이유' 절에 Closes #<이슈번호> 를 적는다. 기본 브랜치가 develop 이라 그 키워드가 있어야 병합 시점에 이슈가 닫힌다. 본문을 고친 뒤에는 이 검사를 Re-run jobs 로 다시 돌린다. 본문 수정만으로는 다시 돌지 않는다."
+            echo "::error::본문의 '변경 이유' 절에 Closes #<이슈번호> 를 적는다. 기본 브랜치가 develop 이라 그 키워드가 있어야 병합 시점에 이슈가 닫힌다. 본문을 고친 뒤에는 PR 을 닫았다가 다시 열어 이 검사를 새로 돌린다. Re-run jobs 는 PR 을 연 때의 본문을 다시 읽어 통과하지 않는다."
             exit 1
           fi
 
@@ -112,9 +113,16 @@ jobs:
           if [ -z "$files" ]; then
             echo "바뀐 파일이 없다. 전부 돌린다."
             echo "build_unaffected=false" >> "$GITHUB_OUTPUT"
+            echo "loadtest_affected=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           printf '바뀐 파일\n%s\n' "$files"
+          # 광고 서빙 부하 시험의 시드와 공통 스크립트, 시드가 넣는 표를 바꾸면 아래 부하 시험 시드 확인을 돌린다(#182)
+          if printf '%s\n' "$files" | grep -qE '^loadtest/adserving/|^loadtest/lib/|^src/main/resources/db/migration/'; then
+            echo "loadtest_affected=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "loadtest_affected=false" >> "$GITHUB_OUTPUT"
+          fi
           if printf '%s\n' "$files" | grep -qvE '^docs/|\.md$|^\.github/CODEOWNERS$|^\.coderabbit\.yaml$'; then
             echo "빌드에 영향이 있는 파일이 바뀌었다. 전부 돌린다."
             echo "build_unaffected=false" >> "$GITHUB_OUTPUT"
@@ -289,12 +297,65 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # 광고 서빙 부하 시험 시드의 확인이다(#182). 부하 시험 스크립트나 마이그레이션을 바꾼 PR 에서만 단계가 돈다.
+  #
+  # 부하 시험 환경에서 시드를 되돌려 쓰지 못하면 시드를 처음부터 넣어 1시간과 AWS 비용이 든다.
+  # 2026-12-25 에 되돌리기 SQL 의 빈틈과 모르고 바꾼 생성기 해시 때문에 두 번 그랬다. 둘을 AWS 에 가기 전에 여기서 막는다.
+  # 단계를 건너뛰어도 잡은 성공으로 끝나 G-BUILD 가 받는다. 위의 변경 범위 확인과 같은 이유로 paths 로 잡을 끄지 않는다.
+  loadtest:
+    name: 부하 시험 시드 확인
+    needs: pre
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+          MYSQL_DATABASE: lunchcatch
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -pci"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    steps:
+      - name: 체크아웃
+        if: needs.pre.outputs.loadtest_affected == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      # 시드 꼴의 해시는 gen_history.py 의 것이다. 그 파일이 바뀌면 지금 스냅샷을 모두 쓰지 못하고 시드를 처음부터 넣어야 한다.
+      # 모르고 바꾸지 않게 막고, 알고 바꾼 PR 은 본문에 표시를 달아 통과시킨다. 큐에는 PR 본문이 없어 PR 실행이 맡는다
+      - name: 스냅샷을 쓰지 못하게 되는지 확인
+        if: needs.pre.outputs.loadtest_affected == 'true' && github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if git diff --quiet "$BASE_SHA"...HEAD -- loadtest/adserving/gen_history.py; then
+            echo "지난 기록 생성기가 그대로라 지금 스냅샷을 계속 쓴다."
+            exit 0
+          fi
+          if printf '%s' "$BODY" | grep -qF '[스냅샷 다시 만듦]'; then
+            echo "::warning::지난 기록 생성기(gen_history.py)가 바뀌어 지금 스냅샷을 쓰지 못한다. 본문에 표시가 있어 통과시킨다. 다음 시드를 넣은 뒤 run.sh snapshot 으로 새로 만든다."
+            exit 0
+          fi
+          echo "::error::지난 기록 생성기(gen_history.py)가 바뀌어 지금 스냅샷을 모두 쓰지 못하고, 부하 시험 환경이 시드를 처음부터 넣어야 한다(약 1시간). 되돌리는 SQL 이나 회원, 가게, 캠페인을 넣는 부분이면 gen_data.py 로 옮긴다. 알고 바꾼 것이면 본문에 [스냅샷 다시 만듦] 을 적고 PR 을 닫았다가 다시 연다. Re-run jobs 는 PR 을 연 때의 본문을 다시 읽어 통과하지 않는다."
+          exit 1
+
+      - name: 되돌리기 시험
+        if: needs.pre.outputs.loadtest_affected == 'true'
+        env:
+          MYSQL_PWD: ci
+        run: LT_MYSQL='mysql -h127.0.0.1 -P3306 -uroot lunchcatch' bash loadtest/adserving/check_rewind.sh
+
   # 병합을 막는 필수 검사 이름이 G-BUILD 라서 그 이름을 이 잡이 갖는다.
-  # 위 세 잡이 모두 성공했을 때만 통과한다. 하나라도 실패하거나 건너뛰어지면 실패한다.
+  # 위 네 잡이 모두 성공했을 때만 통과한다. 하나라도 실패하거나 건너뛰어지면 실패한다.
   # if: always() 가 없으면 앞선 잡이 실패했을 때 이 잡이 건너뛰어져 필수 검사가 통과로 보일 수 있다.
   build:
     name: G-BUILD
-    needs: [pre, unit, integration]
+    needs: [pre, unit, integration, loadtest]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -304,9 +365,10 @@ jobs:
           PRE: ${{ needs.pre.result }}
           UNIT: ${{ needs.unit.result }}
           INTEGRATION: ${{ needs.integration.result }}
+          LOADTEST: ${{ needs.loadtest.result }}
         run: |
-          echo "사전 확인=$PRE 단위=$UNIT 통합=$INTEGRATION"
-          if [ "$PRE" != "success" ] || [ "$UNIT" != "success" ] || [ "$INTEGRATION" != "success" ]; then
+          echo "사전 확인=$PRE 단위=$UNIT 통합=$INTEGRATION 부하 시험 시드=$LOADTEST"
+          if [ "$PRE" != "success" ] || [ "$UNIT" != "success" ] || [ "$INTEGRATION" != "success" ] || [ "$LOADTEST" != "success" ]; then
             echo "::error::앞선 잡이 모두 성공하지 않았다."
             exit 1
           fi
