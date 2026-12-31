@@ -140,7 +140,7 @@ class HttpBodyLoggingFilterTest {
                 "lat", "lng", "latitude", "longitude",
                 "initialPassword", "currentPassword", "newPassword", "representativeName", "fid",
                 "providerUserId", "kakaoUserId", "user_id", "paymentKey",
-                "authorizationCode", "state", "nonce", "couponPin");
+                "authorizationCode", "state", "nonce", "couponPin", "emailCode");
     }
 
     private MockHttpServletRequest post(String contentType, String body) {

@@ -46,7 +46,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     private static final String KEY_PREFIX = "authRateLimit:";
 
     /*
-     * 소비자별로 로그인과 재발급 둘씩에 점주 아이디 찾기를 더한 일곱이다(docs/api-spec/auth-api-spec.md 의 목록).
+     * 소비자별로 로그인과 재발급 둘씩에 점주 아이디 찾기와 가입용 인증코드 보내기, 확인을 더한 아홉이다(docs/api-spec/auth-api-spec.md 의 목록).
      * 점주 회원가입도 열린 경로이지만 지금은 넣지 않는다. 가입은 사업자 검증이 뒤따라
      * 반복 호출의 이득이 적고, 넣으려면 그 경로의 상한을 따로 정해야 한다.
      * 로그아웃은 Access Token 이 있어야 부를 수 있고 DELETE 라 이 필터의 대상이 아니다.
@@ -54,6 +54,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     private static final Set<String> LIMITED_PATHS = Set.of(
             "/v1/auth/tokens", "/v1/auth/tokens:refresh",
             "/v1/owner/auth/tokens", "/v1/owner/auth/tokens:refresh", "/v1/owners:findEmail",
+            "/v1/owners:sendEmailCode", "/v1/owners:verifyEmailCode",
             "/v1/admin/auth/tokens", "/v1/admin/auth/tokens:refresh");
 
     private static final int LIMIT = 10;

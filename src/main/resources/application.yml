@@ -296,6 +296,7 @@ app:
         - businessNumber
         - businessRegistrationNumber
         - couponPin
+        - emailCode
         - fid
         - kakaoUserId
         - locationNickname

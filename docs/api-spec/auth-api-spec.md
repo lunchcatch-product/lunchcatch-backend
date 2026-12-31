@@ -70,7 +70,7 @@ Set-Cookie: refreshToken=<opaque>; HttpOnly; SameSite=Strict; Path=/v1/auth/; Ma
 
 ## 로그인·재발급 요청 제한
 
-IP별 1분 고정 윈도우에서 인증 요청 10회를 허용한다. 대상 로그인·재발급 경로들과 점주 아이디 찾기(`POST /v1/owners:findEmail`)가 같은 IP 카운터를 공유한다. 초과 시 `429`와 남은 대기 시간(초)의 `Retry-After`를 반환하며 JSON 본문이나 오류 코드는 없다. 캐시 장애로 횟수를 확인하지 못하면 요청을 통과시킨다.
+IP별 1분 고정 윈도우에서 인증 요청 10회를 허용한다. 대상 로그인·재발급 경로들과 점주 아이디 찾기(`POST /v1/owners:findEmail`), 가입용 인증코드 보내기(`POST /v1/owners:sendEmailCode`)와 확인(`POST /v1/owners:verifyEmailCode`)이 같은 IP 카운터를 공유한다. 초과 시 `429`와 남은 대기 시간(초)의 `Retry-After`를 반환하며 JSON 본문이나 오류 코드는 없다. 캐시 장애로 횟수를 확인하지 못하면 요청을 통과시킨다.
 
 ### 계정별 로그인 시도 제한
 
