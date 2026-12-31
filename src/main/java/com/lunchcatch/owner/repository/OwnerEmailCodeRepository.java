@@ -21,7 +21,6 @@ public class OwnerEmailCodeRepository {
     private static final String SEND_COUNT_KEY_PREFIX = "owner:emailCodeSendCount:";
     private static final RedisScript<Long> SAVE = script("scripts/owner/email_code_save.lua");
     private static final RedisScript<Long> VERIFY = script("scripts/owner/email_code_verify.lua");
-    private static final RedisScript<Long> DELETE = script("scripts/owner/email_code_delete.lua");
     private static final RedisScript<Long> REFUND = script("scripts/owner/email_code_send_refund.lua");
     private static final RedisScript<Long> COUNT = script("scripts/auth_rate_limit.lua");
 
@@ -51,8 +50,8 @@ public class OwnerEmailCodeRepository {
                 String.valueOf(maxFailures), String.valueOf(verifiedTtl.toMillis()));
     }
 
-    public void delete(String emailHash, String codeHash) {
-        redis.execute(DELETE, List.of(CODE_KEY_PREFIX + emailHash), codeHash);
+    public void delete(String emailHash) {
+        redis.delete(CODE_KEY_PREFIX + emailHash);
     }
 
     private static RedisScript<Long> script(String path) {

@@ -91,14 +91,12 @@ class OwnerEmailCodeRepositoryIntegrationTest extends AbstractOwnerIntegrationTe
     }
 
     @Test
-    void 지울_때_그사이_새로_저장한_코드는_남긴다() {
-        emailCodes.save(email, "new", TTL);
+    void 지운_코드는_쓸_수_없다() {
+        emailCodes.save(email, "right", TTL);
 
-        emailCodes.delete(email, "old");
-        assertThat(verify("new")).isPositive();
+        emailCodes.delete(email);
 
-        emailCodes.delete(email, "new");
-        assertThat(verify("new")).isEqualTo(NOT_FOUND);
+        assertThat(verify("right")).isEqualTo(NOT_FOUND);
     }
 
     @Test

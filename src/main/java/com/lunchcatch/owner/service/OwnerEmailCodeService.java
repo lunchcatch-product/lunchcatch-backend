@@ -96,9 +96,9 @@ public class OwnerEmailCodeService {
     }
 
     // 다 쓴 코드를 지운다. 지우지 못해도 곧 만료되므로 하던 일을 실패시키지 않는다.
-    public void discard(String email, String code) {
+    public void discard(String email) {
         try {
-            codes.delete(emailHash(email), codeHash(email, code));
+            codes.delete(emailHash(email));
         } catch (DataAccessException e) {
             log.warn("event=OWNER_EMAIL_CODE_DELETE_FAILED reason={} fallback=EXPIRE",
                     RedisFailureClassifier.causeLabel(e), e);

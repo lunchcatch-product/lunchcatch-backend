@@ -150,11 +150,11 @@ spring:
     password: "${MAIL_PASSWORD:}"
     properties:
       mail.smtp:
-        auth: "${MAIL_AUTH:true}"
+        auth: true
         starttls:
           enable: true
           # 암호화하지 못하면 앱 비밀번호가 평문으로 나가므로 보내지 않는다
-          required: "${MAIL_STARTTLS_REQUIRED:true}"
+          required: true
         # 기본값이 무제한이라 반드시 건다. 메일 서버가 멈춰도 요청 스레드를 놓아준다(밀리초)
         connectiontimeout: 3000
         timeout: 5000

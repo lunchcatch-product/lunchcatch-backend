@@ -54,7 +54,7 @@ class OwnerSignupServiceTest {
         assertThat(stored.get().getRefreshTokenHash()).isNull();
         assertThat(stored.get().getRefreshTokenExpiresAt()).isNull();
         assertThat(stored.get().getLastLoginAt()).isNull();
-        verify(emailCodes).discard(request.email(), "012345");
+        verify(emailCodes).discard(request.email());
     }
 
     @Test
@@ -91,6 +91,6 @@ class OwnerSignupServiceTest {
         assertThatThrownBy(() -> service.signup(request)).isSameAs(failure);
         verify(manager).rollback(any());
         // 저장하지 못했으면 같은 코드로 다시 가입할 수 있다.
-        verify(emailCodes, never()).discard(any(), any());
+        verify(emailCodes, never()).discard(any());
     }
 }

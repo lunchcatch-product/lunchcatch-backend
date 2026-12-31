@@ -95,7 +95,7 @@ class OwnerEmailCodeServiceTest {
         assertCode("OWNER-008", () -> service.send(EMAIL, IP));
 
         verify(codes, never()).save(anyString(), anyString(), any());
-        verify(codes, never()).delete(anyString(), anyString());
+        verify(codes, never()).delete(anyString());
         verify(codes).refundSend("ip:" + IP);
     }
 
@@ -120,9 +120,9 @@ class OwnerEmailCodeServiceTest {
 
     @Test
     void 코드를_지우지_못해도_실패시키지_않는다() {
-        doThrow(DOWN).when(codes).delete(anyString(), anyString());
+        doThrow(DOWN).when(codes).delete(anyString());
 
-        assertThatCode(() -> service.discard(EMAIL, "012345")).doesNotThrowAnyException();
+        assertThatCode(() -> service.discard(EMAIL)).doesNotThrowAnyException();
     }
 
     @Test

@@ -50,7 +50,7 @@ public class OwnerSignupService {
             }
             throw e;
         }
-        emailCodeService.discard(request.email(), request.emailCode());
+        emailCodeService.discard(request.email());
 
         return new OwnerSignupResponse(owner.getEmail(), owner.getRole(), owner.getStatus());
     }
