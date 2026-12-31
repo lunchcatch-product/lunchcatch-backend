@@ -16,18 +16,23 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class OwnerSignupService {
     private final OwnerRepository ownerRepository;
+    private final OwnerEmailCodeService emailCodeService;
     private final PasswordEncoder passwordEncoder;
     private final TransactionTemplate transactionTemplate;
 
     public OwnerSignupService(OwnerRepository ownerRepository,
+                              OwnerEmailCodeService emailCodeService,
                               PasswordEncoder passwordEncoder,
                               PlatformTransactionManager transactionManager) {
         this.ownerRepository = ownerRepository;
+        this.emailCodeService = emailCodeService;
         this.passwordEncoder = passwordEncoder;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     public OwnerSignupResponse signup(OwnerSignupRequest request) {
+        // 화면이 확인 API 를 거쳤는지 믿지 않고 다시 확인한다.
+        emailCodeService.verify(request.email(), request.emailCode());
         if (ownerRepository.existsByEmail(request.email())) {
             throw new OwnerException(OwnerErrorCode.EMAIL_ALREADY_EXISTS);
         }
@@ -45,6 +50,7 @@ public class OwnerSignupService {
             }
             throw e;
         }
+        emailCodeService.discard(request.email(), request.emailCode());
 
         return new OwnerSignupResponse(owner.getEmail(), owner.getRole(), owner.getStatus());
     }

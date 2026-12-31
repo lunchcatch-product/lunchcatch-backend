@@ -14,7 +14,7 @@ import org.slf4j.LoggerFactory;
  * 로거 수준을 INFO 로 고정한다. 설정 파일이 없는 테스트에서는 루트가 DEBUG 라서
  * 수준에 따라 달라지는 동작이 환경에 따라 흔들린다.
  */
-final class LogCapture implements AutoCloseable {
+public final class LogCapture implements AutoCloseable {
 
     private final Logger logger;
     private final Level originalLevel;
@@ -28,7 +28,7 @@ final class LogCapture implements AutoCloseable {
         logger.addAppender(appender);
     }
 
-    static LogCapture attach(Class<?> target) {
+    public static LogCapture attach(Class<?> target) {
         return new LogCapture((Logger) LoggerFactory.getLogger(target));
     }
 
@@ -36,7 +36,7 @@ final class LogCapture implements AutoCloseable {
         return appender.list;
     }
 
-    ILoggingEvent only() {
+    public ILoggingEvent only() {
         assertThat(appender.list).hasSize(1);
         return appender.list.get(0);
     }

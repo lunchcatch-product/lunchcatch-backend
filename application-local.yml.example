@@ -44,6 +44,13 @@ spring:
 #   toss:
 #     secret-key: ""
 
+# 점주 가입용 인증코드를 보낼 메일 계정. 비워 두면 인증코드 요청이 503 OWNER-008 로 실패한다.
+# Gmail 은 계정에 2단계 인증을 켠 뒤 만든 앱 비밀번호를 쓴다. 계정 비밀번호는 받지 않는다.
+# 환경변수 MAIL_USERNAME 과 MAIL_PASSWORD 로 넣거나, 위 spring 아래에 다음을 더한다.
+#   mail:
+#     username: ""
+#     password: ""
+
 # JWT 서명 키. 최소 32바이트(HS256 기준) 이상의 랜덤 값이어야 한다.
 #   openssl rand -base64 64
 # jwt:

@@ -420,7 +420,7 @@ owner:
     secret: "${EMAIL_CODE_SECRET:}"
   mail:
     # 보내는 사람의 주소다. 메일 서버의 계정 이름이 주소가 아니면 따로 준다
-    from: "${MAIL_FROM:${MAIL_USERNAME:}}"
+    from: "${MAIL_FROM:${spring.mail.username}}"
 
 kakao:
   issuer: https://kauth.kakao.com

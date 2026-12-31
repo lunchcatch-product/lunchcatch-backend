@@ -8,6 +8,7 @@ import com.lunchcatch.auth.Role;
 import com.lunchcatch.owner.dto.OwnerSignupRequest;
 import com.lunchcatch.owner.entity.Owner;
 import com.lunchcatch.owner.entity.OwnerStatus;
+import com.lunchcatch.owner.exception.OwnerErrorCode;
 import com.lunchcatch.owner.exception.OwnerException;
 import com.lunchcatch.owner.repository.OwnerRepository;
 import java.util.concurrent.atomic.AtomicReference;
@@ -21,15 +22,16 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 
 class OwnerSignupServiceTest {
     private final OwnerRepository repository = mock(OwnerRepository.class);
+    private final OwnerEmailCodeService emailCodes = mock(OwnerEmailCodeService.class);
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
     private final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     private OwnerSignupService service;
-    private final OwnerSignupRequest request = new OwnerSignupRequest("owner@example.com", "password12");
+    private final OwnerSignupRequest request = new OwnerSignupRequest("owner@example.com", "password12", "012345");
 
     @BeforeEach
     void setUp() {
         when(manager.getTransaction(any(TransactionDefinition.class))).thenReturn(new SimpleTransactionStatus());
-        service = new OwnerSignupService(repository, encoder, manager);
+        service = new OwnerSignupService(repository, emailCodes, encoder, manager);
     }
 
     @Test
@@ -52,6 +54,18 @@ class OwnerSignupServiceTest {
         assertThat(stored.get().getRefreshTokenHash()).isNull();
         assertThat(stored.get().getRefreshTokenExpiresAt()).isNull();
         assertThat(stored.get().getLastLoginAt()).isNull();
+        verify(emailCodes).discard(request.email(), "012345");
+    }
+
+    @Test
+    void 인증코드가_맞지_않으면_계정을_만들지_않는다() {
+        when(emailCodes.verify(request.email(), "012345"))
+                .thenThrow(new OwnerException(OwnerErrorCode.EMAIL_CODE_MISMATCHED));
+
+        assertThatThrownBy(() -> service.signup(request)).isInstanceOfSatisfying(OwnerException.class,
+                e -> assertThat(e.getErrorCode().getCode()).isEqualTo("OWNER-005"));
+
+        verifyNoInteractions(repository);
     }
 
     @Test
@@ -76,5 +90,7 @@ class OwnerSignupServiceTest {
         when(repository.saveAndFlush(any())).thenThrow(failure);
         assertThatThrownBy(() -> service.signup(request)).isSameAs(failure);
         verify(manager).rollback(any());
+        // 저장하지 못했으면 같은 코드로 다시 가입할 수 있다.
+        verify(emailCodes, never()).discard(any(), any());
     }
 }

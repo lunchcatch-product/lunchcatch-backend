@@ -1,6 +1,6 @@
 # owner 구조와 동작 설계
 
-점주 회원가입·아이디 찾기·로그인·토큰 재발급·로그아웃·본인 정보 조회·최초 튜토리얼 확인과 가게 등록 진입점을 다룬다.
+점주 이메일 인증·회원가입·아이디 찾기·로그인·토큰 재발급·로그아웃·본인 정보 조회·최초 튜토리얼 확인과 가게 등록 진입점을 다룬다.
 기능별 구현 이슈와 develop에 반영된 코드·테스트를 근거로 작성했다. HTTP별 절차는 [점주 API 설계](owner-api-design.md), 토큰 회전은 [인증 설계](../auth/auth-api-design.md)가 소유한다.
 
 ## 1. 범위
@@ -49,7 +49,10 @@ owner/
 ├── contract/
 │   ├── OwnerAccountStatus.java
 │   └── OwnerStatusQuery.java    다른 도메인에 점주 상태 조회를 공개한다
+├── client/
+│   └── OwnerMailSender.java    SMTP로 메일을 보낸다
 ├── controller/
+│   ├── OwnerEmailCodeController.java
 │   ├── OwnerFindEmailController.java
 │   ├── OwnerLoginController.java
 │   ├── OwnerLogoutController.java
@@ -71,12 +74,13 @@ owner/
 ├── exception/
 │   ├── OwnerErrorCode.java
 │   ├── OwnerException.java
-│   └── OwnerFindEmailLimitedException.java
+│   └── OwnerLimitExceededException.java    남은 초를 Retry-After로 싣는다
 ├── listener/
 │   └── StoreFinalizedListener.java    가게 최종 등록 이벤트를 동기로 받는다
 ├── repository/
 │   ├── OwnerAccessTokenRevocationRepository.java    MySQL의 점주 AT 폐기 순번을 조회한다
 │   ├── OwnerAccessTokenVersionRepository.java    Valkey. 점주 AT 폐기 순번을 관리한다
+│   ├── OwnerEmailCodeRepository.java    Valkey. 가입용 인증코드와 보낸 횟수를 관리한다
 │   ├── OwnerLogoutTokenRepository.java    Valkey. 점주 RT 폐기를 처리한다
 │   ├── OwnerRefreshTokenRepository.java    Valkey. 점주 RT의 소비·재사용 표시를 관리한다
 │   ├── OwnerRepository.java
@@ -85,6 +89,7 @@ owner/
 │   └── OwnerStatusCacheRepository.java    Valkey. 점주 상태 조회 캐시를 관리한다
 └── service/
     ├── OwnerAccessTokenPolicy.java    auth의 AccessTokenValidationPolicy를 구현한다
+    ├── OwnerEmailCodeService.java    가입용 인증코드를 만들어 보내고 확인한다
     ├── OwnerFindEmailLimiter.java    Valkey. 사업자등록번호마다 아이디 찾기 횟수를 센다
     ├── OwnerFindEmailService.java    사업자 정보로 가린 이메일을 찾는다
     ├── OwnerLoginResult.java
@@ -277,7 +282,7 @@ sequenceDiagram
 
 | 흐름          | 한 DB 트랜잭션에 묶는 것 | 트랜잭션 밖·별도 처리 |
 |-------------|---|---|
-| 회원가입        | 계정 저장 | 사전 중복 조회·BCrypt |
+| 회원가입        | 계정 저장 | 인증코드 확인·사전 중복 조회·BCrypt·인증코드 삭제 |
 | 로그인·토큰 재발급 | 점주 행 잠금·상태 재검사·세션 생성 또는 RT 회전 | 비밀번호 비교, 커밋 후 현재 상태 확인과 세션별 Redis 게시·소비 표시 |
 | 로그아웃 | 현재 세션의 폐기 시각 저장 | 커밋 후 해당 세션의 Redis RT·AT 폐기 |
 | 튜토리얼 완료     | 행 잠금·`ACTIVE` 확인·`tutorialViewed` 저장 | 외부 효과 없음 |
@@ -342,6 +347,7 @@ AT 검증은 요청마다 DB 폐기 조회를 추가한다. 내 정보 조회는
 | 로그인·토큰 재발급이 경합하거나 Redis가 실패한다 | 현재 해시·순번을 기준으로 처리한다 | `OwnerLoginServiceTest`, `OwnerTokenRefreshConcurrencyIntegrationTest` |
 | 로그아웃 후 Redis 폐기 키가 없거나 장애다 | DB에서 폐기된 AT를 허용하지 않는다 | `OwnerAccessTokenPolicyTest`, `OwnerLogoutSecurityIntegrationTest` |
 | `ACTIVE` 계정이 튜토리얼 완료를 반복한다 | 상태·토큰을 건드리지 않고 `true`로 수렴한다 | `OwnerTutorialIntegrationTest` |
+| 이메일로 받은 인증코드로 가입한다 | 맞는 코드가 없으면 계정을 만들지 않는다 | `OwnerEmailCodeServiceTest`, `OwnerSignupIntegrationTest` |
 | 사업자등록번호와 대표자명으로 아이디를 찾는다 | 두 값이 모두 맞는 계정의 가린 이메일만 준다 | `OwnerFindEmailServiceTest`, `OwnerFindEmailIntegrationTest` |
 | 가게 확정 중 수신 처리가 실패한다 | 전체 롤백하며 성공 때만 `ACTIVE`로 전환한다 | `StoreCompleteIntegrationTest` |
 | 상태 캐시가 실패하거나 트랜잭션 중 조회한다 | DB 폴백·캐시 우회와 커밋 후 무효화를 지킨다 | `OwnerStatusServiceTest`, `OwnerStatusCacheInvalidationServiceTest` |

@@ -3,7 +3,9 @@ package com.lunchcatch.owner.client;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.spi.ILoggingEvent;
 import com.lunchcatch.owner.exception.OwnerException;
+import com.lunchcatch.owner.service.LogCapture;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -17,13 +19,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 
 // 가짜 SMTP 서버를 띄워 실제로 주고받는 내용을 본다.
-@ExtendWith(OutputCaptureExtension.class)
 class OwnerMailSenderTest {
     private static final String TO = "owner@example.com";
 
@@ -59,12 +57,17 @@ class OwnerMailSenderTest {
     }
 
     @Test
-    void 메일_서버가_거절하면_주소를_뺀_SMTP_코드만_로그에_남긴다(CapturedOutput output) {
+    void 메일_서버가_거절하면_주소를_뺀_SMTP_코드만_로그에_남긴다() {
         rcptReply = "550 5.4.5 Daily limit exceeded for " + TO;
 
-        assertUnavailable();
+        try (LogCapture logs = LogCapture.attach(OwnerMailSender.class)) {
+            assertUnavailable();
 
-        assertThat(output).contains("event=OWNER_MAIL_SEND_FAILED", "smtpCode=550 5.4.5").doesNotContain(TO);
+            ILoggingEvent event = logs.only();
+            assertThat(event.getFormattedMessage())
+                    .contains("event=OWNER_MAIL_SEND_FAILED", "smtpCode=550 5.4.5").doesNotContain(TO);
+            assertThat(event.getThrowableProxy()).isNull();
+        }
     }
 
     @Test
