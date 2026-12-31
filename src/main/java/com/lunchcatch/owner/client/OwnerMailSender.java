@@ -2,6 +2,8 @@ package com.lunchcatch.owner.client;
 
 import com.lunchcatch.owner.exception.OwnerErrorCode;
 import com.lunchcatch.owner.exception.OwnerException;
+import jakarta.mail.internet.InternetAddress;
+import java.io.UnsupportedEncodingException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
@@ -22,9 +24,11 @@ public class OwnerMailSender {
     private final JavaMailSender mailSender;
     private final String from;
 
-    public OwnerMailSender(JavaMailSender mailSender, @Value("${owner.mail.from}") String from) {
+    public OwnerMailSender(JavaMailSender mailSender, @Value("${owner.mail.from}") String from)
+            throws UnsupportedEncodingException {
         this.mailSender = mailSender;
-        this.from = from;
+        // 메일함에 주소 대신 보이는 이름이다. 헤더에 한글을 그대로 쓸 수 없어 인코딩한 문자열로 둔다.
+        this.from = new InternetAddress(from, "런치캐치", "UTF-8").toString();
     }
 
     // 메일 서버가 받을 때까지 기다린다. 받지 않으면 OWNER-008 을 던진다.

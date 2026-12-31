@@ -32,7 +32,7 @@ class OwnerMailSenderTest {
     private volatile boolean silent;
 
     @BeforeEach
-    void setUp() throws IOException {
+    void setUp() throws Exception {
         server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
         Thread.ofVirtual().start(this::serve);
         JavaMailSenderImpl mail = new JavaMailSenderImpl();
@@ -49,11 +49,12 @@ class OwnerMailSenderTest {
     }
 
     @Test
-    void 받는_사람과_본문을_메일_서버로_보낸다() {
+    void 보내는_사람의_이름과_본문을_메일_서버로_보낸다() {
         sender.send(TO, "제목", "code 012345");
 
         assertThat(received.toString()).contains("MAIL FROM:<lunchcatch@example.com>", "RCPT TO:<" + TO + ">",
-                Base64.getEncoder().encodeToString("제목".getBytes(StandardCharsets.UTF_8)), "code 012345");
+                "From: =?UTF-8?B?" + base64("런치캐치") + "?= <lunchcatch@example.com>",
+                base64("제목"), "code 012345");
     }
 
     @Test
@@ -83,6 +84,10 @@ class OwnerMailSenderTest {
         server.close();
 
         assertUnavailable();
+    }
+
+    private static String base64(String text) {
+        return Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
     }
 
     private void assertUnavailable() {

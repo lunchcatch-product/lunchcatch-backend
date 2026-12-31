@@ -68,9 +68,15 @@ public class OwnerEmailCodeService {
         });
         try {
             mailSender.send(email, "[런치캐치] 이메일 인증코드", """
-                    런치캐치 점주 가입 인증코드는 %s 입니다.
+                    안녕하세요, 런치캐치입니다.
 
-                    %d분 안에 가입 화면에 입력해 주세요. 요청하지 않았다면 이 메일을 무시해 주세요.
+                    런치캐치 점주 회원가입을 위해 이메일 주소를 확인하고 있습니다.
+                    아래 인증코드를 %2$d분 안에 가입 화면에 입력해 주세요.
+
+                    인증코드: %1$s
+
+                    직접 요청하지 않았다면 이 메일을 무시해 주세요. 코드를 입력하지 않으면 가입되지 않습니다.
+                    문의: lunchcatch@gmail.com
                     """.formatted(code, CODE_TTL.toMinutes()));
         } catch (OwnerException e) {
             discard(email, code);
