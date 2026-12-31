@@ -27,6 +27,7 @@ class SensitiveDtoFieldTest {
 
     // 가리지 않기로 검토한 이름이다. 이름은 정규화한 모양으로 적는다.
     private static final Map<String, String> REVIEWED = Map.ofEntries(
+            entry("accounts", "아이디 찾기의 가린 이메일과 로그인 가능 여부 목록이다"),
             entry("cards", "피드에 내려 주는 광고 카드 목록이다"),
             entry("cumulative", "누적 금액이고 lat 과 글자만 겹친다"),
             entry("cumulativemembercount", "누적 회원 수다"),

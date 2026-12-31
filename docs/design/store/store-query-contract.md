@@ -179,6 +179,13 @@ StoreQueryIntegrationTest에서 실제 MySQL의 등록 전 가게, 제한 초과
 시간 측정은 워밍업 이후 해당 테스트 환경에서의 결과다.
 
 
+## 사업자 정보로 점주 찾기
+
+`findOwnerIdsByBusinessInfo(String, String)`는 owner의 아이디 찾기가 부른다. 사업자등록번호와 대표자명이 모두 맞는 가게의 점주 ID를 반환한다.
+최종 등록 전 가게도 포함하며 같은 번호로 여러 가게가 등록될 수 있어 목록으로 준다. 맞는 가게가 없으면 빈 목록이고 순서는 보장하지 않는다.
+대표자명의 앞뒤 공백은 무시한다. 두 값이 null이면 NullPointerException을 던지고 번호 형식은 호출자가 검증한다.
+사업자등록번호 인덱스로 가게를 좁힌 뒤 대표자명을 비교한다.
+
 ## 본인 가게 전체 조회 (#427)
 
 `StoreQueryService.findOwnerStore(ownerId)`는 owner가 인증된 점주의 화면 복원을 위해 호출한다.

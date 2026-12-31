@@ -107,6 +107,41 @@ class StoreQueryIntegrationTest extends AbstractStoreIntegrationTest {
     }
 
     @Test
+    void 사업자등록번호와_대표자명이_모두_맞는_점주만_등록_전_가게까지_찾는다() {
+        String number = String.valueOf(ownerId * 10);
+        jdbc.update("update store set business_registration_number = ? where store_id in (?, ?, ?)",
+                number, storeId, otherStoreId, draftStoreId);
+        jdbc.update("update store set representative_name = '홍길동' where store_id = ?", storeId);
+        jdbc.update("update store set representative_name = ' 홍길동 ' where store_id = ?", draftStoreId);
+
+        assertThat(service.findOwnerIdsByBusinessInfo(number, "홍길동"))
+                .containsExactlyInAnyOrder(ownerId, ownerId + 2);
+        assertThat(service.findOwnerIdsByBusinessInfo(number, "홍길")).isEmpty();
+        assertThat(service.findOwnerIdsByBusinessInfo("0000000000", "홍길동")).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"홍길동\t", "\u3000홍길동\u3000"})
+    void 저장된_대표자명_앞뒤의_탭과_전각_공백도_무시한다(String saved) {
+        String number = String.valueOf(5_000_000_000L + ownerId);
+        jdbc.update("update store set business_registration_number = ?, representative_name = ? where store_id = ?",
+                number, saved, storeId);
+
+        assertThat(service.findOwnerIdsByBusinessInfo(number, "홍길동")).containsExactly(ownerId);
+    }
+
+    // U+00A0 은 웹에서 복사한 글자에 붙어 오고 String.strip() 이 지우지 않는다.
+    @ParameterizedTest
+    @ValueSource(strings = {" 홍길동 ", "\u00A0홍길동\u00A0", "\u3000홍길동\t"})
+    void 입력한_대표자명도_저장된_값과_같은_규칙으로_앞뒤_공백을_무시한다(String input) {
+        String number = String.valueOf(5_000_000_000L + ownerId);
+        jdbc.update("update store set business_registration_number = ?, representative_name = '홍길동' where store_id = ?",
+                number, storeId);
+
+        assertThat(service.findOwnerIdsByBusinessInfo(number, input)).containsExactly(ownerId);
+    }
+
+    @Test
     void 일만_건에서_백명_요약은_SQL_한번이며_조회는_일초_이내다() {
         long firstOwner = OWNER_IDS.addAndGet(10000);
         var owners = java.util.stream.LongStream.range(firstOwner, firstOwner + 10000).boxed().toList();
