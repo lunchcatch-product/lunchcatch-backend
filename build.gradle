@@ -114,6 +114,9 @@ dependencies {
      */
     implementation 'org.apache.commons:commons-pool2'
 
+    // 점주의 이메일 인증코드를 SMTP 로 보낸다.
+    implementation 'org.springframework.boot:spring-boot-starter-mail'
+
     /*
      * JwtTokenProvider 가 io.jsonwebtoken(JJWT) 0.12.x 플루언트 API 를 쓴다.
      * api 는 컴파일 타임에, impl 과 jackson 은 런타임에만 필요하다(서명 클레임 직렬화에 Jackson).

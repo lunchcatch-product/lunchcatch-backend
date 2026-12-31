@@ -141,6 +141,25 @@ spring:
           max-idle: 16
           max-wait: 1s
 
+  # 점주의 이메일 인증코드를 보낸다. 다른 메일 서비스로 옮길 때 이 값만 바꾼다.
+  mail:
+    host: "${MAIL_HOST:smtp.gmail.com}"
+    port: "${MAIL_PORT:587}"
+    # 비어 있어도 앱은 뜬다. 그때는 발송이 실패해 인증코드 요청이 OWNER-008 을 받는다
+    username: "${MAIL_USERNAME:}"
+    password: "${MAIL_PASSWORD:}"
+    properties:
+      mail.smtp:
+        auth: "${MAIL_AUTH:true}"
+        starttls:
+          enable: true
+          # 암호화하지 못하면 앱 비밀번호가 평문으로 나가므로 보내지 않는다
+          required: "${MAIL_STARTTLS_REQUIRED:true}"
+        # 기본값이 무제한이라 반드시 건다. 메일 서버가 멈춰도 요청 스레드를 놓아준다(밀리초)
+        connectiontimeout: 3000
+        timeout: 5000
+        writetimeout: 5000
+
   security:
     oauth2:
       client:
@@ -183,6 +202,11 @@ server:
 management:
   server:
     port: 8081
+
+  # 메일 서버가 멈췄다고 이 서버를 비정상으로 보지 않는다
+  health:
+    mail:
+      enabled: false
 
   endpoints:
     web:
@@ -388,6 +412,11 @@ jwt:
     member-validity-ms: "${JWT_REFRESH_MEMBER_VALIDITY_MS:1209600000}"
   cookie:
     secure: "${JWT_COOKIE_SECURE:false}"
+
+owner:
+  mail:
+    # 보내는 사람의 주소다. 메일 서버의 계정 이름이 주소가 아니면 따로 준다
+    from: "${MAIL_FROM:${MAIL_USERNAME:}}"
 
 kakao:
   issuer: https://kauth.kakao.com
