@@ -99,6 +99,13 @@ class StoreQueryServiceImplTest {
     }
 
     @Test
+    void 사업자_정보로_점주_ID를_찾는다() {
+        when(repository.findOwnerIdsByBusinessInfo("1234567890", "홍길동")).thenReturn(List.of(1L, 2L));
+
+        assertThat(service.findOwnerIdsByBusinessInfo("1234567890", "홍길동")).containsExactly(1L, 2L);
+    }
+
+    @Test
     void 점주_요약은_등록_여부와_마스킹한_번호를_반환한다() {
         when(repository.findSummariesByOwnerIds(List.of(1L, 2L))).thenReturn(List.of(
                 new StoreSummaryQueryRow(1, 10, "가게", true, "1234567890"),

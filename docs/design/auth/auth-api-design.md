@@ -224,7 +224,7 @@ DB와 Redis의 변경은 원자적이지 않다. 저장소 오류가 나면 일�
 
 ### 인증 요청 제한
 
-`AuthRateLimitFilter`는 로그인·재발급 POST 여섯 경로의 IP 카운터를 공유한다. 카카오 인가 URL GET과 로그아웃 DELETE는 대상이 아니다. Redis 오류이면 요청을 통과시키며, 초과 응답은 본문 없이 `429`와 `Retry-After`를 보낸다. 상한과 윈도우는 현 구현의 값이며 부하 측정으로 검증한 수치가 아니다.
+`AuthRateLimitFilter`는 로그인·재발급 POST 여섯 경로와 점주 아이디 찾기(`POST /v1/owners:findEmail`), 가입용 인증코드 보내기(`POST /v1/owners:sendEmailCode`)와 확인(`POST /v1/owners:verifyEmailCode`)의 IP 카운터를 공유한다. 카카오 인가 URL GET과 로그아웃 DELETE는 대상이 아니다. Redis 오류이면 요청을 통과시키며, 초과 응답은 본문 없이 `429`와 `Retry-After`를 보낸다. 상한과 윈도우는 현 구현의 값이며 부하 측정으로 검증한 수치가 아니다.
 
 `LoginAttemptLimiter`는 점주와 관리자의 비밀번호 로그인을 계정마다 센다. IP를 바꿔 가며 한 계정을 노리는 시도는 IP 카운터로 막지 못하기 때문이다. 허용 횟수와 시간은 [인증 명세](../../api-spec/auth-api-spec.md#계정별-로그인-시도-제한)가 갖는다.
 

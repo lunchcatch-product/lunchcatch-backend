@@ -2,7 +2,9 @@ package com.lunchcatch.owner;
 
 import com.lunchcatch.IntegrationTestSupport;
 import com.lunchcatch.auth.opaque.RefreshTokenRepository;
+import com.lunchcatch.owner.client.OwnerMailSender;
 import com.lunchcatch.owner.repository.OwnerAccessTokenVersionRepository;
+import com.lunchcatch.owner.repository.OwnerEmailCodeRepository;
 import com.lunchcatch.owner.repository.OwnerLogoutTokenRepository;
 import com.lunchcatch.owner.repository.OwnerRefreshTokenRepository;
 import com.lunchcatch.owner.repository.OwnerAccessTokenRevocationRepository;
@@ -40,5 +42,8 @@ public abstract class AbstractOwnerIntegrationTest extends IntegrationTestSuppor
     @MockitoSpyBean protected AccessTokenValidAfterRepository cutoff;
     @MockitoSpyBean protected OwnerLogoutService logoutService;
     @MockitoSpyBean protected OwnerTokenRefreshService refreshService;
+    // 실제로 메일을 보내지 않게 쓰는 테스트가 send 를 스텁한다.
+    @MockitoSpyBean protected OwnerMailSender mailSender;
+    @MockitoSpyBean protected OwnerEmailCodeRepository emailCodes;
     @MockitoSpyBean protected Clock clock;
 }

@@ -229,6 +229,7 @@ HTTP로 노출되는 단계 저장·화면 조회 계약의 시그니처와 reco
 | `canManageStore(Long ownerId, Long storeId)` | `boolean` |
 | `findAdCandidatesByStoreIds(List<Long> storeIds)` | `List<StoreAdCandidateInfo>` |
 | `findSummariesByOwnerIds(Collection<Long> ownerIds)` | `List<StoreSummary>` |
+| `findOwnerIdsByBusinessInfo(String businessRegistrationNumber, String representativeName)` | `List<Long>` |
 | `findOwnerIdsByNameContaining(String keyword, int limit)` | `List<Long>` |
 | `finalizedStoreCounts(LocalDate businessDate)` | `FinalizedStoreCounts(long newCount, long cumulativeCount)` |
 

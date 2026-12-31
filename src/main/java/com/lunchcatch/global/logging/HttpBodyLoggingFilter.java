@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
@@ -55,9 +56,10 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
             "/v1/admin/admins" // 초기 비밀번호를 포함하므로 요청/응답 본문 로깅 제외
     );
 
-    // 점주 로그인과 가입은 본문에 비밀번호가 있어 상태와 소요 시간만 남긴다.
+    // 점주 로그인과 가입은 본문에 비밀번호나 인증코드, 이메일이 있어 상태와 소요 시간만 남긴다.
     private static final String OWNER_AUTH_PATH_PREFIX = "/v1/owner/auth/";
-    private static final String OWNER_SIGNUP_PATH = "/v1/owners";
+    private static final Set<String> OWNER_SIGNUP_PATHS = Set.of(
+            "/v1/owners", "/v1/owners:sendEmailCode", "/v1/owners:verifyEmailCode");
 
     // (OBS-3-05) 이 목록에 없는 Content-Type은 캐싱/로깅 대상에서 뺀다. 텍스트 계열이 아닌
     // 요청(이미지 업로드 등 multipart/octet-stream)까지 무조건 ContentCachingRequestWrapper로
@@ -251,7 +253,7 @@ public class HttpBodyLoggingFilter extends OncePerRequestFilter {
     }
 
     private boolean isOwnerCredentialPath(String uri) {
-        return uri.startsWith(OWNER_AUTH_PATH_PREFIX) || uri.equals(OWNER_SIGNUP_PATH);
+        return uri.startsWith(OWNER_AUTH_PATH_PREFIX) || OWNER_SIGNUP_PATHS.contains(uri);
     }
 
     private String maskedBody(byte[] content, String contentType) {

@@ -28,6 +28,12 @@ public interface StoreQueryService {
     /** 상호에 keyword 가 들어간 가게의 점주 ID를 반환하며 limit는 1~10000이고 검색 결과가 limit를 초과하면 IllegalArgumentException을 던진다. */
     List<Long> findOwnerIdsByNameContaining(String keyword, int limit);
 
+    /**
+     * 사업자등록번호와 대표자명이 모두 맞는 가게의 점주 ID를 반환한다. 최종 등록 전 가게도 포함하고 없으면 빈 목록이다.
+     * 같은 번호로 여러 가게가 등록될 수 있다. 대표자명의 앞뒤 공백은 무시한다.
+     */
+    List<Long> findOwnerIdsByBusinessInfo(String businessRegistrationNumber, String representativeName);
+
     /** 최종 등록된 가게를 일괄 조회한다. 존재하지 않거나 최종 등록 전인 가게 ID는 제외한다. */
     List<StoreInfo> findAllById(List<Long> storeIds);
 
