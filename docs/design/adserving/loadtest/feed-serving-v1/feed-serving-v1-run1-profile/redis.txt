@@ -1,0 +1,32 @@
+구간    2026-12-25 16:50:43 ~ 2026-12-25 17:00:43 (KST)
+서버 처리 시간은 Redis 가 명령을 실행한 시간이다. 앱이 보내고 받기까지 기다린 시간은 들지 않는다
+
+명령                         호출 수   서버 평균(ms)    서버 p99(ms)
+set                            25705           0.004               -
+hincrby                        24513           0.002               -
+sadd                           24513           0.001               -
+hmget                          22970           0.046               -
+pexpire                         7934           0.004               -
+evalsha                         6524           0.075               -
+smembers                        5086           0.003               -
+get                             4604           0.003               -
+zadd                            3032           0.011               -
+zcard                           3032           0.001               -
+zremrangebyscore                3032           0.003               -
+hgetall                         2605           0.004               -
+ping                            1043           0.002               -
+del                             1041           0.006               -
+info                             824           0.393               -
+replconf                         596           0.002               -
+config|get                        70           0.006               -
+client|setname                    40           0.003               -
+latency|histogram                 40           0.055               -
+latency|latest                    40           0.003               -
+slowlog|get                       40           0.005               -
+slowlog|len                       40           0.002               -
+auth                              39           0.011               -
+client|setinfo                    31           0.002               -
+client|list                       21           0.014               -
+hello                             15           0.015               -
+
+느린 명령(slowlog-log-slower-than 을 넘은 명령)  2 건
