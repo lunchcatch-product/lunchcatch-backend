@@ -159,6 +159,8 @@ spring:
         connectiontimeout: 3000
         timeout: 5000
         writetimeout: 5000
+        # 접수한 뒤 연결을 끊는 답까지 기다리다 실패하면 이미 보낸 메일을 실패로 처리하게 된다
+        quitwait: false
 
   security:
     oauth2:

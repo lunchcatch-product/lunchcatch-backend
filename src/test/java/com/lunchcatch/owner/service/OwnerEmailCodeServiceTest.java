@@ -95,6 +95,26 @@ class OwnerEmailCodeServiceTest {
 
         verify(codes, never()).save(anyString(), anyString(), any());
         verify(codes, never()).delete(anyString(), anyString());
+        verify(codes).refundSend("ip:" + IP);
+    }
+
+    @Test
+    void 이메일_제한에_걸리면_IP의_횟수를_돌려준다() {
+        when(codes.countSend("email:" + EMAIL_HASH, Duration.ofHours(1))).thenReturn(6L);
+        when(codes.sendWindowSeconds("email:" + EMAIL_HASH)).thenReturn(1234L);
+
+        assertLimited(1234L);
+
+        verify(codes).refundSend("ip:" + IP);
+    }
+
+    @Test
+    void 횟수를_돌려주지_못해도_원래_오류를_알린다() {
+        doThrow(new OwnerException(OwnerErrorCode.EMAIL_CODE_UNAVAILABLE))
+                .when(mailSender).send(anyString(), anyString(), anyString());
+        doThrow(DOWN).when(codes).refundSend(anyString());
+
+        assertCode("OWNER-008", () -> service.send(EMAIL, IP));
     }
 
     @Test
@@ -118,6 +138,9 @@ class OwnerEmailCodeServiceTest {
         doThrow(DOWN).when(codes).save(anyString(), anyString(), any());
 
         assertCode("OWNER-008", () -> service.send(EMAIL, IP));
+
+        // 메일은 나갔으므로 횟수를 돌려주지 않는다.
+        verify(codes, never()).refundSend(anyString());
     }
 
     @Test

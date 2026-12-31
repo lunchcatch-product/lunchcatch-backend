@@ -109,6 +109,17 @@ class OwnerEmailCodeRepositoryIntegrationTest extends AbstractOwnerIntegrationTe
         assertThat(emailCodes.sendWindowSeconds(email)).isBetween(3_590L, 3_600L);
     }
 
+    @Test
+    void 횟수를_돌려주되_창이_끝났으면_키를_만들지_않는다() {
+        emailCodes.refundSend(email);
+        assertThat(emailCodes.countSend(email, Duration.ofHours(1))).isEqualTo(1);
+
+        emailCodes.refundSend(email);
+
+        assertThat(emailCodes.countSend(email, Duration.ofHours(1))).isEqualTo(1);
+        assertThat(emailCodes.sendWindowSeconds(email)).isBetween(3_590L, 3_600L);
+    }
+
     private long verify(String codeHash) {
         return emailCodes.verify(email, codeHash, 5, VERIFIED_TTL);
     }

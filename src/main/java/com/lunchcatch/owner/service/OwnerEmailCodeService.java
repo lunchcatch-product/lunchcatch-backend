@@ -62,22 +62,18 @@ public class OwnerEmailCodeService {
             throw new OwnerException(OwnerErrorCode.EMAIL_ALREADY_EXISTS);
         }
         // IP 를 먼저 세어 막힌 IP 가 남의 이메일 횟수를 쓰지 못하게 한다.
-        requireSendAllowed("ip:" + clientIp, IP_SEND_LIMIT, IP_SEND_WINDOW);
+        String ipKey = "ip:" + clientIp;
+        requireSendAllowed(ipKey, IP_SEND_LIMIT, IP_SEND_WINDOW);
         String emailHash = emailHash(email);
-        requireSendAllowed("email:" + emailHash, SEND_LIMIT, SEND_WINDOW);
-
         String code = "%06d".formatted(RANDOM.nextInt(1_000_000));
-        mailSender.send(email, "[런치캐치] 이메일 인증코드", """
-                안녕하세요, 런치캐치입니다.
-
-                런치캐치 점주 회원가입을 위해 이메일 주소를 확인하고 있습니다.
-                아래 인증코드를 %2$d분 안에 가입 화면에 입력해 주세요.
-
-                인증코드: %1$s
-
-                직접 요청하지 않았다면 이 메일을 무시해 주세요. 코드를 입력하지 않으면 가입되지 않습니다.
-                문의: lunchcatch@gmail.com
-                """.formatted(code, CODE_TTL.toMinutes()));
+        try {
+            requireSendAllowed("email:" + emailHash, SEND_LIMIT, SEND_WINDOW);
+            sendMail(email, code);
+        } catch (OwnerException e) {
+            // 메일 서버가 접수하지 않은 요청까지 세면 메일 장애 뒤에도 같은 IP 가 하루 동안 막힌다.
+            refundSend(ipKey);
+            throw e;
+        }
         // 보낸 뒤에 저장해 발송이 실패해도 이전에 받은 코드를 계속 쓸 수 있게 한다.
         requireRedis(() -> {
             codes.save(emailHash, codeHash(email, code), CODE_TTL);
@@ -105,6 +101,30 @@ public class OwnerEmailCodeService {
             codes.delete(emailHash(email), codeHash(email, code));
         } catch (DataAccessException e) {
             log.warn("event=OWNER_EMAIL_CODE_DELETE_FAILED reason={} fallback=EXPIRE",
+                    RedisFailureClassifier.causeLabel(e), e);
+        }
+    }
+
+    private void sendMail(String email, String code) {
+        mailSender.send(email, "[런치캐치] 이메일 인증코드", """
+                안녕하세요, 런치캐치입니다.
+
+                런치캐치 점주 회원가입을 위해 이메일 주소를 확인하고 있습니다.
+                아래 인증코드를 %2$d분 안에 가입 화면에 입력해 주세요.
+
+                인증코드: %1$s
+
+                직접 요청하지 않았다면 이 메일을 무시해 주세요. 코드를 입력하지 않으면 가입되지 않습니다.
+                문의: lunchcatch@gmail.com
+                """.formatted(code, CODE_TTL.toMinutes()));
+    }
+
+    // 돌려주지 못하면 센 채로 둔다. 원래 오류를 그대로 알려야 하므로 예외를 던지지 않는다.
+    private void refundSend(String key) {
+        try {
+            codes.refundSend(key);
+        } catch (DataAccessException e) {
+            log.warn("event=OWNER_EMAIL_CODE_SEND_REFUND_FAILED reason={} fallback=KEEP_COUNT",
                     RedisFailureClassifier.causeLabel(e), e);
         }
     }

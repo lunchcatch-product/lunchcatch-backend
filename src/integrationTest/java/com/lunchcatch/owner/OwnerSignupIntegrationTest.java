@@ -28,6 +28,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -35,6 +36,7 @@ import org.springframework.test.web.servlet.ResultActions;
 class OwnerSignupIntegrationTest extends AbstractOwnerIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired StringRedisTemplate redis;
+    @Autowired JavaMailSenderImpl javaMailSender;
 
     private final String email = UUID.randomUUID() + "@example.com";
 
@@ -103,6 +105,27 @@ class OwnerSignupIntegrationTest extends AbstractOwnerIntegrationTest {
         call(":sendEmailCode", "{\"email\":\"" + email + "\"}", ip).andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("OWNER-007"))
                 .andExpect(header().string("Retry-After", matchesPattern("86[34][0-9]{2}")));
+    }
+
+    @Test
+    void 메일이_나가지_않은_요청은_IP의_하루_횟수에_남지_않는다() throws Exception {
+        String ip = randomIp();
+        doThrow(new OwnerException(OwnerErrorCode.EMAIL_CODE_UNAVAILABLE))
+                .when(mailSender).send(anyString(), anyString(), anyString());
+        for (int i = 0; i < 11; i++) {
+            redis.delete("authRateLimit:" + ip);
+            call(":sendEmailCode", "{\"email\":\"" + i + email + "\"}", ip).andExpect(status().isServiceUnavailable());
+        }
+
+        doNothing().when(mailSender).send(anyString(), anyString(), anyString());
+        redis.delete("authRateLimit:" + ip);
+        call(":sendEmailCode", "{\"email\":\"" + email + "\"}", ip).andExpect(status().isOk());
+    }
+
+    // 실제로 읽은 설정에서 본다. 이름을 잘못 적으면 조용히 무시된다.
+    @Test
+    void 메일_서버의_종료_응답을_기다리지_않는다() {
+        assertThat(javaMailSender.getJavaMailProperties()).containsEntry("mail.smtp.quitwait", "false");
     }
 
     @Test
