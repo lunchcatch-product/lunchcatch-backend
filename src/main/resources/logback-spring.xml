@@ -100,6 +100,12 @@
             <includeCallerData>false</includeCallerData>
         </appender>
 
+        <!--
+             Hibernate 는 SQL 오류를 예외로 던지기 전에 오류 문장을 메시지로도 남긴다. 중복 키 오류면 이메일 같은 값이 평문으로 나온다.
+             스택이 아니라 메시지라서 위의 변환기가 가리지 못한다. 같은 예외를 우리 코드가 받아 남기므로 이 로거는 끈다.
+        -->
+        <logger name="org.hibernate.orm.jdbc.error" level="OFF"/>
+
         <root level="INFO">
             <appender-ref ref="ASYNC_JSON"/>
         </root>
