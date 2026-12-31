@@ -387,7 +387,8 @@ class HttpBodyLoggingFilterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/v1/owner/auth/tokens", "/v1/owner/auth/tokens:refresh", "/v1/owners"})
+    @ValueSource(strings = {"/v1/owner/auth/tokens", "/v1/owner/auth/tokens:refresh", "/v1/owners",
+            "/v1/owners:sendEmailCode", "/v1/owners:verifyEmailCode"})
     void 점주_로그인과_가입은_DEBUG에서도_본문_없이_상태만_남긴다(String path) throws Exception {
         logs.level(Level.DEBUG);
         MockHttpServletRequest request = jsonPost("{\"email\":\"owner\",\"password\":\"" + SECRET + "\"}");

@@ -59,6 +59,13 @@ class OwnerSignupIntegrationTest extends AbstractOwnerIntegrationTest {
         send().andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("OWNER-001"));
     }
 
+    // DB 는 š 와 s 를 같은 글자로 보므로 받으면 남의 이메일을 먼저 차지할 수 있다.
+    @Test
+    void ASCII가_아닌_글자가_든_이메일로는_가입하지_못한다() throws Exception {
+        call("", "{\"email\":\"š" + email + "\",\"password\":\"password12\",\"emailCode\":\"012345\"}")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON-002"));
+    }
+
     @Test
     void 코드를_받지_않았거나_틀리면_가입되지_않는다() throws Exception {
         signup("000000").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("OWNER-006"));
@@ -105,6 +112,8 @@ class OwnerSignupIntegrationTest extends AbstractOwnerIntegrationTest {
         call(":sendEmailCode", "{\"email\":\"" + email + "\"}", ip).andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("OWNER-007"))
                 .andExpect(header().string("Retry-After", matchesPattern("86[34][0-9]{2}")));
+        // 거절한 요청은 횟수에 남지 않는다.
+        assertThat(redis.opsForValue().get("owner:emailCodeSendCount:ip:" + ip)).isEqualTo("10");
     }
 
     @Test

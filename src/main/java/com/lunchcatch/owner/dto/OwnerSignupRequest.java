@@ -7,7 +7,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public record OwnerSignupRequest(
-        @NotBlank @Email @Size(max = 255) String email,
+        @NotBlank @Email(regexp = "\\p{ASCII}*") @Size(max = 255) String email,
         @NotBlank @Size(min = 10, max = 20) String password,
         @NotNull @Pattern(regexp = "[0-9]{6}") String emailCode
 ) {

@@ -133,6 +133,8 @@ public class OwnerEmailCodeService {
         long retryAfterSeconds = requireRedis(() ->
                 codes.countSend(key, window) > limit ? codes.sendWindowSeconds(key) : 0L);
         if (retryAfterSeconds > 0) {
+            // 거절한 요청이 남으면 앞선 요청이 실패해 횟수를 돌려줘도 계속 막힌다.
+            refundSend(key);
             throw new OwnerLimitExceededException(OwnerErrorCode.EMAIL_CODE_SEND_LIMITED, retryAfterSeconds);
         }
     }

@@ -51,7 +51,8 @@ class OwnerEmailCodeControllerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"{}", "{\"email\":\"bad\"}", "{\"email\":\" \"}"})
+    @ValueSource(strings = {"{}", "{\"email\":\"bad\"}", "{\"email\":\" \"}",
+            "{\"email\":\"šam@example.com\"}", "{\"email\":\"홍길동@example.com\"}", "{\"email\":\"owner@한글.kr\"}"})
     void 보낼_이메일이_잘못되면_400이다(String body) throws Exception {
         call("send", body).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON-002"));
         verifyNoInteractions(service);
@@ -61,6 +62,13 @@ class OwnerEmailCodeControllerTest {
     @ValueSource(strings = {"null", "\"\"", "\"12345\"", "\"1234567\"", "\"12345a\"", "\"１２３４５６\""})
     void 코드가_숫자_6자리가_아니면_400이다(String code) throws Exception {
         call("verify", "{\"email\":\"owner@example.com\",\"emailCode\":" + code + "}")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON-002"));
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void 확인할_이메일에_ASCII가_아닌_글자가_있으면_400이다() throws Exception {
+        call("verify", "{\"email\":\"šam@example.com\",\"emailCode\":\"012345\"}")
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("COMMON-002"));
         verifyNoInteractions(service);
     }

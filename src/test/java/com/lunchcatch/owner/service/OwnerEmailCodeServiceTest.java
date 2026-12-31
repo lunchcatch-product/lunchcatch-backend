@@ -82,6 +82,7 @@ class OwnerEmailCodeServiceTest {
         assertThatCode(() -> service.send(EMAIL, IP)).doesNotThrowAnyException();
         assertLimited(80_000L);
 
+        verify(codes).refundSend("ip:" + IP);
         verify(codes, times(1)).countSend("email:" + EMAIL_HASH, Duration.ofHours(1));
         verify(mailSender, times(1)).send(anyString(), anyString(), anyString());
     }

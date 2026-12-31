@@ -7,7 +7,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public record OwnerEmailCodeVerifyRequest(
-        @NotBlank @Email @Size(max = 255) String email,
+        @NotBlank @Email(regexp = "\\p{ASCII}*") @Size(max = 255) String email,
         @NotNull @Pattern(regexp = "[0-9]{6}") String emailCode
 ) {
     // 두 값이 로그에 남지 않게 한다.
