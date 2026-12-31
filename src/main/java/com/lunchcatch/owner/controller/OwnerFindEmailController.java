@@ -3,7 +3,7 @@ package com.lunchcatch.owner.controller;
 import com.lunchcatch.global.response.ResponseEnvelope;
 import com.lunchcatch.owner.dto.OwnerFindEmailRequest;
 import com.lunchcatch.owner.dto.OwnerFindEmailResponse;
-import com.lunchcatch.owner.exception.OwnerFindEmailLimitedException;
+import com.lunchcatch.owner.exception.OwnerLimitExceededException;
 import com.lunchcatch.owner.service.OwnerFindEmailService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
@@ -27,8 +27,8 @@ public class OwnerFindEmailController {
     }
 
     // 공통 예외 처리는 Retry-After 에 고정값을 넣으므로 남은 시간을 싣는 이 예외만 여기서 받는다.
-    @ExceptionHandler(OwnerFindEmailLimitedException.class)
-    public ResponseEntity<ResponseEnvelope<Void>> handleLimited(OwnerFindEmailLimitedException e) {
+    @ExceptionHandler(OwnerLimitExceededException.class)
+    public ResponseEntity<ResponseEnvelope<Void>> handleLimited(OwnerLimitExceededException e) {
         return ResponseEntity.status(e.getErrorCode().getHttpStatus())
                 .header(HttpHeaders.RETRY_AFTER, String.valueOf(e.getRetryAfterSeconds()))
                 .body(ResponseEnvelope.fail(e.getErrorCode()));

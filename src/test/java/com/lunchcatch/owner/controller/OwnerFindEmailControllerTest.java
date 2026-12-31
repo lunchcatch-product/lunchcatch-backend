@@ -13,7 +13,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.lunchcatch.global.exception.GlobalExceptionHandler;
 import com.lunchcatch.owner.dto.OwnerFindEmailRequest;
 import com.lunchcatch.owner.dto.OwnerFindEmailResponse;
-import com.lunchcatch.owner.exception.OwnerFindEmailLimitedException;
+import com.lunchcatch.owner.exception.OwnerErrorCode;
+import com.lunchcatch.owner.exception.OwnerLimitExceededException;
 import com.lunchcatch.owner.service.OwnerFindEmailService;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -44,7 +45,7 @@ class OwnerFindEmailControllerTest {
 
     @Test
     void 횟수를_넘으면_남은_초를_Retry_After로_준다() throws Exception {
-        when(service.findEmail(any())).thenThrow(new OwnerFindEmailLimitedException(123));
+        when(service.findEmail(any())).thenThrow(new OwnerLimitExceededException(OwnerErrorCode.FIND_EMAIL_LIMITED, 123));
 
         findEmail(BODY).andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "123"))

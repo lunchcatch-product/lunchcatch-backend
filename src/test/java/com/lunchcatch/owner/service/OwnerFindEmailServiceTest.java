@@ -13,7 +13,7 @@ import com.lunchcatch.owner.entity.Owner;
 import com.lunchcatch.owner.entity.OwnerStatus;
 import com.lunchcatch.owner.exception.OwnerErrorCode;
 import com.lunchcatch.owner.exception.OwnerException;
-import com.lunchcatch.owner.exception.OwnerFindEmailLimitedException;
+import com.lunchcatch.owner.exception.OwnerLimitExceededException;
 import com.lunchcatch.owner.repository.OwnerRepository;
 import com.lunchcatch.store.contract.StoreQueryService;
 import java.util.List;
@@ -48,9 +48,9 @@ class OwnerFindEmailServiceTest {
 
     @Test
     void 상한을_넘으면_찾지_않고_거절한다() {
-        doThrow(new OwnerFindEmailLimitedException(60)).when(limiter).acquire("1234567890");
+        doThrow(new OwnerLimitExceededException(OwnerErrorCode.FIND_EMAIL_LIMITED, 60)).when(limiter).acquire("1234567890");
 
-        assertThatThrownBy(() -> service.findEmail(REQUEST)).isInstanceOf(OwnerFindEmailLimitedException.class);
+        assertThatThrownBy(() -> service.findEmail(REQUEST)).isInstanceOf(OwnerLimitExceededException.class);
         verifyNoInteractions(stores, owners);
     }
 

@@ -2,7 +2,8 @@ package com.lunchcatch.owner.service;
 
 import com.lunchcatch.auth.RedisFailureClassifier;
 import com.lunchcatch.auth.opaque.TokenHasher;
-import com.lunchcatch.owner.exception.OwnerFindEmailLimitedException;
+import com.lunchcatch.owner.exception.OwnerErrorCode;
+import com.lunchcatch.owner.exception.OwnerLimitExceededException;
 import java.time.Duration;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -32,7 +33,7 @@ public class OwnerFindEmailLimiter {
 
     private final StringRedisTemplate redisTemplate;
 
-    // 한 번을 세고, 이미 상한에 닿았으면 OwnerFindEmailLimitedException 을 던진다.
+    // 한 번을 세고, 이미 상한에 닿았으면 OwnerLimitExceededException 을 던진다.
     public void acquire(String businessRegistrationNumber) {
         Long remainingMillis;
         try {
@@ -45,7 +46,7 @@ public class OwnerFindEmailLimiter {
             return;
         }
         if (remainingMillis != null && remainingMillis > 0) {
-            throw new OwnerFindEmailLimitedException(Math.ceilDiv(remainingMillis, 1000L));
+            throw new OwnerLimitExceededException(OwnerErrorCode.FIND_EMAIL_LIMITED, Math.ceilDiv(remainingMillis, 1000L));
         }
     }
 }

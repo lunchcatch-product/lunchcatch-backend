@@ -8,7 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.lunchcatch.auth.opaque.TokenHasher;
-import com.lunchcatch.owner.exception.OwnerFindEmailLimitedException;
+import com.lunchcatch.owner.exception.OwnerLimitExceededException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
@@ -34,7 +34,7 @@ class OwnerFindEmailLimiterTest {
     void 상한에_닿으면_남은_시간을_초로_올림해_거절한다() {
         whenCounted().thenReturn(119_001L);
 
-        assertThatThrownBy(() -> limiter.acquire(NUMBER)).isInstanceOfSatisfying(OwnerFindEmailLimitedException.class,
+        assertThatThrownBy(() -> limiter.acquire(NUMBER)).isInstanceOfSatisfying(OwnerLimitExceededException.class,
                 e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(120L));
     }
 
