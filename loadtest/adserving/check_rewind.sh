@@ -12,9 +12,12 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 : "${LT_MYSQL:?LT_MYSQL 에 시험 DB 로 잇는 mysql 명령을 준다}"
-# counts.sh 의 함수가 부르는 mysql 을 시험 DB 로 잇는다. LT_MYSQL 은 명령과 인자라 단어로 나눠 부른다
+#
+# counts.sh 의 함수가 부르는 mysql 을 시험 DB 로 잇는다. LT_MYSQL 은 명령과 인자라 단어로 나눠 부른다.
+# command 를 붙여야 LT_MYSQL 이 mysql 로 시작할 때 이 함수가 자기를 끝없이 부르지 않는다. CI 가 그렇게 주어 아무것도 찍지 않고 멈췄다.
+#
 # shellcheck disable=SC2086
-mysql() { $LT_MYSQL "$@"; }
+mysql() { command $LT_MYSQL "$@"; }
 # shellcheck source=counts.sh
 . "$HERE/counts.sh"
 
