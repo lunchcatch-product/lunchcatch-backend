@@ -14,7 +14,8 @@ name: 리뷰 게이트
 
 on:
   pull_request:
-    branches: [main, develop]
+    # 측정용으로 다시 만든 버전 브랜치(rebuild/...)로 가는 PR 도 게이트와 리뷰를 받는다(#230)
+    branches: [main, develop, 'rebuild/**']
     # synchronize 는 승인을 받은 뒤 남의 경로를 밀어 넣는 것을 다시 잡기 위한 것이고,
     # ready_for_review 는 초안에서 올라온 PR 을 위한 것이다.
     types: [opened, synchronize, reopened, ready_for_review]
