@@ -3,7 +3,7 @@ package com.lunchcatch.adserving.engine.score;
 import com.lunchcatch.adserving.engine.FeedAssembler.Placed;
 import com.lunchcatch.adserving.engine.FeedContext;
 
-// 가까울수록 높은 값인 1 - 거리 / 이번 요청의 탐색 반경이다
+// 가까울수록 높은 값인 1 - 거리 / 노출 반경의 최댓값이다
 public final class DistanceSignal implements RelevanceSignal {
 
     @Override

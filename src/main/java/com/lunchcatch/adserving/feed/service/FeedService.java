@@ -10,8 +10,10 @@ import com.lunchcatch.adserving.engine.FeedAssembler.Viewer;
 import com.lunchcatch.adserving.engine.FeedCandidate;
 import com.lunchcatch.adserving.engine.FeedContext;
 import com.lunchcatch.adserving.engine.FeedSort;
-import com.lunchcatch.adserving.engine.entity.AdCandidate;
+import com.lunchcatch.adserving.engine.entity.DiscountType;
 import com.lunchcatch.adserving.engine.repository.AdCandidateRepository;
+import com.lunchcatch.adserving.engine.repository.CandidateQuery;
+import com.lunchcatch.adserving.engine.repository.ScoredCandidate;
 import com.lunchcatch.adserving.exclusion.repository.ExclusionRepository;
 import com.lunchcatch.adserving.feed.dto.FeedCardResponse;
 import com.lunchcatch.adserving.feed.dto.FeedRequest;
@@ -33,10 +35,10 @@ import com.lunchcatch.adserving.feed.repository.ServeFrequencyRepository.ServedH
 import com.lunchcatch.adserving.feed.repository.SwipeLogRepository;
 import com.lunchcatch.adserving.id.UuidV7;
 import com.lunchcatch.global.config.ClockConfig;
-import com.lunchcatch.global.geo.BoundingBox;
 import com.lunchcatch.member.contract.MemberInfo;
 import com.lunchcatch.member.contract.MemberQueryService;
 import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.annotation.PostConstruct;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -61,8 +63,14 @@ public class FeedService {
     // 업종 선호도를 세는 기간이다. 오늘을 넣어 30일이다(#307).
     private static final int PREFERENCE_DAYS = 30;
 
+    // 피드 요청 하나가 DB 에서 받는 점수 상위 행 수다. 예산 거르기만 앱에 남아 이 안에서 10장이 대개 찬다(#230)
+    static final int TOP_K = 100;
+
     // 응답으로 내려준 카드 수다. serve_log 건수와 대조해 서빙 로그 유실률을 잰다(feed-api-design.md 유실 목표).
     static final String SERVED_CARDS_METRIC = "adserving_served_cards_total";
+
+    // 점수 상위 행으로 10장이 차지 않아 같은 조건의 행을 모두 한 번 더 받은 피드 요청 수다. TOP_K 를 고칠지 볼 때 쓴다(#230)
+    static final String REFETCH_METRIC = "adserving_feed_candidate_refetch_total";
 
     private final MemberQueryService memberQueryService;
     private final FeedRateLimitRepository feedRateLimitRepository;
@@ -78,6 +86,12 @@ public class FeedService {
     private final ServeLogBuffer serveLogBuffer;
     private final MeterRegistry meterRegistry;
     private final Clock clock;
+
+    // 한 번 더 받는 요청이 드물어 0 을 미리 두지 않으면 처음 받은 요청이 증가로 잡히지 않는다
+    @PostConstruct
+    void registerCounters() {
+        meterRegistry.counter(REFETCH_METRIC);
+    }
 
     // 요청 제한은 온보딩과 위치를 확인한 뒤에 센다. 200 으로 끝나는 요청만 횟수에 들어가야 해서 403 과 422 는 세기 전에 거른다.
     public FeedResponse getFeed(Long memberId, FeedRequest request) {
@@ -95,11 +109,18 @@ public class FeedService {
 
         ZonedDateTime servedAt = now.atZone(ClockConfig.ZONE);
         LocalDate businessDate = servedAt.toLocalDate();
-        List<AdCandidate> rows = adCandidateRepository.findServableWithin(businessDate,
-                BoundingBox.around(viewer.latitude(), viewer.longitude(), FeedAssembler.MAX_RADIUS_M));
-        List<FeedCandidate> candidates = rows.stream().map(AdCandidate::toFeedCandidate).toList();
-        Selection selection = FeedAssembler.assemble(candidates,
-                contextFor(memberId, viewer, businessDate, servedAt, rows));
+        FeedContext context = contextFor(memberId, viewer, businessDate);
+        CandidateQuery query = new CandidateQuery(businessDate, viewer.latitude(), viewer.longitude(),
+                context.campaignIdsToSkip(), context.categories(), nameOf(viewer.gender()), nameOf(viewer.ageGroup()),
+                context.categoryPreference());
+        List<ScoredCandidate> rows = adCandidateRepository.findTopScored(query, TOP_K);
+        Selection selection = assemble(rows, context, businessDate, servedAt);
+        // 상위 행이 예산 거르기에 걸려 10장이 안 되고 범위에 행이 더 있으면 나머지를 한 번에 받는다. 다음 K행을 거듭 읽지 않는다
+        if (selection.cards().size() < FeedAssembler.FEED_SIZE && rows.size() == TOP_K) {
+            meterRegistry.counter(REFETCH_METRIC).increment();
+            rows = adCandidateRepository.findAllScored(query);
+            selection = assemble(rows, context, businessDate, servedAt);
+        }
         // 카드가 없는 요청도 활동이라 세션을 늘리려고 빈 목록으로도 부른다
         serveFrequencyRepository.recordServed(businessDate, memberId,
                 selection.cards().stream().map(p -> p.candidate().campaignId()).toList(), now);
@@ -138,8 +159,21 @@ public class FeedService {
                 FeedAssembler.ENGINE_VERSION, requestedAt.toLocalDateTime()));
     }
 
-    private FeedContext contextFor(Long memberId, Viewer viewer, LocalDate businessDate, ZonedDateTime servedAt,
-                                   List<AdCandidate> rows) {
+    private Selection assemble(List<ScoredCandidate> rows, FeedContext context, LocalDate businessDate,
+                               ZonedDateTime servedAt) {
+        Map<DiscountType, Integer> maxDiscount = new HashMap<>();
+        rows.forEach(r -> maxDiscount.put(r.candidate().discountType(), r.maxDiscountOfType()));
+        List<FeedCandidate> candidates = rows.stream().map(ScoredCandidate::candidate).toList();
+        return FeedAssembler.assemble(candidates,
+                context.withCandidates(pacingFor(rows, businessDate, servedAt), maxDiscount));
+    }
+
+    private static String nameOf(Enum<?> value) {
+        return value == null ? null : value.name();
+    }
+
+    // 후보를 읽기 전에 모으는 값이다. 진행률과 할인 최댓값은 후보를 읽은 뒤 withCandidates 로 채운다
+    private FeedContext contextFor(Long memberId, Viewer viewer, LocalDate businessDate) {
         ServedHistory history = serveFrequencyRepository.findHistory(businessDate, memberId);
         FeedSort sort = feedFilterRepository.findById(memberId).map(FeedFilter::getSortType).orElse(FeedSort.DISTANCE);
         List<CategoryWishCount> wishes = swipeLogRepository.countWishesByCategory(
@@ -153,7 +187,8 @@ public class FeedService {
                 categoryPreference(wishes),
                 history.dailyCounts(),
                 history.sessionCampaignIds(),
-                pacingFor(rows, businessDate, servedAt));
+                null,
+                Map.of());
     }
 
     /*
@@ -161,19 +196,20 @@ public class FeedService {
      * 소진액은 유효 노출 수 x 단가로 본다. 과금하지 않은 유효 노출(예산 초과, 그날 계획 없음)도 섞이지만 대부분 상한 근처와 자정 직후에만 생긴다.
      * 예약액을 아직 읽지 못한 후보가 있으면 null 을 돌려 예산 규칙을 건너뛴다(#307). 읽지 못한 횟수는 CandidateBudgetService 가 센다.
      */
-    private Map<Long, CampaignPacing> pacingFor(List<AdCandidate> rows, LocalDate businessDate, ZonedDateTime servedAt) {
-        if (rows.stream().anyMatch(row -> row.getReservedAmount() == null)) {
+    private Map<Long, CampaignPacing> pacingFor(List<ScoredCandidate> rows, LocalDate businessDate, ZonedDateTime servedAt) {
+        if (rows.stream().anyMatch(row -> row.reservedAmount() == null)) {
             return null;
         }
         Map<Long, Long> validCounts = impressionCountRepository.findValidCounts(businessDate,
-                rows.stream().map(AdCandidate::getCampaignId).toList());
+                rows.stream().map(row -> row.candidate().campaignId()).toList());
         LocalTime at = servedAt.toLocalTime();
         Map<Long, CampaignPacing> pacing = new HashMap<>();
-        for (AdCandidate row : rows) {
-            long valid = validCounts.getOrDefault(row.getCampaignId(), 0L);
-            long planned = BudgetPacing.plannedAmountUntil(row.getReservedAmount(), pacingProperties.hourlyWeights(), at);
-            pacing.put(row.getCampaignId(), new CampaignPacing(BudgetPacing.progressRate(valid * row.getUnitPrice(), planned),
-                    row.getReservedAmount(), row.getUnitPrice(), valid));
+        for (ScoredCandidate row : rows) {
+            Long campaignId = row.candidate().campaignId();
+            long valid = validCounts.getOrDefault(campaignId, 0L);
+            long planned = BudgetPacing.plannedAmountUntil(row.reservedAmount(), pacingProperties.hourlyWeights(), at);
+            pacing.put(campaignId, new CampaignPacing(BudgetPacing.progressRate(valid * row.unitPrice(), planned),
+                    row.reservedAmount(), row.unitPrice(), valid));
         }
         return pacing;
     }

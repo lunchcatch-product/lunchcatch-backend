@@ -109,7 +109,7 @@ class FeedIntegrationTest extends AbstractAdservingIntegrationTest {
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
                 .andExpect(jsonPath("$.data.status").value("SERVING"))
                 .andExpect(jsonPath("$.data.feedId").isString())
-                .andExpect(jsonPath("$.data.radiusM").value(5000))
+                .andExpect(jsonPath("$.data.radiusM").value(1000))
                 .andExpect(jsonPath("$.data.nextFeedAvailableAt").value("2026-10-01T10:15:30+09:00"))
                 .andExpect(jsonPath("$.data.cards.length()").value(1))
                 .andExpect(jsonPath("$.data.cards[0].serveId").isString())

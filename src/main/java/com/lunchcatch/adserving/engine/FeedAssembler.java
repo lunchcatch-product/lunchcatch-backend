@@ -17,7 +17,6 @@ import com.lunchcatch.member.contract.AgeGroup;
 import com.lunchcatch.member.contract.Gender;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -36,10 +35,11 @@ public final class FeedAssembler {
 
     public static final int FEED_SIZE = 10;
 
-    // 후보가 모자라면 이 순서로 넓힌다(FR-064 반경 확장). 마지막 값이 최대 반경이다.
-    static final List<Integer> SEARCH_RADII_M = List.of(1000, 2000, 3000, 5000);
+    // 응답의 radiusM 으로 내는 단계다(FR-064). 낸 카드를 모두 덮는 가장 작은 값이고 카드가 없으면 마지막 값이다(#230)
+    static final List<Integer> RESPONSE_RADII_M = List.of(1000, 2000, 3000, 5000);
 
-    public static final int MAX_RADIUS_M = SEARCH_RADII_M.getLast();
+    // 후보를 읽는 범위이자 거리 점수의 분모다. 캠페인이 고를 수 있는 노출 반경의 최댓값이다(#230)
+    public static final int READ_RADIUS_M = 3000;
 
     // 배분 슬롯의 자리다. 1부터 센다.
     static final Set<Integer> ALLOCATION_POSITIONS = Set.of(1, 4, 7);
@@ -53,7 +53,7 @@ public final class FeedAssembler {
             new DiscountSignal());
 
     // 배정 규칙의 버전이다. 거르기, 점수, 순서, 자리 배치를 바꾸는 PR 이 올린다(#977)
-    public static final String ENGINE_VERSION = "2";
+    public static final String ENGINE_VERSION = "3";
 
     private static final Comparator<Placed> NEAREST_FIRST =
             Comparator.comparingDouble(Placed::exactDistanceM).thenComparing(p -> p.candidate().campaignId());
@@ -62,8 +62,8 @@ public final class FeedAssembler {
     }
 
     /*
-     * 후보가 10장 이상 모이는 가장 좁은 반경을 고르고 그 안에서 배분과 관련성 슬롯을 채운다.
-     * 최대 반경에서도 10장이 안 되면 있는 만큼이고, 0장이면 cards 가 비고 radiusM 은 최대 반경이다.
+     * 거른 후보 전체에서 배분과 관련성 슬롯을 채운다. 반경을 단계로 넓혀 가지 않는다(#230).
+     * 10장이 안 되면 있는 만큼이고, 0장이면 cards 가 비고 radiusM 은 가장 큰 단계다.
      */
     public static Selection assemble(List<FeedCandidate> candidates, FeedContext context) {
         List<Placed> eligible = candidates.stream()
@@ -72,24 +72,17 @@ public final class FeedAssembler {
                 .filter(p -> p.exactDistanceM() <= p.candidate().targetRadiusM())
                 .sorted(NEAREST_FIRST)
                 .toList();
-
-        int radius = MAX_RADIUS_M;
-        for (int r : SEARCH_RADII_M) {
-            if (eligible.stream().filter(p -> p.exactDistanceM() <= r).count() >= FEED_SIZE) {
-                radius = r;
-                break;
-            }
-        }
-        int searchRadius = radius;
-        List<Placed> pool = eligible.stream().filter(p -> p.exactDistanceM() <= searchRadius).toList();
-        return new Selection(radius, layout(pool, context, radius));
+        List<Placed> cards = layout(eligible, context);
+        double farthest = cards.stream().mapToDouble(Placed::exactDistanceM).max().orElse(Double.MAX_VALUE);
+        int radius = RESPONSE_RADII_M.stream().filter(r -> farthest <= r).findFirst().orElse(RESPONSE_RADII_M.getLast());
+        return new Selection(radius, cards);
     }
 
     /*
      * 배분 후보가 3장보다 적으면 빈 자리를 관련성으로 채우고, 전체가 10장보다 적으면 빈 자리 없이 앞으로 당긴다.
      * 정산에서 예산을 읽지 못했으면 진행률이 없어 10장 모두 관련성이다.
      */
-    private static List<Placed> layout(List<Placed> pool, FeedContext context, int radius) {
+    private static List<Placed> layout(List<Placed> pool, FeedContext context) {
         List<Placed> allocation = context.pacingAvailable()
                 ? pool.stream()
                         .sorted(AllocationOrder.of(context))
@@ -99,10 +92,10 @@ public final class FeedAssembler {
                 : List.of();
         Set<Long> allocated = allocation.stream().map(p -> p.candidate().campaignId()).collect(Collectors.toSet());
 
-        Map<DiscountType, Integer> maxDiscount = maxDiscountByType(pool);
+        Map<DiscountType, Integer> maxDiscount = context.maxDiscount();
         List<Placed> relevance = pool.stream()
                 .filter(p -> !allocated.contains(p.candidate().campaignId()))
-                .sorted(Comparator.<Placed>comparingDouble(p -> -relevanceScore(p, context, radius, maxDiscount))
+                .sorted(Comparator.<Placed>comparingDouble(p -> -relevanceScore(p, context, maxDiscount))
                         .thenComparing(p -> p.candidate().campaignId()))
                 .limit(FEED_SIZE - allocation.size())
                 .sorted(displayOrder(context.sort(), maxDiscount))
@@ -122,32 +115,26 @@ public final class FeedAssembler {
                 cards.add(allocationIt.next());
             }
         }
-        return cards.stream().map(p -> withReasons(p, context, radius, maxDiscount)).toList();
+        return cards.stream().map(p -> withReasons(p, context, maxDiscount)).toList();
     }
 
     // 신규 우선 보정 전 진행률(예산을 읽지 못했으면 비움)과 관련성 점수를 배정 근거로 붙인다
-    private static Placed withReasons(Placed p, FeedContext context, int radius, Map<DiscountType, Integer> maxDiscount) {
+    private static Placed withReasons(Placed p, FeedContext context, Map<DiscountType, Integer> maxDiscount) {
         Double progress = context.pacingAvailable()
                 ? context.pacing().get(p.candidate().campaignId()).progressRate()
                 : null;
         return new Placed(p.candidate(), p.exactDistanceM(), p.slotType(), progress,
-                relevanceScore(p, context, radius, maxDiscount));
+                relevanceScore(p, context, maxDiscount));
     }
 
-    // 관련성 점수는 항목마다 0~1 의 값에 가중치를 곱해 더한 값이다
-    static double relevanceScore(Placed p, FeedContext context, int radius, Map<DiscountType, Integer> maxDiscount) {
-        ScoringPool pool = new ScoringPool(radius, maxDiscount);
+    // 관련성 점수는 항목마다 0~1 의 값에 가중치를 곱해 더한 값이다. CandidateRanking 의 SQL 이 같은 식으로 줄 세운다
+    static double relevanceScore(Placed p, FeedContext context, Map<DiscountType, Integer> maxDiscount) {
+        ScoringPool pool = new ScoringPool(READ_RADIUS_M, maxDiscount);
         return SIGNALS.stream().mapToDouble(signal -> signal.weight() * signal.score(p, context, pool)).sum();
     }
 
     static double discountScore(FeedCandidate c, Map<DiscountType, Integer> maxDiscount) {
         return DiscountSignal.of(c, maxDiscount);
-    }
-
-    private static Map<DiscountType, Integer> maxDiscountByType(List<Placed> pool) {
-        Map<DiscountType, Integer> max = new EnumMap<>(DiscountType.class);
-        pool.forEach(p -> max.merge(p.candidate().discountType(), p.candidate().discountValue(), Math::max));
-        return max;
     }
 
     // 관련성 슬롯에 고른 카드를 사용자의 필터 정렬로 줄 세운다(FR-067).

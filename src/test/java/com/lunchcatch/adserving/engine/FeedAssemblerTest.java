@@ -65,13 +65,17 @@ class FeedAssemblerTest {
         private Set<Long> session = Set.of();
         private Map<Long, CampaignPacing> pacing;
         private Viewer viewer = VIEWER;
+        // DB 가 읽은 범위 전체의 최댓값이다. 기본은 넘긴 후보 가운데 최댓값이다
+        private Map<DiscountType, Integer> maxDiscount;
 
         Builder(List<FeedCandidate> candidates) {
             pacing = pacingFor(candidates);
+            maxDiscount = candidates.stream().collect(Collectors.toMap(FeedCandidate::discountType,
+                    FeedCandidate::discountValue, Math::max));
         }
 
         FeedContext build() {
-            return new FeedContext(AdCandidateFixture.BUSINESS_DATE, viewer, excluded, categories, sort, preference, daily, session, pacing);
+            return new FeedContext(AdCandidateFixture.BUSINESS_DATE, viewer, excluded, categories, sort, preference, daily, session, pacing, maxDiscount);
         }
     }
 
@@ -179,7 +183,7 @@ class FeedAssemblerTest {
     }
 
     @Nested
-    @DisplayName("탐색 반경")
+    @DisplayName("응답 반경")
     class SearchRadius {
 
         @Test
@@ -192,11 +196,24 @@ class FeedAssemblerTest {
         }
 
         @Test
-        void 반경_안의_후보가_10장보다_적으면_10장이_모이는_반경까지_넓힌다() {
-            List<FeedCandidate> candidates = LongStream.rangeClosed(1, 10)
-                    .mapToObj(id -> northBy(id, id <= 5 ? 500 : 1500)).toList();
+        void 낸_카드_가운데_가장_먼_것을_덮는_가장_작은_단계다() {
+            List<FeedCandidate> candidates = List.of(northBy(1, 100), northBy(2, 200), northBy(3, 1500));
 
             assertThat(assemble(candidates).radiusM()).isEqualTo(2000);
+        }
+
+        @Test
+        void 가까운_후보가_10장을_넘어도_점수가_높은_먼_후보를_고른다() {
+            List<FeedCandidate> candidates = new java.util.ArrayList<>(LongStream.rangeClosed(1, 12)
+                    .mapToObj(id -> northBy(id, id * 40)).toList());
+            candidates.add(candidate(99, LAT + 2500 * DEG_PER_M, LNG).set("categoryCode", "JAPANESE").build().toFeedCandidate());
+            Builder b = new Builder(candidates);
+            b.preference = Map.of("JAPANESE", 1.0);
+
+            Selection selection = FeedAssembler.assemble(candidates, b.build());
+
+            assertThat(campaignIds(selection)).contains(99L);
+            assertThat(selection.radiusM()).isEqualTo(3000);
         }
 
         @Test
@@ -348,10 +365,23 @@ class FeedAssemblerTest {
             Builder b = new Builder(List.of(c));
             b.preference = Map.of("KOREAN", 0.5);
 
-            double score = FeedAssembler.relevanceScore(p, b.build(), 1000, Map.of(DiscountType.PERCENT, 40));
+            double score = FeedAssembler.relevanceScore(p, b.build(), Map.of(DiscountType.PERCENT, 40));
 
-            // 0.45 x (1 - 500/1000) + 0.35 x 0.5 + 0.20 x (20/40)
-            assertThat(score).isCloseTo(0.45 * 0.5 + 0.35 * 0.5 + 0.20 * 0.5, org.assertj.core.data.Offset.offset(1e-9));
+            // 0.45 x (1 - 500/3000) + 0.35 x 0.5 + 0.20 x (20/40), 거리의 분모는 노출 반경의 최댓값이다
+            assertThat(score).isCloseTo(0.45 * (1 - 500 / 3000.0) + 0.35 * 0.5 + 0.20 * 0.5,
+                    org.assertj.core.data.Offset.offset(1e-9));
+        }
+
+        @Test
+        void 할인_점수는_DB_가_읽은_범위_전체의_최댓값으로_나눈다() {
+            FeedCandidate c = northBy(1, 0);
+            Builder b = new Builder(List.of(c));
+            b.maxDiscount = Map.of(DiscountType.PERCENT, 40);
+
+            Placed placed = FeedAssembler.assemble(List.of(c), b.build()).cards().getFirst();
+
+            // 0.45 x (1 - 0/3000) + 0.35 x 0 + 0.20 x (20/40)
+            assertThat(placed.relevanceScore()).isCloseTo(0.45 + 0.20 * 0.5, org.assertj.core.data.Offset.offset(1e-9));
         }
 
         @Test

@@ -357,4 +357,21 @@ class ImpressionWriteBufferTest {
             }
         }
     }
+
+    // 웹 서버가 요청을 다 받은 뒤에 대기열을 비우도록 웹 서버보다 늦게 멈춘다
+    @Test
+    void 웹_서버보다_늦게_멈추도록_낮은_단계에_둔다() {
+        assertThat(buffer.getPhase()).isLessThan(org.springframework.context.SmartLifecycle.DEFAULT_PHASE - 1024);
+    }
+
+    @Test
+    void 적체_지표는_대기열이_비면_0_초이고_넣은_뒤에는_맨_앞_노출이_기다린_시간이다() {
+        io.micrometer.core.instrument.Gauge age = meterRegistry.find("async.worker.oldest.age")
+                .tag("worker", ImpressionWriteBuffer.BACKLOG_NAME).gauge();
+        assertThat(age.value()).isZero();
+
+        buffer.offer(valid(1, false));
+
+        assertThat(age.value()).isPositive();
+    }
 }

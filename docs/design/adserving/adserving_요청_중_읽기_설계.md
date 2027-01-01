@@ -3,7 +3,7 @@
 광고 서빙이 요청을 처리하는 중에 하는 읽기마다 [요청 중 읽기의 지연과 낡음 허용 범위 비교](../요청_중_읽기의_지연과_낡음_허용_범위_비교.md)의 방식 가운데 무엇을 고르고 낡음을 얼마까지 받는지 적는다.
 
 - 요청 하나가 읽기 여럿을 거친다. 그 읽기들이 각자 다른 방식을 고른다. 이 문서는 그 선택을 한자리에 모아 본다.
-- **피드의 읽기를 바꾼 버전마다 문서가 하나다.** [서빙 v1](./serving/adserving-serving-v1-design.md) 은 요청마다 DB 에서 읽는다. [서빙 v2](./serving/adserving-serving-v2-design.md) 는 서버 메모리와 Valkey 로 옮긴다. [서빙 v3](./serving/adserving-serving-v3-design.md) 은 파이프라인이 연결 풀을 쓴다. 아래 표는 현재 버전(v3)을 적는다.
+- **피드의 읽기를 바꾼 버전마다 문서가 하나다.** [서빙 v1](./serving/adserving-serving-v1-design.md) 은 요청마다 DB 에서 읽는다. [서빙 v2](./serving/adserving-serving-v2-design.md) 는 서버 메모리와 Valkey 로 옮긴다. [서빙 v3](./serving/adserving-serving-v3-design.md) 은 파이프라인이 연결 풀을 쓴다. [서빙 v1.1](./serving/adserving-serving-v1.1-design.md) 은 v1 에서 따로 출발해 피드가 DB 에서 점수 상위 100행만 받는다. 아래 표는 현재 버전(v3)을 적는다.
 - **노출의 읽기는 노출 수집의 버전 문서가 쓰기와 함께 갖는다.** [v1](./impression/adserving-impression-v1-design.md#읽기) 부터 v3b 까지는 노출마다 DB 를 읽는다. [v3c](./impression/adserving-impression-v3-design.md#읽기) 부터는 쿠폰 소진을 서버 메모리에서 읽는다.
 - 방식은 비교 문서의 기호(A~E)로 부른다.
 - **고른 이유와 선택지는 [구조와 동작 설계](./adserving_구조와_동작_설계.md)가 갖는다.** 이 문서는 무엇을 골랐고 낡음이 얼마인지를 모아 보고, 그 근거가 어디 있는지 가리킨다. 쓰기 쪽도 같은 모양이다([요청 중 쓰기 설계](./adserving_요청_중_쓰기_설계.md) 2장).

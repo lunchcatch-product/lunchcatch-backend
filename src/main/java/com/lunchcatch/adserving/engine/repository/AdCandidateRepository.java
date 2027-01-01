@@ -14,7 +14,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface AdCandidateRepository extends JpaRepository<AdCandidate, Long>, AdCandidateLoad {
+public interface AdCandidateRepository extends JpaRepository<AdCandidate, Long>, AdCandidateLoad, CandidateRanking {
 
     // 그날 서빙할 수 있는 후보 가운데 상자 안의 가게만 읽는다. 원 바깥은 부르는 쪽이 거리로 거른다.
     default List<AdCandidate> findServableWithin(LocalDate businessDate, BoundingBox box) {

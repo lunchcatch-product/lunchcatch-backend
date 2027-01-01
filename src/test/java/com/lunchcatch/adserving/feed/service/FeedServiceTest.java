@@ -17,6 +17,8 @@ import com.lunchcatch.adserving.engine.entity.AdCandidate;
 import com.lunchcatch.adserving.engine.entity.DiscountTarget;
 import com.lunchcatch.adserving.engine.entity.DiscountType;
 import com.lunchcatch.adserving.engine.repository.AdCandidateRepository;
+import com.lunchcatch.adserving.engine.repository.CandidateQuery;
+import com.lunchcatch.adserving.engine.repository.ScoredCandidate;
 import com.lunchcatch.adserving.exclusion.repository.ExclusionRepository;
 import com.lunchcatch.adserving.feed.dto.FeedCardResponse;
 import com.lunchcatch.adserving.feed.dto.FeedRequest;
@@ -40,7 +42,6 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import com.lunchcatch.adserving.feed.repository.FeedRateLimitRepository;
 import com.lunchcatch.adserving.feed.repository.FeedRateLimitRepository.Admission;
 import com.lunchcatch.global.config.ClockConfig;
-import com.lunchcatch.global.geo.BoundingBox;
 import com.lunchcatch.member.contract.AgeGroup;
 import com.lunchcatch.member.contract.Gender;
 import com.lunchcatch.member.contract.MemberInfo;
@@ -54,6 +55,7 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -119,8 +121,16 @@ class FeedServiceTest {
         when(rateLimitRepository.tryAdmit(MEMBER_ID, instant(now))).thenReturn(new Admission(true, instant(now)));
     }
 
+    // 저장소가 점수 순으로 돌려준 행처럼 바꾼다. 할인 최댓값은 넘긴 후보 가운데 최댓값이다
+    private static List<ScoredCandidate> scored(List<AdCandidate> candidates) {
+        Map<DiscountType, Integer> max = new HashMap<>();
+        candidates.forEach(c -> max.merge(c.getDiscountType(), c.getDiscountValue(), Math::max));
+        return candidates.stream().map(c -> new ScoredCandidate(c.toFeedCandidate(), c.getReservedAmount(),
+                c.getUnitPrice(), max.get(c.getDiscountType()))).toList();
+    }
+
     private void givenCandidates(List<AdCandidate> candidates) {
-        when(adCandidateRepository.findServableWithin(eq(TODAY), any(BoundingBox.class))).thenReturn(candidates);
+        when(adCandidateRepository.findTopScored(any(CandidateQuery.class), eq(100))).thenReturn(scored(candidates));
         when(exclusionRepository.findCampaignIds(TODAY, MEMBER_ID)).thenReturn(Set.of());
         when(filterCategoryRepository.findCategoryCodes(MEMBER_ID)).thenReturn(List.of());
         when(serveFrequencyRepository.findHistory(TODAY, MEMBER_ID)).thenReturn(new ServedHistory(Map.of(), Set.of()));
@@ -250,7 +260,7 @@ class FeedServiceTest {
             assertThat(response.status()).isEqualTo(FeedStatus.SERVING);
             assertThat(response.feedId()).isNotNull();
             assertThat(response.feedId().version()).isEqualTo(7);
-            assertThat(response.radiusM()).isEqualTo(5000);
+            assertThat(response.radiusM()).isEqualTo(1000);
             assertThat(response.cards()).hasSize(2);
             assertThat(response.cards()).extracting(FeedCardResponse::serveId).doesNotHaveDuplicates()
                     .allSatisfy(id -> assertThat(id.version()).isEqualTo(7));
@@ -275,10 +285,10 @@ class FeedServiceTest {
         void 당일_이력과_필터_업종을_후보에서_거른다() {
             givenOnboardedMemberWithSavedLocation();
             givenAdmitted(SERVING_NOW);
-            when(adCandidateRepository.findServableWithin(eq(TODAY), any(BoundingBox.class))).thenReturn(List.of(
+            when(adCandidateRepository.findTopScored(any(CandidateQuery.class), eq(100))).thenReturn(scored(List.of(
                     candidate(1, SAVED_LAT, SAVED_LNG).build(),
                     candidate(2, SAVED_LAT, SAVED_LNG).build(),
-                    candidate(3, SAVED_LAT, SAVED_LNG).set("categoryCode", "JAPANESE").build()));
+                    candidate(3, SAVED_LAT, SAVED_LNG).set("categoryCode", "JAPANESE").build())));
             when(exclusionRepository.findCampaignIds(TODAY, MEMBER_ID)).thenReturn(Set.of(1L));
             when(filterCategoryRepository.findCategoryCodes(MEMBER_ID)).thenReturn(List.of("KOREAN"));
             when(serveFrequencyRepository.findHistory(TODAY, MEMBER_ID)).thenReturn(new ServedHistory(Map.of(), Set.of()));
@@ -289,14 +299,70 @@ class FeedServiceTest {
         }
 
         @Test
-        void 최대_반경을_덮는_범위로_그날_후보를_읽는다() {
+        void 제외_목록과_업종과_노출_대상을_넘겨_점수_상위_100행을_읽는다() {
             givenOnboardedMemberWithSavedLocation();
             givenAdmitted(SERVING_NOW);
             givenCandidates(List.of());
+            when(exclusionRepository.findCampaignIds(TODAY, MEMBER_ID)).thenReturn(Set.of(1L));
+            when(serveFrequencyRepository.findHistory(TODAY, MEMBER_ID))
+                    .thenReturn(new ServedHistory(Map.of(2L, 2, 3L, 1), Set.of(4L)));
+            when(filterCategoryRepository.findCategoryCodes(MEMBER_ID)).thenReturn(List.of("KOREAN"));
+            when(swipeLogRepository.countWishesByCategory(MEMBER_ID, TODAY.minusDays(29), TODAY))
+                    .thenReturn(List.of(new CategoryWishCount("KOREAN", 1)));
 
             serviceAt(SERVING_NOW).getFeed(MEMBER_ID, NO_LOCATION);
 
-            verify(adCandidateRepository).findServableWithin(TODAY, BoundingBox.around(SAVED_LAT, SAVED_LNG, 5000));
+            // 하루 1회인 3번은 한 번 더 나갈 수 있어 빼지 않는다
+            verify(adCandidateRepository).findTopScored(new CandidateQuery(TODAY, SAVED_LAT, SAVED_LNG,
+                    Set.of(1L, 2L, 4L), Set.of("KOREAN"), "FEMALE", "AGE_30S", Map.of("KOREAN", 1.0)), 100);
+        }
+
+        @Test
+        void 상위_100행으로_10장이_차지_않으면_같은_조건의_행을_모두_한_번_더_읽는다() {
+            givenOnboardedMemberWithSavedLocation();
+            givenAdmitted(SERVING_NOW);
+            List<AdCandidate> top = java.util.stream.LongStream.rangeClosed(1, 100)
+                    .mapToObj(id -> candidate(id, SAVED_LAT, SAVED_LNG).build()).toList();
+            givenCandidates(top);
+            // 예산 거르기는 앱에 남아 상위 100행 가운데 95행이 노출 상한에 걸린다
+            when(impressionCountRepository.findValidCounts(eq(TODAY), any())).thenAnswer(inv -> {
+                Map<Long, Long> counts = new HashMap<>();
+                java.util.stream.LongStream.rangeClosed(1, 95).forEach(id -> counts.put(id, 1_000_000L));
+                return counts;
+            });
+            List<AdCandidate> all = java.util.stream.LongStream.rangeClosed(1, 110)
+                    .mapToObj(id -> candidate(id, SAVED_LAT, SAVED_LNG).build()).toList();
+            when(adCandidateRepository.findAllScored(any(CandidateQuery.class))).thenReturn(scored(all));
+
+            FeedResponse response = serviceAt(SERVING_NOW).getFeed(MEMBER_ID, NO_LOCATION);
+
+            verify(adCandidateRepository).findAllScored(any(CandidateQuery.class));
+            assertThat(response.cards()).hasSize(10);
+            assertThat(meterRegistry.counter(FeedService.REFETCH_METRIC).count()).isEqualTo(1);
+        }
+
+        @Test
+        void 한_번_더_읽은_요청의_카운터를_기동_때_0_으로_만든다() {
+            FeedService service = serviceAt(SERVING_NOW);
+            assertThat(meterRegistry.find(FeedService.REFETCH_METRIC).counter()).isNull();
+
+            service.registerCounters();
+
+            assertThat(meterRegistry.find(FeedService.REFETCH_METRIC).counter()).isNotNull()
+                    .extracting(io.micrometer.core.instrument.Counter::count).isEqualTo(0.0);
+        }
+
+        @Test
+        void 읽은_행이_100행보다_적으면_다시_읽지_않는다() {
+            givenOnboardedMemberWithSavedLocation();
+            givenAdmitted(SERVING_NOW);
+            givenCandidates(List.of(candidate(1, SAVED_LAT, SAVED_LNG).build()));
+
+            FeedResponse response = serviceAt(SERVING_NOW).getFeed(MEMBER_ID, NO_LOCATION);
+
+            verify(adCandidateRepository, never()).findAllScored(any(CandidateQuery.class));
+            assertThat(response.cards()).hasSize(1);
+            assertThat(meterRegistry.counter(FeedService.REFETCH_METRIC).count()).isZero();
         }
     }
 

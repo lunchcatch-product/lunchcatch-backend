@@ -11,7 +11,8 @@ name: PR 게이트
 
 on:
   pull_request:
-    branches: [main, develop]
+    # 측정용으로 다시 만든 버전 브랜치(rebuild/...)로 가는 PR 도 게이트와 리뷰를 받는다(#230)
+    branches: [main, develop, 'rebuild/**']
     # synchronize 는 PR 이 열린 뒤의 push, reopened 는 닫힌 동안 움직인 base 를 위한 것이다
     types: [opened, synchronize, reopened]
   # merge queue 가 만든 임시 브랜치에서도 돌아야 한다. 이 트리거가 없으면 큐에 들어간 PR 이
