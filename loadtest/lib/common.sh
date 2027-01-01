@@ -2179,7 +2179,7 @@ def render(doc, version_dir):
         out.append('| 요약 없음 | - | - | - | - | - | - | - | - |')
     # 응답 상태 코드(#1463). k6 가 유지 구간에 보낸 요청이 받은 상태 코드다. 0 은 응답을 받지 못한 요청(시간 초과, 연결 실패)이다.
     # 5xx 를 ALB 가 냈는지 앱이 냈는지는 k6 가 가를 수 없어 대시보드에서 본다
-    status = {}
+    status, read = {}, set()
     for r in runs:
         try:
             for line in open(os.path.join(r['dir'], 'k6-status.txt'), encoding='utf-8'):
@@ -2187,6 +2187,7 @@ def render(doc, version_dir):
                     continue
                 for labels, v in ast.literal_eval(line.strip().partition(' ')[2]):
                     status.setdefault((labels.get('name', '-'), labels.get('status', '-')), {})[r['name']] = v
+                    read.add(r['name'])
         except (OSError, ValueError, SyntaxError):
             continue
     #
@@ -2198,7 +2199,8 @@ def render(doc, version_dir):
         out.append('')
         for r in runs:
             bad = ['`%s` %s %s' % (n, code, fmt_n(round(per[r['name']]))) for (n, code), per in sorted(status.items()) if r['name'] in per and not ok(code)]
-            out.append('- %s 실패한 응답: %s' % (r['name'], ', '.join(bad) if bad else '없다'))
+            # 상태 코드를 읽지 못한 회차를 실패가 없던 회차로 적지 않는다
+            out.append('- %s 실패한 응답: %s' % (r['name'], ', '.join(bad) if bad else ('없다' if r['name'] in read else '상태 코드를 묻지 못했다')))
     # 유실(#1557). 도메인이 DOMAIN_LOSS 로 준 대상마다 유지 구간에 받은 수 가운데 버리거나 끝내 쓰지 못한 수의 비율이다. 지표가 없으면 빈칸이고 0 으로 채우지 않는다
     loss = []
     for r in runs:
