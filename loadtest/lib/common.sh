@@ -4,7 +4,6 @@
 # 쓰는 법은 loadtest/README.md 가 갖는다.
 #
 #   LOCAL                첫 인자가 --local 이면 1 이다. lc-infra 의 로컬 구성(observability/local)을 대상으로 돈다
-#   DOMAIN_EVENT_PREFIX  그 도메인 로그의 event 접두사다. 예: ADSERVING_
 #   RESULT_DOC           경고 로그 건수를 적을 결과 문서다. 저장소 루트에서의 경로다
 #   DOMAIN_LOSS          결과 문서의 유실 표에 적을 대상이다. 한 줄에 "대상 ;; 목표 비율 ;; 받은 수 PromQL ;; 잃은 수 PromQL" 이고 목표가 - 면 판정하지 않는다
 #   DOMAIN_METRICS       metrics 가 공통 지표 뒤에 더 묻는 지표다. 한 줄에 "이름 PromQL" 이고 구간은 $W 로 쓴다
@@ -801,21 +800,22 @@ metrics() {
 }
 
 #
-# Loki 에 그 구간의 경고와 오류를 이벤트별로 묻는다. 인자는 Loki 주소, event 접두사, 시작 ms, 끝 ms, 기본 인증(없으면 빈 값)이다.
-# 고르는 조건은 lc-infra 의 경고 로그 패널(lunch-catch/lc-infra#63)과 같다. 한 줄에 "수준 이벤트 건수" 를 많은 순으로 낸다.
+# Loki 에 그 구간의 API 서버와 배치 서버의 경고와 오류를 묻는다. 인자는 Loki 주소, 시작 ms, 끝 ms, 기본 인증(없으면 빈 값)이다.
+# 메시지에 event= 가 있으면 그 이벤트로, 없으면 로거 이름(logger_name)으로 묶는다. 한 줄에 "수준 이벤트_또는_로거 건수" 를 많은 순으로 낸다.
+# 도메인 접두사가 든 줄만 세면 커넥션 풀 시간 초과나 처리하지 못한 예외처럼 event 가 없는 경고와 오류가 표에서 빠진다(#240)
 #
 IFS= read -r -d '' WARNINGS_PY <<'PY' || true
 import base64, json, sys, urllib.parse, urllib.request
-base, prefix, s, e, auth = sys.argv[1], sys.argv[2], int(sys.argv[3]) // 1000, int(sys.argv[4]) // 1000, sys.argv[5]
-expr = ('sum by (level, ev) (count_over_time({container=~"lunchcatch.*", role=~"app|batch"} |~ "event=%s"'
-        ' | json | level=~"WARN|ERROR" | regexp "event=(?P<ev>[A-Z_]+)" [%ds]))') % (prefix, max(e - s, 1))
+base, s, e, auth = sys.argv[1], int(sys.argv[2]) // 1000, int(sys.argv[3]) // 1000, sys.argv[4]
+expr = ('sum by (level, key) (count_over_time({container=~"lunchcatch.*", role=~"app|batch"} | json | level=~"WARN|ERROR"'
+        ' | regexp "event=(?P<ev>[A-Z_]+)" | label_format key=`{{ if .ev }}{{ .ev }}{{ else }}{{ .logger_name }}{{ end }}` [%ds]))') % max(e - s, 1)
 req = urllib.request.Request(base + '/loki/api/v1/query?' + urllib.parse.urlencode({'query': expr, 'time': e}))
 if auth:
     req.add_header('Authorization', 'Basic ' + base64.b64encode(auth.encode()).decode())
-rows = [(x['metric'].get('level', '-'), x['metric'].get('ev', '-'), int(float(x['value'][1])))
+rows = [(x['metric'].get('level', '-'), x['metric'].get('key') or '-', int(float(x['value'][1])))
         for x in json.load(urllib.request.urlopen(req))['data']['result']]
-for level, ev, n in sorted(rows, key=lambda r: (-r[2], r[0], r[1])):
-    print(level, ev, n)
+for level, key, n in sorted(rows, key=lambda r: (-r[2], r[0], r[1])):
+    print(level, key, n)
 PY
 
 # 로컬 Loki 는 포트를 열지 않아 그라파나의 데이터 소스 프록시로 묻는다
@@ -823,13 +823,13 @@ warning_counts() {
   local start="$1" end="$2"
   if [ -n "${LOCAL:-}" ]; then
     python3 -c "$WARNINGS_PY" "http://localhost:${GRAFANA_PORT:-13000}/api/datasources/proxy/uid/loki" \
-      "$DOMAIN_EVENT_PREFIX" "$start" "$end" admin:admin
+      "$start" "$end" admin:admin
     return
   fi
   remote "$(instance monitoring)" 120 "cat > /tmp/lt-warnings.py <<'PY'
 $WARNINGS_PY
 PY
-python3 /tmp/lt-warnings.py http://localhost:3100 $DOMAIN_EVENT_PREFIX $start $end ''"
+python3 /tmp/lt-warnings.py http://localhost:3100 $start $end ''"
 }
 
 #

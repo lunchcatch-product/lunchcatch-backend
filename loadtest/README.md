@@ -183,7 +183,6 @@ AWS_PROFILE=<프로필> loadtest/adserving/run.sh capacity cap1 --sha <sha> --se
 ```bash
 LOCAL=""
 [ "${1:-}" = --local ] && { LOCAL=1; shift; }
-DOMAIN_EVENT_PREFIX=COUPON_                                       # 그 도메인 로그의 event 접두사
 RESULT_DOC=docs/design/coupon/loadtest/쿠폰_부하_시험_결과.md       # 경고 로그를 적을 결과 문서. 자리와 이름은 AGENTS.md 의 docs 표가 정한다
 DOMAIN_METRICS='
 issued_inc sum(increase(coupon_issued_total[$W]))
@@ -214,7 +213,7 @@ export default function () {
 }
 ```
 
-- 회차를 돌린 뒤 `record_warnings <회차 이름> <시작 ms> <끝 ms>` 를 부르면 경고 로그가 남는다. 고르는 조건은 그라파나의 경고 로그 패널(lunch-catch/lc-infra#63)과 같다.
+- 회차를 돌린 뒤 `record_warnings <회차 이름> <시작 ms> <끝 ms>` 를 부르면 경고 로그가 남는다. API 서버와 배치 서버의 WARN, ERROR 를 모두 센다. 메시지에 `event=` 가 있으면 그 이벤트로, 없으면 로거 이름으로 묶어 표의 이벤트 칸에 적는다. 도메인 접두사가 든 줄만 세면 커넥션 풀 시간 초과나 처리하지 못한 예외처럼 event 가 없는 경고와 오류가 빠진다(#240).
 - 그다음 `after_run <회차 이름> <run 의 출력 파일>` 을 부르면 지표, 캡처, 무효 판정이 이어서 돈다. 출력 파일에는 `window <시작> <끝>` 과 `hold <시작> <끝>`(ms) 줄이 있어야 한다. 무효면 3 을 돌려주므로 도메인의 `run` 은 그 값으로 끝난다. 회차를 돌기 전에 `require_snapshot <회차 이름>` 을 부른다.
 - 무효 조건은 도메인과 상관없는 것만 공통이 갖는다. 유지 구간의 부하 생성기 1분 평균 CPU 가 80% 를 넘음, ElastiCache 의 CPU 크레딧이 바닥나거나 네트워크 허용량을 넘긴 패킷이 생김, k6 가 목표 부하 구간 끝 전에 멈춤, 유지 구간에서 k6 가 받은 4xx 응답이 전체 요청의 1% 를 넘음(#1367), 회차 구간에 API 서버나 배치 서버의 프로세스가 다시 뜸(#1433)이다. 다시 뜬 것은 같은 수집 대상의 `process_start_time_seconds` 가 바뀐 횟수로 센다. 2026-12-01 #1088 v1 에서 메모리 부족으로 Java 가 회차마다 3~4번 죽었는데 valid 로 적혀 더했다. 확장으로 새로 뜬 서버는 세지 않는다. 진단 회차는 무효를 판정하지 않고 경고만 낸다. 4xx 는 회원 대역을 잘못 주는 것 같은 시험 설정의 오류라 무효로 보고, 5xx 와 시간 초과는 그 버전의 결과라 결과 문서의 실패율로 판정한다. RDS 는 Unlimited 라 크레딧이 바닥나도 무효로 보지 않는다. 로컬은 부하 생성기와 ElastiCache 지표가 없어 k6 조건만 본다.
 - 캡처는 `LC_INFRA_DIR`(기본은 이 저장소 옆의 `infra`)의 스크립트로 한다. 캡처를 결과 문서 옆의 버전 폴더에 두려면 `SNAPSHOT_OUT` 에 그 폴더를 준다. 그 아래에 회차 폴더(`v1-run1/` 등)가 생기고, 안은 `dashboards/`(그라파나의 폴더와 제목), `traces/`(트레이스마다 화면과 로그)로 나뉜다(lunch-catch/lc-infra#191). 캡처가 실패하면 `after_run` 은 4 로 끝난다.
