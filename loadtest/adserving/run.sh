@@ -51,7 +51,7 @@ LOCAL=""
 # 회차가 끝나면 lc-infra 의 캡처가 대시보드의 도메인 폴더에서 광고 서빙만 찍는다(#1305)
 DOMAIN_SNAPSHOT=adserving
 #
-# 기준 초과 표의 API 와 백그라운드 작업(워커, 릴레이)을 Call Tree 의 진입점 함수로 잇는다(#1365). 진단 회차의 캡처가 넘은 것을 펼친다.
+# 기준 초과 판정의 API 와 백그라운드 작업(워커, 릴레이)을 Call Tree 의 진입점 함수로 잇는다(#1365). 진단 회차의 캡처가 넘은 것을 펼친다.
 # cron 작업은 이름이 클래스.메서드() 라 적지 않는다. 메서드 이름이 바뀌면 여기를 고친다. 맞지 않으면 캡처가 어느 진입점에도 없다고 출력한다
 #
 CALLTREE_ENTRIES='GET /v1/feed=FeedController.getFeed
@@ -60,7 +60,7 @@ adserving.impression=ImpressionDispatchJob.dispatchPending
 adserving.impression-write=ImpressionWriteBuffer.runWorker
 adserving.serve-log-write=ServeLogBuffer.runWorker'
 
-# 기준 초과 표의 API 대표 값은 k6 가 본 성공한 요청의 p99 다(#1463). 로컬은 ALB 가 없어 이 값으로 판정한다. k6 의 api 꼬리표를 그 API 이름으로 잇는다
+# 기준 초과 판정의 API 대표 값은 k6 가 본 성공한 요청의 p99 다(#1463). 로컬은 ALB 가 없어 이 값으로 판정한다. k6 의 api 꼬리표를 그 API 이름으로 잇는다
 K6_API_ROUTES='feed=GET /v1/feed,impression=POST /v1/impressions'
 # 광고 서빙의 데우기 초다(#1457). 단계와 램프업은 공통(loadtest/lib/phases.js, common.sh)이 갖고 데우기 길이는 도메인이 정한다(#1468).
 # 4분은 v1 을 3대로 묶어 --warmup 6m 으로 돌린 회차에서 요청당 앱 CPU 와 JIT 컴파일 시간이 평평해진 때다(2026-12-02). run 의 --warmup 으로 바꾼다
@@ -117,19 +117,6 @@ relay_deduct_rows_per_s sum(rate(adserving_impression_dispatch_deduct_batch_sum[
 DOMAIN_LOSS='
 노출 ;; 0.01 ;; sum(increase(http_server_requests_seconds_count{uri="/v1/impressions", status="202"}[$W])) ;; (sum(increase(adserving_impression_dropped_total[$W])) or vector(0)) + (sum(increase(adserving_impression_write_lost_total[$W])) or vector(0))
 서빙 로그 ;; 0.01 ;; sum(increase(adserving_served_cards_total[$W])) ;; (sum(increase(adserving_serve_log_dropped_total[$W])) or vector(0)) + (sum(increase(adserving_serve_log_failed_total[$W])) or vector(0))
-'
-# 결과 문서의 상세 표에 적는 광고 서빙 지표의 뜻이다. 꼴은 loadtest/lib/common.sh 의 COMMON_METRIC_NOTES 와 같다
-DOMAIN_METRIC_NOTES='
-served_cards_inc 피드로 내보낸 카드 수
-serve_log_failed_inc 서빙 로그를 쓰다 실패해 버린 행 수
-serve_log_dropped_inc 서빙 로그 대기열이 차 버린 카드 수
-impression_dispatch_backlog_max 정산에 넘기지 않은 노출 수의 최대
-impression_queue_max 노출 저장 대기열 길이의 최대(API 서버 합)
-impression_dropped_inc 노출 저장 대기열이 차 버린 노출 수
-impression_write_failed_inc 노출 묶음 쓰기가 실패한 횟수(다시 쓴다)
-impression_write_lost_inc 다시 써도 실패해 버린 노출 수
-relay_deduct_avg_s 릴레이가 정산 차감 한 번에 걸린 평균 시간(초)
-relay_deduct_rows_per_s 릴레이가 초당 정산에 넘긴 노출 수
 '
 . "$(dirname "$0")/../lib/common.sh"
 

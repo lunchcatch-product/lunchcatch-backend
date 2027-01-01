@@ -7,7 +7,7 @@
 #   RESULT_DOC           경고 로그 건수를 적을 결과 문서다. 저장소 루트에서의 경로다
 #   DOMAIN_LOSS          결과 문서의 유실 표에 적을 대상이다. 한 줄에 "대상 ;; 목표 비율 ;; 받은 수 PromQL ;; 잃은 수 PromQL" 이고 목표가 - 면 판정하지 않는다
 #   DOMAIN_METRICS       metrics 가 공통 지표 뒤에 더 묻는 지표다. 한 줄에 "이름 PromQL" 이고 구간은 $W 로 쓴다
-#   K6_API_ROUTES        기준 초과 표에 적을 k6 의 api 꼬리표와 그 API 다(로컬은 이 값으로 판정한다). 예: feed=GET /v1/feed,impression=POST /v1/impressions
+#   K6_API_ROUTES        기준 초과 판정(result.json 의 overrun)에 쓸 k6 의 api 꼬리표와 그 API 다(로컬은 이 값으로 판정한다). 예: feed=GET /v1/feed,impression=POST /v1/impressions
 #
 
 # lc-infra 의 member-env.sh 가 어느 계정에서나 이 접두사로 띄운다 (lunch-catch/lc-infra#53). 리소스, SSM 경로, 컨테이너 이름이 모두 이것이다
@@ -732,21 +732,6 @@ app_cpu_max max(max_over_time(process_cpu_usage{job=~".*app.*"}[$W]))
 loadgen_cpu_max_pct max_over_time((100 * sum(rate(node_cpu_seconds_total{role="load-test",mode!="idle"}[1m])) / sum(rate(node_cpu_seconds_total{role="load-test"}[1m])))[$W:15s])
 '
 
-# 결과 문서의 상세 표에서 지표마다 적는 뜻이다. 한 줄에 "이름 뜻" 이다. 도메인의 것은 DOMAIN_METRIC_NOTES 가 뒤에 더한다
-COMMON_METRIC_NOTES='
-hikari_pending_max DB 연결을 기다린 요청 수의 최대(API 서버 합)
-hikari_active_max 쓰고 있는 DB 연결 수의 최대(API 서버 합)
-hikari_timeout_inc DB 연결을 얻지 못하고 시간이 초과된 수
-hikari_acquire_avg_ms DB 연결을 얻는 데 걸린 평균 시간(ms)
-hikari_usage_avg_ms DB 연결을 빌려 쓴 평균 시간(ms)
-mysql_commit_per_s MySQL 의 초당 커밋 수
-mysql_insert_per_s MySQL 의 초당 INSERT 수
-mysql_threads_running_max MySQL 에서 동시에 실행 중인 스레드 수의 최대
-app_cpu_avg API 서버 JVM 의 CPU 사용률 평균(1 이 한도 전부, API 서버 평균)
-app_cpu_max 앱 JVM 의 CPU 사용률 최대(1 이 한도 전부)
-loadgen_cpu_max_pct 부하 생성기 CPU 사용률(1분 평균)의 최대(%). 회차의 무효 판정에 쓴다
-'
-
 # 초를 CloudWatch 가 받는 UTC 시각으로 바꾼다. 리눅스와 WSL 의 date 는 -d @초 를, macOS 의 date 는 -r 초 를 받는다(#1228)
 utc_iso() {
   date -u -d "@$1" +%FT%TZ 2> /dev/null || date -u -r "$1" +%FT%TZ
@@ -1382,7 +1367,7 @@ cw_points() {
   printf '%s\n' "$out"
 }
 
-# 기준 초과 표에 적는 API 의 대표 값이다(#1463). k6 요약(--summary-export)에서 유지 구간의 성공한 요청 p99 를 API 이름마다 낸다.
+# 기준 초과 판정(result.json 의 overrun)에 쓰는 API 의 대표 값이다(#1463). k6 요약(--summary-export)에서 유지 구간의 성공한 요청 p99 를 API 이름마다 낸다.
 # 인자는 요약 파일과 K6_API_ROUTES(k6 의 api 꼬리표=API 이름)다. 결과 문서의 핵심 수치와 같은 값이라 두 표가 어긋나지 않는다.
 # 판정은 모니터링과 같게 ALB 값(alb_hold)으로 한다. ALB 가 없는 로컬만 이 값으로 판정한다
 IFS= read -r -d '' K6_P99_PY <<'PY' || true
@@ -2113,55 +2098,28 @@ def basis(t, default):
     return '%s(%s)' % (fmt_s(t), '기본값' if default else '설정')
 
 def render_overrun(o):
-    # 회차의 기준 초과 표다(#1339). 기준은 앱의 overrun_threshold_seconds 이고 값은 유지 구간으로 센다.
-    # API 의 p99 는 k6 가 본 성공한 요청의 값이고, 판정은 모니터링과 같은 ALB 기준이다(#1463). 넘은 API 만 트레이스를 고른다
-    out = ['', '### 기준 초과(유지 구간)', '']
+    #
+    # 회차의 기준을 넘은 작업이다(#1339). 기준은 앱의 overrun_threshold_seconds 이고 값은 유지 구간으로 센다.
+    # 해석에 쓰는 것만 적는다(#242). 릴레이와 워커는 기준을 넘은 것만, cron 은 구간에 실행한 것만 적는다.
+    # API 의 p99 와 판정은 핵심 수치와 같은 값이라 적지 않는다. 요청 경로의 메서드는 트레이스 그림이 단계마다 보여 준다
+    #
+    out = ['', '### 기준을 넘은 작업(유지 구간)', '']
     if o is None:
         return out + ['기준 초과를 묻지 못했다']
-    out += ['#### API', '', 'p99 는 k6 가 본 유지 구간의 성공한 요청 p99 다(위 핵심 수치와 같은 값). 판정은 API 대시보드의 기준을 넘은 그래프와 같은 기준이다. 곧 ALB 가 잰 API(대상 그룹)별 p99 가 목표를 넘었는지로 정하고, 대상 그룹이 따로 없는 API 는 대상 그룹 app 의 값을 기본 기준과 견준다. 로컬은 ALB 가 없어 k6 의 p99 로 정한다. k6 가 부르지 않은 API 는 판정하지 않는다.',
-            '', '| API | 기준 | p99(k6) | 판정 | 가장 오래 걸린 트레이스 |', '|---|---|---|---|---|']
-    for a in o['apis']:
-        tr = '`%s` %s' % (a['trace']['id'], fmt_s((a['trace'].get('ms') or 0) / 1000)) if a.get('trace') else '-'
-        if a.get('trace') and a.get('partial'):
-            tr += '(일부에서 고름)'
-        out.append('| %s | %s | %s | %s | %s |' % (a['name'], basis(a['threshold'], a['default']), fmt_s(a['p99']), judge(a['over']), tr))
-    if not o['apis']:
-        out.append('| 요청 없음 | - | - | - | - |')
-    out += ['', '#### 요청 경로의 메서드', '']
-    tracing = o.get('tracing') or ('ok' if o.get('traced') else 'no-tempo')
-    if tracing == 'no-tempo':
-        out.append('메서드: 추적을 켜지 않았다(Tempo 가 없다)')
-    elif tracing == 'no-traces':
-        out.append('메서드: Tempo 에 이 구간의 남은 트레이스가 없다. 앱에 추적을 붙이지 않았거나 샘플링에서 모두 빠졌다')
-    elif not o['methods']:
-        out.append('메서드: 그 API 의 기준을 넘은 자식 스팬이 없다')
+    crons = [j for j in o['jobs'] if j['kind'] == 'cron 배치' and j['value'] is not None]
+    over = [j for j in o['jobs'] if j['kind'] not in ('cron 배치', '상태 확인') and j['over']]
+    if over:
+        out += ['| 작업 | 종류 | 기준 | 값 | 참고 |', '|---|---|---|---|---|']
+        for j in over:
+            out.append('| `%s` | %s | %s | %s %s | %s |' % (j['name'], j['kind'], basis(j['threshold'], j['default']), j['value_label'], fmt_s(j['value']), j['note'] or '-'))
     else:
-        out += ['메서드는 그 API 아래에서 그 API 의 기준을 넘은 자식 스팬이다. 남은 트레이스(앞단 샘플링과 테일 샘플링을 지난 것)만 세어 넘은 수는 전체 요청의 수가 아니다. 우리 코드의 메서드에는 스팬이 없어 DB 쿼리, 외부 호출 같은 경계만 나온다',
-                '', '| API | 메서드 | 기준 | 넘은 수 | p99 | 가장 오래 걸린 트레이스 |', '|---|---|---|---|---|---|']
-        for m in o['methods']:
-            count = fmt_n(m['count']) + (' 이상(일부만 셌다)' if m.get('partial') else '')
-            out.append('| %s | `%s` | %s | %s | %s | `%s` |' % (m['api'], m['method'], fmt_s(m['threshold']), count, fmt_s(m['p99']), m['trace']))
-        if o.get('methods_cut'):
-            out += ['', '메서드 %s줄은 출력 한도 때문에 덜어 냈다. p99 가 큰 것부터 남겼다' % fmt_n(o['methods_cut'])]
-        if any(m.get('partial') for m in o['methods']) or any(a.get('partial') for a in o['apis']):
-            out += ['', '일부만 셌다: Tempo 검색은 트레이스 %s개, 트레이스마다 스팬 %s개까지만 돌려줘, 그 상한에 닿은 API 는 넘은 수와 p99, 가장 오래 걸린 트레이스가 그 일부에서 센 값이다' % (o.get('limit', 500), o.get('spss', 100))]
-    # 릴레이와 워커는 늘 돌아 값이 있다. cron 은 하루 한 번 도는 것이 많아 구간에 실행이 없을 때가 많아 따로 표를 두고,
-    # 실행 여부를 칸으로 적는다. 작업이 늘어도 표의 줄이 늘 뿐 글을 고치지 않는다
-    crons = [j for j in o['jobs'] if j['kind'] in ('cron 배치', '상태 확인')]
-    others = [j for j in o['jobs'] if j not in crons]
-    if others:
-        out += ['', '#### 릴레이와 워커', '', '| 작업 | 종류 | 기준 | 값 | 판정 | 참고 |', '|---|---|---|---|---|---|']
-        for j in others:
-            value = '%s %s' % (j['value_label'], fmt_s(j['value'])) if j['value'] is not None else '지표 없음'
-            out.append('| `%s` | %s | %s | %s | %s | %s |' % (j['name'], j['kind'], basis(j['threshold'], j['default']), value, judge(j['over']), j['note'] or '-'))
+        out.append('기준을 넘은 릴레이와 워커는 없다.')
     if crons:
-        out += ['', '#### 기준을 넘은 cron', '', '| 작업 | 기준 | 구간에 실행 | 실행 한 번 | 판정 |', '|---|---|---|---|---|']
-        # 구간에 돈 작업을 먼저 적는다
-        for j in sorted(crons, key=lambda j: (j['value'] is None, j['name'])):
-            ran = j['value'] is not None
-            crit = '판정하지 않음(상태 확인)' if j['kind'] == '상태 확인' else basis(j['threshold'], j['default'])
-            verdict = '-' if j['kind'] == '상태 확인' or not ran else judge(j['over'])
-            out.append('| `%s` | %s | %s | %s | %s |' % (j['name'], crit, '있음' if ran else '없음', fmt_s(j['value']) if ran else '-', verdict))
+        out += ['', '| 구간에 실행한 cron | 기준 | 실행 한 번 | 판정 |', '|---|---|---|---|']
+        for j in sorted(crons, key=lambda j: j['name']):
+            out.append('| `%s` | %s | %s | %s |' % (j['name'], basis(j['threshold'], j['default']), fmt_s(j['value']), judge(j['over'])))
+    else:
+        out += ['', '구간에 실행한 cron 은 없다.']
     return out
 
 def render(doc, version_dir):
@@ -2176,70 +2134,12 @@ def render(doc, version_dir):
     tag = os.path.basename(os.path.normpath(version_dir))
     rel = os.path.relpath(version_dir, os.path.dirname(os.path.abspath(doc)))
     version = re.sub(r'-run\d+$', '', runs[0]['name']) if runs else tag
-    out = ['<!-- result:%s -->' % tag, '### %s' % version, '']
-    out.append('`run` 이 회차마다 적는다(#1326). 유지 구간만 센다. 지연은 k6 가 본 성공한 요청의 p99 로, 오류는 k6 가 본 실패율로 판정한다(#1449). 분위수는 같은 uri 의 메서드를 합쳐 센다.')
-    if len(runs) > 1:
-        out.append('%d회 묶음은 핵심 수치와 상세의 평균, 시간, 초당 값은 평균이고, 이름이 `_max`, `_inc`(건수)로 끝나거나 CPU 최대, 허용량 초과인 값은 가장 큰 값, 크레딧과 `_min` 은 가장 작은 값이다.' % len(runs))
-    # 판정은 k6 값으로 한다(#1329, #1449). 성공한 요청의 p99 가 지연 판정, 실패율이 오류 판정이다. 실패한 요청의 p99 는 실패가 빠른지(바로 돌아온 5xx) 느린지(시간 초과)를 가른다
-    out += ['', '#### 핵심 수치(k6, 유지 구간)', '', '통과 기준은 이 표로 판정한다. 성공 p50 / p95 / p99 는 성공한 요청(상태 200~399)만으로 낸 지연이고, 실패율에는 5xx 와 시간 초과, 앱에 닿기 전의 실패가 모두 든다. 실패 p99 는 판정에 쓰지 않는다.',
-            '', '| API(k6 꼬리표) | 회차 | 요청 | 초당 | 성공 p50 / p95 / p99 | 실패 | 실패율 | 실패 p99 |', '|---|---|---|---|---|---|---|---|']
-    apis = sorted({a for r in runs for a in r.get('k6', {})})
-    for a in apis:
-        cells = []
-        for r in runs:
-            k = r.get('k6', {}).get(a)
-            if not k:
-                continue
-            hold = (r['hold'][1] - r['hold'][0]) / 1000
-            k = dict(k, tps=k['requests'] / hold if hold > 0 else None)
-            cells.append(k)
-            out.append('| %s | %s | %s | %s | %s / %s / %s | %s | %s | %s |' % (a, r['name'], fmt_n(k['requests']), fmt_n(round(k['tps'], 1) if k['tps'] is not None else None),
-                       fmt_s(k.get('p50_ok')), fmt_s(k.get('p95_ok')), fmt_s(k.get('p99_ok')), fmt_n(k['failed']), fmt_pct(k['rate']), fmt_s(k.get('p99_failed'))))
-        if len(cells) > 1:
-            avg = lambda key: reduce([c.get(key) for c in cells], 'avg')
-            tps = avg('tps')
-            out.append('| %s | **%d회 평균** | %s | %s | %s / %s / %s | %s | %s | %s |' % (a, len(cells), fmt_n(round(avg('requests'), 1)), fmt_n(round(tps, 1) if tps is not None else None),
-                       fmt_s(avg('p50_ok')), fmt_s(avg('p95_ok')), fmt_s(avg('p99_ok')), fmt_n(round(avg('failed'), 1)), fmt_pct(avg('rate')), fmt_s(avg('p99_failed'))))
-    if not apis:
-        out.append('| 요약 없음 | - | - | - | - | - | - | - |')
-    # 응답 상태 코드(#1463). k6 가 유지 구간에 보낸 요청이 받은 상태 코드다. 0 은 응답을 받지 못한 요청(시간 초과, 연결 실패)이다.
-    # 5xx 를 ALB 가 냈는지 앱이 냈는지는 k6 가 가를 수 없어 대시보드에서 본다
-    status = {}
-    for r in runs:
-        try:
-            for line in open(os.path.join(r['dir'], 'k6-status.txt'), encoding='utf-8'):
-                if not line.strip():
-                    continue
-                for labels, v in ast.literal_eval(line.strip().partition(' ')[2]):
-                    status.setdefault((labels.get('name', '-'), labels.get('status', '-')), {})[r['name']] = v
-        except (OSError, ValueError, SyntaxError):
-            continue
-    if status:
-        out += ['', '#### 응답 상태 코드(k6, 유지 구간)', '', '0 은 응답을 받지 못한 요청(시간 초과, 연결 실패)이다. 5xx 를 ALB 가 냈는지 API 서버가 냈는지는 k6 가 가를 수 없어 API 대시보드의 ALB 가 직접 낸 5xx 패널에서 본다.',
-                '', '| 요청 | 상태 | ' + ' | '.join(r['name'] for r in runs) + ' |', '|---|---|' + '---|' * len(runs)]
-        for (n, code), per in sorted(status.items()):
-            out.append('| %s | %s | %s |' % (n, code, ' | '.join(fmt_n(round(per[r['name']])) if r['name'] in per else '-' for r in runs)))
-    # 유실(#1557). 도메인이 DOMAIN_LOSS 로 준 대상마다 유지 구간에 받은 수 가운데 버리거나 끝내 쓰지 못한 수의 비율이다. 지표가 없으면 빈칸이고 0 으로 채우지 않는다
-    loss = []
-    for r in runs:
-        try:
-            spec = [l.rstrip('\n').split(' ;; ') for l in open(os.path.join(r['dir'], 'loss-spec.txt'), encoding='utf-8')]
-            vals = parse(open(os.path.join(r['dir'], 'loss.txt'), encoding='utf-8'))
-        except OSError:
-            continue
-        spec = [s for s in spec if len(s) == 4 and not s[0].startswith('#')]
-        for i, (target, goal, _, _) in enumerate(spec, 1):
-            recv, lost = (next((v for _, v in vals.get(k + str(i), []) if v == v), None) for k in ('recv', 'lost'))
-            loss.append((target, r['name'], recv, lost, None if goal.strip() == '-' else float(goal)))
-    if loss:
-        out += ['', '#### 유실(유지 구간)', '', '받은 수 가운데 버리거나 끝내 쓰지 못한 수의 비율이다. 목표는 도메인이 정한 값이고 유실률이 목표 이상이면 넘음이다. 지표가 없는 버전은 빈칸이다(#1557).',
-                '', '| 대상 | 회차 | 받은 수 | 잃은 수 | 유실률 | 목표 | 판정 |', '|---|---|---|---|---|---|---|']
-        for target, name, recv, lost, goal in sorted(loss, key=lambda x: (x[0], x[1])):
-            rate = lost / recv if recv and lost is not None else None
-            verdict = '-' if rate is None or goal is None else ('**넘음**' if rate >= goal else '안 넘음')
-            out.append('| %s | %s | %s | %s | %s | %s | %s |' % (target, name, fmt_n(None if recv is None else round(recv)), fmt_n(None if lost is None else round(lost)),
-                       fmt_pct(rate), '-' if goal is None else fmt_pct(goal) + ' 미만', verdict))
-    # 데우기 확인(#1457). 유지 구간의 첫 1분과 나머지의 k6 성공 요청 p99 다. 데우기가 모자라면 첫 1분이 크다. 판정에는 쓰지 않는다
+    #
+    # 버전 절에는 판정과 해석에 쓰는 것만 둔다(#242). 표 읽는 법은 버전마다 같아 loadtest/README.md 의 결과 문서 절이 갖는다.
+    # 상세 지표와 트레이스 목록은 회차 폴더의 result.json 과 traces.txt 가 갖는다
+    #
+    out = ['<!-- result:%s -->' % tag, '### %s' % version]
+    # 데우기 확인(#1457). 유지 구간의 첫 1분과 나머지의 k6 성공 요청 p99 의 비다. 판정에는 쓰지 않아 핵심 수치의 칸 하나로 둔다
     split = {}
     for r in runs:
         try:
@@ -2252,56 +2152,87 @@ def render(doc, version_dir):
                     split.setdefault(labels.get('api', '-'), {}).setdefault(r['name'], {})[key] = v
         except (OSError, ValueError, SyntaxError):
             continue
-    if split:
-        out += ['', '#### 데우기 확인(유지 구간의 첫 1분과 나머지, k6 성공 요청 p99)', '', '데우기가 모자라면 첫 1분이 나머지보다 크다. 판정에는 쓰지 않는다(#1457).',
-                '', '| API | 회차 | 첫 1분 | 나머지 | 첫 1분 ÷ 나머지 |', '|---|---|---|---|---|']
-        for u in sorted(split):
-            for name, v in sorted(split[u].items()):
-                f, rr = v.get('first'), v.get('rest')
-                ratio = ('%.2f' % (f / rr)) if f is not None and rr else '-'
-                out.append('| %s | %s | %s | %s | %s |' % (u, name, fmt_s(f), fmt_s(rr), ratio))
-    names = []
+    def warm(a, name):
+        v = split.get(a, {}).get(name, {})
+        f, rr = v.get('first'), v.get('rest')
+        return ('%.2f' % (f / rr)) if f is not None and rr else '-'
+    # 판정은 k6 값으로 한다(#1329, #1449). 성공한 요청의 p99 가 지연 판정, 실패율이 오류 판정이다. 실패한 요청의 p99 는 실패가 빠른지(바로 돌아온 5xx) 느린지(시간 초과)를 가른다
+    out += ['', '| API(k6 꼬리표) | 회차 | 요청 | 초당 | 성공 p50 / p95 / p99 | 실패 | 실패율 | 실패 p99 | 데우기 비 |', '|---|---|---|---|---|---|---|---|---|']
+    apis = sorted({a for r in runs for a in r.get('k6', {})})
+    for a in apis:
+        cells = []
+        for r in runs:
+            k = r.get('k6', {}).get(a)
+            if not k:
+                continue
+            hold = (r['hold'][1] - r['hold'][0]) / 1000
+            k = dict(k, tps=k['requests'] / hold if hold > 0 else None)
+            cells.append(k)
+            out.append('| %s | %s | %s | %s | %s / %s / %s | %s | %s | %s | %s |' % (a, r['name'], fmt_n(k['requests']), fmt_n(round(k['tps'], 1) if k['tps'] is not None else None),
+                       fmt_s(k.get('p50_ok')), fmt_s(k.get('p95_ok')), fmt_s(k.get('p99_ok')), fmt_n(k['failed']), fmt_pct(k['rate']), fmt_s(k.get('p99_failed')), warm(a, r['name'])))
+        if len(cells) > 1:
+            avg = lambda key: reduce([c.get(key) for c in cells], 'avg')
+            tps = avg('tps')
+            out.append('| %s | **%d회 평균** | %s | %s | %s / %s / %s | %s | %s | %s | - |' % (a, len(cells), fmt_n(round(avg('requests'), 1)), fmt_n(round(tps, 1) if tps is not None else None),
+                       fmt_s(avg('p50_ok')), fmt_s(avg('p95_ok')), fmt_s(avg('p99_ok')), fmt_n(round(avg('failed'), 1)), fmt_pct(avg('rate')), fmt_s(avg('p99_failed'))))
+    if not apis:
+        out.append('| 요약 없음 | - | - | - | - | - | - | - | - |')
+    # 응답 상태 코드(#1463). k6 가 유지 구간에 보낸 요청이 받은 상태 코드다. 0 은 응답을 받지 못한 요청(시간 초과, 연결 실패)이다.
+    # 5xx 를 ALB 가 냈는지 앱이 냈는지는 k6 가 가를 수 없어 대시보드에서 본다
+    status = {}
     for r in runs:
-        for n in r['detail']:
-            if n not in names:
-                names.append(n)
-    # 지표의 뜻은 record_result 가 METRIC_NOTES 로 넘긴다(공통과 도메인). 없으면 비운다
-    notes = dict(l.strip().split(' ', 1) for l in os.environ.get('METRIC_NOTES', '').splitlines() if ' ' in l.strip())
-    out += ['', '#### 상세', '', '| 뜻 | 지표 | ' + ' | '.join(r['name'] for r in runs) + (' | %d회 묶음 |' % len(runs) if len(runs) > 1 else ' |'),
-            '|---|---|' + '---|' * (len(runs) + (1 if len(runs) > 1 else 0))]
-    for n in names:
-        vals = [r['detail'].get(n) for r in runs]
-        row = '| %s | `%s` | ' % (notes.get(n, '-'), n) + ' | '.join(fmt_n(v) for v in vals)
-        if len(runs) > 1:
-            row += ' | ' + fmt_n(reduce(vals, kind(n)))
-        out.append(row + ' |')
+        try:
+            for line in open(os.path.join(r['dir'], 'k6-status.txt'), encoding='utf-8'):
+                if not line.strip():
+                    continue
+                for labels, v in ast.literal_eval(line.strip().partition(' ')[2]):
+                    status.setdefault((labels.get('name', '-'), labels.get('status', '-')), {})[r['name']] = v
+        except (OSError, ValueError, SyntaxError):
+            continue
+    #
+    # 성공(200~399) 밖의 응답만 회차마다 한 줄로 적는다(#242). 핵심 수치는 k6 꼬리표(api)로, 상태 코드는 요청 이름(name)으로 세어 한 칸에 합치지 않는다.
+    # 성공한 응답의 수는 핵심 수치의 요청과 실패에서 나온다
+    #
+    if status:
+        ok = lambda code: code.isdigit() and 200 <= int(code) <= 399
+        out.append('')
+        for r in runs:
+            bad = ['`%s` %s %s' % (n, code, fmt_n(round(per[r['name']]))) for (n, code), per in sorted(status.items()) if r['name'] in per and not ok(code)]
+            out.append('- %s 실패한 응답: %s' % (r['name'], ', '.join(bad) if bad else '없다'))
+    # 유실(#1557). 도메인이 DOMAIN_LOSS 로 준 대상마다 유지 구간에 받은 수 가운데 버리거나 끝내 쓰지 못한 수의 비율이다. 지표가 없으면 빈칸이고 0 으로 채우지 않는다
+    loss = []
+    for r in runs:
+        try:
+            spec = [l.rstrip('\n').split(' ;; ') for l in open(os.path.join(r['dir'], 'loss-spec.txt'), encoding='utf-8')]
+            vals = parse(open(os.path.join(r['dir'], 'loss.txt'), encoding='utf-8'))
+        except OSError:
+            continue
+        spec = [s for s in spec if len(s) == 4 and not s[0].startswith('#')]
+        for i, (target, goal, _, _) in enumerate(spec, 1):
+            recv, lost = (next((v for _, v in vals.get(k + str(i), []) if v == v), None) for k in ('recv', 'lost'))
+            # 받은 수의 지표가 없는 대상은 그 버전에 그 기능이 없다. 빈 행을 두지 않는다(#242)
+            if recv is None:
+                continue
+            loss.append((target, r['name'], recv, lost, None if goal.strip() == '-' else float(goal)))
+    if loss:
+        out += ['', '| 유실 대상 | 회차 | 받은 수 | 잃은 수 | 유실률 | 목표 | 판정 |', '|---|---|---|---|---|---|---|']
+        for target, name, recv, lost, goal in sorted(loss, key=lambda x: (x[0], x[1])):
+            rate = lost / recv if recv and lost is not None else None
+            verdict = '-' if rate is None or goal is None else ('**넘음**' if rate >= goal else '안 넘음')
+            out.append('| %s | %s | %s | %s | %s | %s | %s |' % (target, name, fmt_n(None if recv is None else round(recv)), fmt_n(None if lost is None else round(lost)),
+                       fmt_pct(rate), '-' if goal is None else fmt_pct(goal) + ' 미만', verdict))
     for r in runs:
         d = os.path.join(rel, os.path.basename(r['dir']))
-        # 회차마다의 그림, 트레이스, 기준 초과는 접어 둔다. 회차 셋이면 버전 절이 300줄 남짓이 된다. 위의 요약 표는 펼쳐 둔다.
+        # 회차마다의 그림과 기준을 넘은 작업은 접어 둔다. 위의 판정 표는 펼쳐 둔다.
         # 접기 안의 Markdown 이 그려지려면 summary 뒤와 끝 앞에 빈 줄이 있어야 한다(GitHub, VS Code)
-        out += ['', '<details><summary><b>%s</b>: 대시보드, 트레이스, 기준 초과</summary>' % r['name']]
-        traces, notes = trace_rows(r['dir']) or (None, [])
-        out += dashboard_section(r['dir'], d, r['name'], traces)
-        out += ['', '### 트레이스']
-        if traces is None:
-            out += ['', '트레이스: 고른 목록(`traces.txt`)이 없다. 트레이싱을 켜지 않았거나 캡처가 트레이스를 찍지 않았다']
-        elif not traces:
-            out += ['', '트레이스: ' + (' '.join(notes) or '기준을 넘은 트레이스가 없다')]
-        else:
-            # 파일마다 칸을 둔다. 한 칸에 링크를 모으면 표가 좁을 때 링크마다 줄이 바뀌어 줄이 길어진다
-            files = ('trace.png', 'logs.png', 'logs.txt')
-            tail = ' 트레이스 ID | 트레이스 그림 | 로그 그림 | 로그 원문 | 경고와 오류 |'
-            api, background = trace_groups(traces)
-            for title, rows, head in (('기준을 넘은 그래프: API마다 응답 시간 p99', api, '| 대상 | 판정 값 | 걸린 시간 |'),
-                                      ('기준을 넘은 백그라운드 작업', background, '| 종류 | 대상 | 판정 값 | 걸린 시간 |')):
-                if not rows:
-                    continue
-                out += ['', '#### %s' % title, '', '판정 값은 회차 구간의 최댓값이다.', '', head + tail, '|---' * (head.count('|') - 1 + 5) + '|']
-                for t in rows:
-                    cells = [file_link(r['dir'], d, t['dir'], f) for f in files]
-                    lead = [t['kind']] if 'kind' in t else []
-                    out.append('| ' + ' | '.join(lead + ['`%s`' % t['target'], t['value'], fmt_s(t['ms'] / 1000), '`%s`' % t['id']] + cells
-                                                 + [', '.join('`%s`' % e for e in t['events']) or '-']) + ' |')
+        out += ['', '<details><summary><b>%s</b>: 대시보드, 트레이스, 기준을 넘은 작업</summary>' % r['name']]
+        traces, _ = trace_rows(r['dir']) or (None, [])
+        # 나머지 대시보드와 트레이스 목록은 회차 폴더의 것을 가리킨다(#242). 진단 절은 지금처럼 표로 잇는다
+        out += dashboard_section(r['dir'], d, r['name'], traces, table=False)
+        rest = ['[dashboards/](%s)' % os.path.join(d, 'dashboards')] if os.path.isdir(os.path.join(r['dir'], 'dashboards')) else []
+        rest += ['[traces.txt](%s)' % os.path.join(d, 'traces.txt')] if traces else []
+        if rest:
+            out += ['', '나머지 대시보드와 고른 트레이스는 회차 폴더의 %s 에 있다.' % ', '.join(rest)]
         out += render_overrun(r.get('overrun'))
         out += ['', '</details>']
     out.append('<!-- /result:%s -->' % tag)
@@ -2321,7 +2252,7 @@ def render(doc, version_dir):
         lines[last + 1:last + 1] = [''] + out
     open(doc, 'w', encoding='utf-8').write('\n'.join(lines))
 
-def dashboard_section(run_dir, rel, name, traces):
+def dashboard_section(run_dir, rel, name, traces, table=True):
     # 회차의 대시보드 절이다. 측정 회차와 진단 회차가 같이 쓴다. API 와 도메인 대시보드, 가장 느린 트레이스 그림을 펼치고 나머지는 분류마다의 표로 잇는다
     out, shown = ['', '### 대시보드', ''], []
     for pattern in ('dashboards/2._서비스/2._API.png', 'dashboards/3._도메인/*.png'):
@@ -2335,7 +2266,7 @@ def dashboard_section(run_dir, rel, name, traces):
         if os.path.exists(os.path.join(run_dir, f)):
             shown.append(f)
             out.append('![%s 가장 느린 트레이스 %s](%s)' % (name, slow['id'], os.path.join(rel, f)))
-    rest = dashboard_table(run_dir, rel, shown)
+    rest = dashboard_table(run_dir, rel, shown) if table else []
     if rest:
         out += ['', '#### 나머지 대시보드'] + rest
     return out
@@ -2754,7 +2685,7 @@ record_result() {
   fi
   doc="$ROOT/$RESULT_DOC"
   ! copy_only || doc=$(local_doc)
-  METRIC_NOTES="$COMMON_METRIC_NOTES${DOMAIN_METRIC_NOTES:-}" python3 -c "$RESULT_PY" render "$doc" "$SNAPSHOT_OUT" || rc=$?
+  python3 -c "$RESULT_PY" render "$doc" "$SNAPSHOT_OUT" || rc=$?
   case "$rc" in
     0) echo "result $name -> $doc" ;;
     3) echo "WARN: $RESULT_DOC 에 제목에 '회차별 결과' 가 든 절이 없어 적지 않았다. 절의 머리말을 쓰고 다시 적는다" >&2; return 0 ;;
@@ -2973,7 +2904,7 @@ commit_diag() {
 }
 
 #
-# 진단 회차의 Call Tree 에서 펼칠 함수를 고른다(#1365). 기준 초과 표에서 넘은 API 와 백그라운드 작업을 Call Tree 의 진입점 함수로 바꾼다.
+# 진단 회차의 Call Tree 에서 펼칠 함수를 고른다(#1365). 기준 초과 판정(result.json 의 overrun)에서 넘은 API 와 백그라운드 작업을 Call Tree 의 진입점 함수로 바꾼다.
 # cron 과 상태 확인은 이름이 이미 클래스.메서드() 라 괄호만 뗀다. API 와 워커, 릴레이는 도메인의 run.sh 가 CALLTREE_ENTRIES 에 "이름=함수" 로 준다.
 # 잇지 못한 이름은 넘기지 않고 경고한다. 넘은 것이 없으면 아무것도 내지 않고, 캡처가 큰 진입점을 대신 펼친다(lunch-catch/lc-infra#221)
 #
@@ -3004,7 +2935,7 @@ after_run() {
   read -r _ ws we < <(grep -m1 '^window ' "$out" || echo "window 0 0")
   read -r _ hs he < <(grep -m1 '^hold ' "$out" || echo "hold 0 0")
   [ "$ws" -gt 0 ] && [ "$hs" -gt 0 ] || { echo "INVALID $name: run 의 출력에 window 나 hold 줄이 없다"; return 3; }
-  # 결과는 유지 구간만 센다(README "데우기와 램프업"). 상세 표와 무효 판정의 크레딧도 유지 구간의 값이다(#1557)
+  # 결과는 유지 구간만 센다(README "데우기와 램프업"). 상세 지표(result.json)와 무효 판정의 크레딧도 유지 구간의 값이다(#1557)
   step metrics "$name"
   echo "metrics $name hold $hs $he"
   metrics_out=$(mktemp)
