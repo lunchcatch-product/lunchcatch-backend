@@ -24,7 +24,7 @@ LOCAL=""
 DOMAIN_SNAPSHOT=coupon
 CALLTREE_ENTRIES='POST /v1/coupons=CouponController.issueCoupon
 coupon.issue=CouponIssueBatcher.runWorker'
-# 기준 초과 표의 API 대표 값은 k6 가 본 성공한 요청의 p99 다(#1463). k6 의 api 꼬리표를 그 API 이름으로 잇는다
+# 기준 초과 판정의 API 대표 값은 k6 가 본 성공한 요청의 p99 다(#1463). k6 의 api 꼬리표를 그 API 이름으로 잇는다
 K6_API_ROUTES='coupon=POST /v1/coupons'
 # 데우기 300초와 몰림 앞의 빈 10초다. issue.js 의 WARM_SECONDS + GAP_SECONDS 와 같다
 RAMP_SECONDS=310
@@ -37,14 +37,6 @@ issue_system_error_inc sum(increase(coupon_issue_results_total{result="SYSTEM_ER
 issue_rejected_inc sum(increase(coupon_issue_results_total{result="COUPON-008"}[$W]))
 issue_queue_max max_over_time(sum(async_worker_queue_size{worker="coupon.issue"})[$W:5s])
 recovery_queue_max max_over_time(sum(async_worker_queue_size{worker="coupon.issue-recovery"})[$W:5s])
-'
-DOMAIN_METRIC_NOTES='
-issue_success_inc 발급 서비스가 확정한 발급 수
-issue_sold_out_inc 재고 소진으로 거절한 수(COUPON-006)
-issue_system_error_inc 시스템 오류로 끝난 발급 수
-issue_rejected_inc 접수 상한이나 처리 기한으로 거절한 수(COUPON-008)
-issue_queue_max 발급 묶음 대기열 길이의 최대(API 서버 합)
-recovery_queue_max 발급 큐 복구 대기열 길이의 최대(API 서버 합)
 '
 . "$(dirname "$0")/../lib/common.sh"
 
