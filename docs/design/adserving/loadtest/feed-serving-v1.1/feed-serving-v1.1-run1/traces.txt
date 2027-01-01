@@ -1,0 +1,7 @@
+번호	폴더	패널	대상	판정 값(구간 최댓값)	걸린 시간(ms)	트레이스 ID
+1	traces/01-api-v1-feed-0.3	API별 응답 시간 p99 (기준 초과 구간 클릭: 트레이스)	uri=/v1/feed, target=0.3	14.4	14379.9	05ac66d0e27d0e29ff50a8aff71d9d35
+2	traces/02-api-v1-feed-0.3	API별 응답 시간 p99 (기준 초과 구간 클릭: 트레이스)	uri=/v1/feed, target=0.3	14.4	14198.3	444f7a51050e83f60698f9aaf71b2b48
+3	traces/03-api-v1-feed-0.3	API별 응답 시간 p99 (기준 초과 구간 클릭: 트레이스)	uri=/v1/feed, target=0.3	14.4	14147.2	5cba7bb1571c28e8fd18748f18cdc99a
+4	traces/04-background-serve-log-writer	워커별 작업 대기 시간 (기준 초과 구간 클릭: 트레이스)	thread_name=serve-log-writer	16.2	1403.1	5ff36e4ed595f3250268feb2652ab860
+5	traces/05-background-serve-log-writer	워커별 작업 대기 시간 (기준 초과 구간 클릭: 트레이스)	thread_name=serve-log-writer	16.2	910.3	fe2a619216f0cd4f046b23d109da657c
+6	traces/06-background-serve-log-writer	워커별 작업 대기 시간 (기준 초과 구간 클릭: 트레이스)	thread_name=serve-log-writer	16.2	853.2	d93852861b1ab443fa9e995c858daac9

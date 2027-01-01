@@ -1,0 +1,3 @@
+트레이스 444f7a51050e83f60698f9aaf71b2b48 의 로그 1 줄. 쿼리 {container=~"lunchcatch.*"} |= "444f7a51050e83f60698f9aaf71b2b48"
+
+{"@timestamp":"2027-01-01T19:43:24.689675298+09:00","@version":"1","message":"event=HTTP_ACCESS status=200 durationMs=14198","logger_name":"com.lunchcatch.global.logging.HttpBodyLoggingFilter","thread_name":"http-nio-8080-exec-38","level":"INFO","level_value":20000,"trace_id":"444f7a51050e83f60698f9aaf71b2b48","method":"GET","uri":"/v1/feed","clientIp":"3.38.149.14","service":"lunchcatch","version":"4e29c237442a777e562ca4967befef13b4a4afc9"}
