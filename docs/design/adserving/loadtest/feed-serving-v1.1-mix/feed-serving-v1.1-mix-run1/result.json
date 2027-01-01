@@ -1,0 +1,419 @@
+{
+ "name": "feed-serving-v1.1-mix-run1",
+ "hold": [
+  1798807378811,
+  1798807678811
+ ],
+ "core": {
+  "/v1/feed": {
+   "methods": [
+    "GET"
+   ],
+   "count": 15030.526,
+   "errors": 1284.211,
+   "p50": 4.958,
+   "p95": 8.864,
+   "p99": 10.0,
+   "tps": 50.101753333333335,
+   "error_rate": 0.0854401901836303
+  }
+ },
+ "k6": {
+  "feed": {
+   "requests": 14895,
+   "failed": 1327,
+   "rate": 0.08909029875797247,
+   "p50_ok": 4.9539522875,
+   "p95_ok": 8.67097083525,
+   "p99_ok": 9.88965968917,
+   "p99_failed": 10.370240416100001
+  }
+ },
+ "overrun": {
+  "traced": true,
+  "tracing": "ok",
+  "limit": 500,
+  "spss": 100,
+  "apis": [
+   {
+    "name": "GET /v1/feed",
+    "threshold": 0.3,
+    "default": false,
+    "p99": 9.88965968917,
+    "over": true,
+    "trace": {
+     "id": "f0f9764528c91d305670c1f0ad7fa32",
+     "ms": 11790
+    },
+    "partial": true
+   }
+  ],
+  "methods": [
+   {
+    "api": "GET /v1/feed",
+    "method": "FeedFilterRepository.findById",
+    "threshold": 0.3,
+    "count": 489,
+    "p99": 3.001110773,
+    "trace": "c1b6b462add3aa1e0091fa9f6d8986b7",
+    "partial": true
+   },
+   {
+    "api": "GET /v1/feed",
+    "method": "SELECT com.lunchcatch.adserving.feed.entity.FeedFilterCategory",
+    "threshold": 0.3,
+    "count": 482,
+    "p99": 3.001162796,
+    "trace": "c7ee141b06d07ed8f6d38856ff031f67",
+    "partial": true
+   },
+   {
+    "api": "GET /v1/feed",
+    "method": "FeedFilterCategoryRepository.findCategoryCodes",
+    "threshold": 0.3,
+    "count": 482,
+    "p99": 3.001695363,
+    "trace": "c7ee141b06d07ed8f6d38856ff031f67",
+    "partial": true
+   },
+   {
+    "api": "GET /v1/feed",
+    "method": "AdCandidateRepository.findTopScored",
+    "threshold": 0.3,
+    "count": 456,
+    "p99": 3.000895684,
+    "trace": "cde44cab66c98264007011c788335d22",
+    "partial": true
+   },
+   {
+    "api": "GET /v1/feed",
+    "method": "SELECT",
+    "threshold": 0.3,
+    "count": 382,
+    "p99": 2.996140522,
+    "trace": "62608687c07bace2f990a0c313630d6e",
+    "partial": true
+   },
+   {
+    "api": "GET /v1/feed",
+    "method": "SwipeLogRepository.countByCategory",
+    "threshold": 0.3,
+    "count": 382,
+    "p99": 2.996289486,
+    "trace": "62608687c07bace2f990a0c313630d6e",
+    "partial": true
+   },
+   {
+    "api": "GET /v1/feed",
+    "method": "SwipeLogRepository.countWishesByCategory",
+    "threshold": 0.3,
+    "count": 382,
+    "p99": 2.996340872,
+    "trace": "62608687c07bace2f990a0c313630d6e",
+    "partial": true
+   },
+   {
+    "api": "GET /v1/feed",
+    "method": "SELECT lunchcatch",
+    "threshold": 0.3,
+    "count": 350,
+    "p99": 0.98602766,
+    "trace": "712d202401eb6c64fafa5c4d889c214f",
+    "partial": true
+   },
+   {
+    "api": "GET /v1/feed",
+    "method": "SELECT lunchcatch.swipe_log",
+    "threshold": 0.3,
+    "count": 2,
+    "p99": 0.375846103,
+    "trace": "de0be1087983a129f5b31c58d4017ca6",
+    "partial": true
+   },
+   {
+    "api": "GET /v1/feed",
+    "method": "MemberRepository.findById",
+    "threshold": 0.3,
+    "count": 1,
+    "p99": 0.302595295,
+    "trace": "3a4c662cce8acbc4fabcf0946420af3f",
+    "partial": true
+   },
+   {
+    "api": "GET /v1/feed",
+    "method": "Session.find com.lunchcatch.member.entity.Member",
+    "threshold": 0.3,
+    "count": 1,
+    "p99": 0.302518379,
+    "trace": "3a4c662cce8acbc4fabcf0946420af3f",
+    "partial": true
+   }
+  ],
+  "jobs": [
+   {
+    "kind": "아웃박스 릴레이",
+    "name": "adserving.impression",
+    "threshold": 5.0,
+    "default": true,
+    "value": null,
+    "value_label": "발행 지연 p99",
+    "over": null,
+    "note": "미발행 최대 0, 가장 오래 기다린 미발행 0.0초"
+   },
+   {
+    "kind": "비동기 워커",
+    "name": "adserving.impression-write",
+    "threshold": 5.0,
+    "default": true,
+    "value": 0.0,
+    "value_label": "가장 오래 기다린 일",
+    "over": false,
+    "note": "대기열 최대 0"
+   },
+   {
+    "kind": "비동기 워커",
+    "name": "adserving.serve-log-write",
+    "threshold": 5.0,
+    "default": true,
+    "value": 12.530179507,
+    "value_label": "가장 오래 기다린 일",
+    "over": true,
+    "note": "대기열 최대 141"
+   },
+   {
+    "kind": "비동기 워커",
+    "name": "coupon.issue",
+    "threshold": 1.0,
+    "default": false,
+    "value": 0.0,
+    "value_label": "가장 오래 기다린 일",
+    "over": false,
+    "note": "대기열 최대 0"
+   },
+   {
+    "kind": "비동기 워커",
+    "name": "coupon.issue-recovery",
+    "threshold": 1.0,
+    "default": false,
+    "value": 0.0,
+    "value_label": "가장 오래 기다린 일",
+    "over": false,
+    "note": "대기열 최대 0"
+   },
+   {
+    "kind": "비동기 워커",
+    "name": "coupon.sold-out-notification",
+    "threshold": 6.0,
+    "default": false,
+    "value": 0.0,
+    "value_label": "가장 오래 기다린 일",
+    "over": false,
+    "note": "대기열 최대 0"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "CandidateBudgetRefreshJob.refresh()",
+    "threshold": 600.0,
+    "default": true,
+    "value": 198.038660302,
+    "value_label": "실행 한 번",
+    "over": false,
+    "note": ""
+   },
+   {
+    "kind": "cron 배치",
+    "name": "CouponConsistencyJob.verifyCoupons()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "CouponExpirationJob.expireCoupons()",
+    "threshold": 300.0,
+    "default": false,
+    "value": 0.574471584,
+    "value_label": "실행 한 번",
+    "over": false,
+    "note": ""
+   },
+   {
+    "kind": "cron 배치",
+    "name": "CouponIssueCloseJob.closeCoupons()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "CouponIssueOpenJob.openCoupons()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "CouponPreparationJob.prepareCoupons()",
+    "threshold": 6900.0,
+    "default": false,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "CouponQueuePreparationJob.prepareQueues()",
+    "threshold": 300.0,
+    "default": false,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "DailyAggregationJob.run()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "DailyJobScheduler.runDailyBundle()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "상태 확인",
+    "name": "DailyJobScheduler.sendHeartbeat()",
+    "threshold": null,
+    "default": true,
+    "value": 0.143047941,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "판정하지 않는다"
+   },
+   {
+    "kind": "상태 확인",
+    "name": "DailyJobScheduler.takeOverStale()",
+    "threshold": null,
+    "default": true,
+    "value": 0.302906442,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "판정하지 않는다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "EventLogRetentionJob.purgeExpiredEvents()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "KakaoUnlinkRetryScheduler.retryPendingUnlinks()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "LogRetentionJob.purgeExpired()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "PgChargeReconciliationScheduler.reconcile()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   },
+   {
+    "kind": "cron 배치",
+    "name": "PosterGenerationCleanupJob.failUnfinished()",
+    "threshold": 600.0,
+    "default": true,
+    "value": 0.216426446,
+    "value_label": "실행 한 번",
+    "over": false,
+    "note": ""
+   },
+   {
+    "kind": "cron 배치",
+    "name": "PosterImageRetentionJob.purgeDiscardedImages()",
+    "threshold": 600.0,
+    "default": true,
+    "value": null,
+    "value_label": "실행 한 번",
+    "over": null,
+    "note": "구간에 실행이 없다"
+   }
+  ],
+  "methods_cut": 0
+ },
+ "detail": {
+  "hikari_pending_max": 345.0,
+  "hikari_active_max": 24.0,
+  "hikari_timeout_inc": 1296.842,
+  "hikari_acquire_avg_ms": 923.146,
+  "hikari_usage_avg_ms": 102.898,
+  "mysql_commit_per_s": 97.277,
+  "mysql_insert_per_s": 5.007,
+  "mysql_threads_running_max": 28.0,
+  "app_cpu_avg": 0.161,
+  "app_cpu_max": 0.263,
+  "loadgen_cpu_max_pct": 2.247,
+  "served_cards_inc": 137463.158,
+  "serve_log_failed_inc": 1520.855,
+  "serve_log_dropped_inc": null,
+  "impression_dispatch_backlog_max": 0.0,
+  "impression_queue_max": 0.0,
+  "impression_dropped_inc": null,
+  "impression_write_failed_inc": null,
+  "impression_write_lost_inc": null,
+  "relay_deduct_avg_s": null,
+  "relay_deduct_rows_per_s": null,
+  "rds_CPUUtilization": 98.34166666666667,
+  "rds_CPUCreditBalance": 0.0,
+  "valkey_lunchcatch-lt-cache-001_EngineCPUUtilization": 5.134189031505251,
+  "valkey_lunchcatch-lt-cache-001_CPUCreditBalance": 26.11866015,
+  "valkey_lunchcatch-lt-cache-001_NetworkBandwidthInAllowanceExceeded": 0.0,
+  "valkey_lunchcatch-lt-cache-001_NetworkBandwidthOutAllowanceExceeded": 0.0,
+  "valkey_lunchcatch-lt-cache-002_EngineCPUUtilization": 2.067011168528088,
+  "valkey_lunchcatch-lt-cache-002_CPUCreditBalance": 29.681610183333333,
+  "valkey_lunchcatch-lt-cache-002_NetworkBandwidthInAllowanceExceeded": 0.0,
+  "valkey_lunchcatch-lt-cache-002_NetworkBandwidthOutAllowanceExceeded": 0.0
+ }
+}
