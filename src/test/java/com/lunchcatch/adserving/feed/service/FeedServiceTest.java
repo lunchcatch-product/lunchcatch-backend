@@ -342,6 +342,17 @@ class FeedServiceTest {
         }
 
         @Test
+        void 한_번_더_읽은_요청의_카운터를_기동_때_0_으로_만든다() {
+            FeedService service = serviceAt(SERVING_NOW);
+            assertThat(meterRegistry.find(FeedService.REFETCH_METRIC).counter()).isNull();
+
+            service.registerCounters();
+
+            assertThat(meterRegistry.find(FeedService.REFETCH_METRIC).counter()).isNotNull()
+                    .extracting(io.micrometer.core.instrument.Counter::count).isEqualTo(0.0);
+        }
+
+        @Test
         void 읽은_행이_100행보다_적으면_다시_읽지_않는다() {
             givenOnboardedMemberWithSavedLocation();
             givenAdmitted(SERVING_NOW);
