@@ -31,6 +31,8 @@ p.add_argument('--rewind', action='store_true',
                help='지난 기록을 그대로 두고 시험일 이후의 행만 지운 뒤 나머지 데이터를 다시 넣는다. 먼저 지난 기록을 넣은 DB 에만 쓴다')
 p.add_argument('--slide', type=int, default=0,
                help='--rewind 와 함께 쓴다. 지난 기록의 창을 이 일수만큼 앞으로 민다. 가장 오래된 날의 행을 지우고 새로 지난 날의 행을 넣어 시드 날짜를 오늘로 옮긴다. 스냅샷을 만든 날과 복원한 날이 다를 때 쓴다')
+p.add_argument('--target-mix', action='store_true',
+               help='캠페인의 반경, 성별, 연령을 섞는다. 없으면 모두 반경 3000, 전 성별, 전 연령이다(#230)')
 p.add_argument('--no-dispatch', action='store_true',
                help='노출 로그에 dispatched_at 과 dispatch_attempts 를 넣지 않는다. 그 열이 생기기 전의 스키마(서빙 마이그레이션 V7 이하, 노출 수집 v1)에 지난 기록을 넣을 때 쓴다')
 p.add_argument('--shape', default='', help='지난 기록을 만든 값의 꼴. lt_seed 에 남겨 rewind 가 같은 시드 위인지 가린다')
@@ -199,7 +201,30 @@ rows('store_image', ['store_image_id', 'store_id', 'upload_id', 'image_type', 'o
 rows('store_menu', ['store_menu_id', 'store_id', 'name', 'price', 'description', 'sort_order', 'created_at', 'updated_at'],
      [[str(o), str(o), q(f'부하메뉴{o - B}'), '9000', "'부하 시험 메뉴'", '1', at, at] for o in owners])
 
-w('\n-- 4. 캠페인(가게마다 하나, 어제 시작해 진행 중, 전 연령과 성별, 반경 3000, 쿠폰 수량 10. 00:00 묶음이 수량만큼 쿠폰 재고 행을 만들고 시나리오는 쿠폰을 발급하지 않아 작게 둔다)\n')
+w('\n-- 4. 캠페인(가게마다 하나, 어제 시작해 진행 중, 쿠폰 수량 10. 00:00 묶음이 수량만큼 쿠폰 재고 행을 만들고 시나리오는 쿠폰을 발급하지 않아 작게 둔다)\n')
+
+
+#
+# --target-mix 면 반경을 500 25%, 1000 40%, 2000 20%, 3000 15% 로 섞는다. 기본값 1000 을 가장 많이 고른다고 본다.
+# 성별은 전체 70%, 남 15%, 여 15% 이고, 연령은 전체 60%, 나머지는 붙은 두 연령대다. 실제 분포 자료가 없어 정한 가정이다(#230).
+# 위치를 흩는 rnd 와 따로 두어 섞어도 가게와 회원의 자리가 바뀌지 않는다
+#
+def target(mix):
+    if not args.target_mix:
+        return '3000', "'ALL'", q(ALL_AGES)
+    radius = mix.choices(['500', '1000', '2000', '3000'], [25, 40, 20, 15])[0]
+    gender = mix.choices(['ALL', 'MALE', 'FEMALE'], [70, 15, 15])[0]
+    if mix.random() < 0.6:
+        ages = ALL_AGES
+    else:
+        i = mix.randrange(len(AGES) - 1)
+        ages = ','.join(AGES[i:i + 2])
+    return radius, q(gender), q(ages)
+
+
+mix = random.Random(args.seed + 1)
+targets = {o: target(mix) for o in owners}
+
 start = "DATE_SUB(@d, INTERVAL 1 DAY)"
 changed = f"TIMESTAMP({start}, '00:00:00')"
 rows('campaign', ['campaign_id', 'owner_id', 'store_id', 'status', 'status_changed_at', 'paused_reason', 'discount_target_type',
@@ -207,7 +232,7 @@ rows('campaign', ['campaign_id', 'owner_id', 'store_id', 'status', 'status_chang
                   'min_order_amount', 'notice', 'target_radius', 'target_gender', 'target_age_groups', 'daily_budget',
                   'pending_daily_budget', 'start_date', 'end_date', 'created_at', 'updated_at'],
      [[str(o), str(o), str(o), "'ACTIVE'", changed, 'NULL', "'ALL'", "'AMOUNT'", str(1000 + (o % 5) * 500), 'NULL', '10',
-       "'11:30:00'", "'15:00:00'", 'NULL', 'NULL', '3000', "'ALL'", q(ALL_AGES), str(args.daily_budget), 'NULL', start,
+       "'11:30:00'", "'15:00:00'", 'NULL', 'NULL', *targets[o], str(args.daily_budget), 'NULL', start,
        'DATE_ADD(@d, INTERVAL 30 DAY)', at, changed] for o in owners])
 rows('campaign_status_log', ['campaign_status_log_id', 'campaign_id', 'from_status', 'to_status', 'actor_type', 'reason',
                              'created_at', 'updated_at'],

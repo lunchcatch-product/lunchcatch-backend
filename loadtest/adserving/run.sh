@@ -38,6 +38,7 @@
 # 시드는 시스템 설계의 규모다. 가게 수 SEED_STORES(기본 10000), 지난 기록의 일수 SEED_HISTORY_DAYS(기본 10)와 하루 행 수 SEED_HISTORY_ROWS(기본 600000)로 바꾼다(#37).
 # SEED_AREA_KM(기본 6.3)은 회원과 가게, k6 의 요청 위치를 흩는 정사각형의 한 변(km)이다. 0 이면 중심 가까이 둔다.
 # SEED_FILTER_PERCENT(기본 30)는 피드 필터를 저장한 회원의 비율이다. 0 이면 필터 표를 비워 둬 필터 없이 잰 이전 회차와 같은 조건이 된다(#129).
+# SEED_TARGET_MIX=1 이면 캠페인의 반경, 성별, 연령을 섞는다(gen_data.py --target-mix). 비우면 모두 반경 3000, 전 성별, 전 연령이라 이전 회차와 같은 조건이다(#230).
 # SEED_NO_DISPATCH=1 은 노출 로그의 dispatched_at 과 dispatch_attempts 를 빼고 넣는다. 그 열이 없는 노출 수집 v1(서빙 마이그레이션 V7)에 지난 기록을 넣을 때 쓴다.
 # SEED_SNAPSHOT_TAG 는 스냅샷 이름 뒤에 붙는 표시다. 시드의 꼴이 같아도 서빙 마이그레이션 수준이 다른 스냅샷을 가른다. 예: SEED_SNAPSHOT_TAG=v8
 # 로컬에서 빠르게 돌릴 때는 SEED_STORES=1000 SEED_AREA_KM=0 SEED_HISTORY_DAYS=0 으로 기록이 없는 작은 시드를 쓴다.
@@ -73,6 +74,8 @@ SEED_HISTORY_DAYS="${SEED_HISTORY_DAYS:-10}"
 SEED_HISTORY_ROWS="${SEED_HISTORY_ROWS:-600000}"
 SEED_AREA_KM="${SEED_AREA_KM:-6.3}"
 SEED_FILTER_PERCENT="${SEED_FILTER_PERCENT:-30}"
+GEN_TARGET_MIX=""
+if [ "${SEED_TARGET_MIX:-}" = 1 ]; then GEN_TARGET_MIX=--target-mix; fi
 # SEED_NO_DISPATCH=1 은 노출 로그의 dispatched_at 과 dispatch_attempts 를 빼고 넣는다. 그 열이 없는 노출 수집 v1(서빙 마이그레이션 V7)에 지난 기록을 넣을 때 쓴다
 SEED_NO_DISPATCH="${SEED_NO_DISPATCH:-0}"
 SEED_LOWER_DB="${SEED_LOWER_DB:-1}"
@@ -348,7 +351,7 @@ seed() {
   if [ -n "$LOCAL" ]; then
     stop_batches
     python3 -B "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
-      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --filter-percent "$SEED_FILTER_PERCENT" --shape "$shape" $GEN_NO_DISPATCH | local_mysql
+      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --filter-percent "$SEED_FILTER_PERCENT" --shape "$shape" $GEN_NO_DISPATCH $GEN_TARGET_MIX | local_mysql
     if [ "$SEED_HISTORY_DAYS" -gt 0 ]; then db_run "$COUNTS_SH
 snapshot_counts"; fi
     local_mysql -N -e "select 'member', count(*) from member where member_id >= 30000001;"
@@ -384,7 +387,7 @@ cat > gen_history.py <<'PY'
 $(cat "$ROOT/loadtest/adserving/gen_history.py")
 PY
 docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" --members $members --stores $SEED_STORES --area-km $SEED_AREA_KM \
-  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --filter-percent $SEED_FILTER_PERCENT --shape $shape $GEN_NO_DISPATCH > seed.sql
+  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --filter-percent $SEED_FILTER_PERCENT --shape $shape $GEN_NO_DISPATCH $GEN_TARGET_MIX > seed.sql
 mysql < seed.sql
 $after
 mysql -N -e \"select 'member', count(*) from member where member_id >= 30000001;
@@ -424,7 +427,7 @@ rewind_seed() {
     db_run "$COUNTS_SH
 truncate_empty" || return 1
     python3 -B "$ROOT/loadtest/adserving/gen_data.py" --date "$(TZ=Asia/Seoul date +%F)" --members "$members" --stores "$SEED_STORES" --area-km "$SEED_AREA_KM" \
-      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --filter-percent "$SEED_FILTER_PERCENT" --shape "$shape" $GEN_NO_DISPATCH --rewind ${SLIDE_DAYS:+--slide "$SLIDE_DAYS"} | local_mysql || return 1
+      --history-days "$SEED_HISTORY_DAYS" --history-rows "$SEED_HISTORY_ROWS" --filter-percent "$SEED_FILTER_PERCENT" --shape "$shape" $GEN_NO_DISPATCH $GEN_TARGET_MIX --rewind ${SLIDE_DAYS:+--slide "$SLIDE_DAYS"} | local_mysql || return 1
     db_run "$COUNTS_SH
 verify_counts"
     return
@@ -445,7 +448,7 @@ cat > gen_history.py <<'PY'
 $(cat "$ROOT/loadtest/adserving/gen_history.py")
 PY
 docker run --rm -v /tmp/lt:/w python:3.12-slim python /w/gen.py --date \"\$D\" --members $members --stores $SEED_STORES --area-km $SEED_AREA_KM \
-  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --filter-percent $SEED_FILTER_PERCENT --shape $shape $GEN_NO_DISPATCH --rewind${SLIDE_DAYS:+ --slide $SLIDE_DAYS} > seed.sql
+  --history-days $SEED_HISTORY_DAYS --history-rows $SEED_HISTORY_ROWS --filter-percent $SEED_FILTER_PERCENT --shape $shape $GEN_NO_DISPATCH $GEN_TARGET_MIX --rewind${SLIDE_DAYS:+ --slide $SLIDE_DAYS} > seed.sql
 mysql < seed.sql
 verify_counts"
 }
@@ -486,6 +489,8 @@ slide_days_for() {
 #
 seed_decision() {
   local kept want days
+  # 계획 단계는 회원 수를 받지 않아 seed_reusable_check 처럼 reset 의 기본값으로 꼴을 맞춘다
+  local members="${members:-120000}"
   if [ -n "${RESET_KEEP_SERVERS:-}" ] || [ "$SEED_HISTORY_DAYS" -le 0 ]; then echo empty; return; fi
   # 출력 끝의 빈 줄은 거른다
   kept=$(db_run "$COUNTS_SH
