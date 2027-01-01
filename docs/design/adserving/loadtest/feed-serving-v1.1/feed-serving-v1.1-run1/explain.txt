@@ -1,0 +1,153 @@
+# feed-serving-v1.1-run1 의 후보 쿼리 실행 계획
+#
+# 잰 때: 2027-01-01 20:51 KST. 회차(19:38 ~ 19:47) 뒤 부하를 걸지 않은 부하 시험 DB(lunchcatch-lt-db, db.t4g.micro, MySQL 8.4.11)에서 API 서버 한 대를 거쳐 mysql 로 실행했다.
+# 조건: 기준 좌표 37.5563, 126.9222(시드 후보의 평균 위치), 남성, 20대, 업종 선호 둘(KOREAN 0.6, CAFE_DESSERT 0.4), 제외 목록 없음, LIMIT 100.
+# SQL 은 CandidateRankingImpl.find 가 만드는 것과 같고 자리 표시자에 위 값을 넣었다.
+# 같은 날 20시대에 처음 실행했을 때는 117ms 였다. 단계의 끝 시각은 읽기 26.5ms, 할인 종류 정렬 50.6ms, 창 함수 97.9ms, 임시 표 107ms, 상위 100 117ms 다.
+# 아래는 20:51 KST 에 다시 실행한 원문이다(125ms).
+
+## 1. 후보 표의 분포, 인덱스, 버전
+
++---------------+----------------+----------+---------------+---------------+----------------+----------------+----------------+-----------------+
+| business_date | campaign_state | COUNT(*) | MIN(latitude) | MAX(latitude) | MIN(longitude) | MAX(longitude) | AVG(latitude)  | AVG(longitude)  |
++---------------+----------------+----------+---------------+---------------+----------------+----------------+----------------+-----------------+
+| 2027-01-01    | SERVABLE       |    10000 |    37.5279238 |    37.5846761 |    126.8862115 |    126.9577875 | 37.55627362843 | 126.92217056736 |
++---------------+----------------+----------+---------------+---------------+----------------+----------------+----------------+-----------------+
++---------------+----------+
+| target_gender | COUNT(*) |
++---------------+----------+
+| ALL           |    10000 |
++---------------+----------+
++-------------------------------------+----------+
+| target_age_groups                   | COUNT(*) |
++-------------------------------------+----------+
+| AGE_20S,AGE_30S,AGE_40S,AGE_50_PLUS |    10000 |
++-------------------------------------+----------+
++---------------+----------+
+| category_code | COUNT(*) |
++---------------+----------+
+| WESTERN       |     1429 |
+| BUNSIK        |     1429 |
+| ASIAN         |     1429 |
+| CAFE_DESSERT  |     1429 |
+| KOREAN        |     1428 |
+| CHINESE       |     1428 |
+| JAPANESE      |     1428 |
++---------------+----------+
++---------------+----------+
+| target_radius | COUNT(*) |
++---------------+----------+
+|          3000 |    10000 |
++---------------+----------+
+| Table        | Non_unique | Key_name                      | Seq_in_index | Column_name     | Collation | Cardinality | Sub_part | Packed | Null | Index_type | Comment | Index_comment | Visible | Expression |
+| ad_candidate |          0 | PRIMARY                       |            1 | ad_candidate_id | A         |        9880 |     NULL |   NULL |      | BTREE      |         |               | YES     | NULL       |
+| ad_candidate |          0 | uk_ad_candidate_date_campaign |            1 | business_date   | A         |           1 |     NULL |   NULL |      | BTREE      |         |               | YES     | NULL       |
+| ad_candidate |          0 | uk_ad_candidate_date_campaign |            2 | campaign_id     | A         |        9880 |     NULL |   NULL |      | BTREE      |         |               | YES     | NULL       |
+| ad_candidate |          1 | idx_candidate_geo             |            1 | business_date   | A         |           1 |     NULL |   NULL |      | BTREE      |         |               | YES     | NULL       |
+| ad_candidate |          1 | idx_candidate_geo             |            2 | latitude        | A         |        9880 |     NULL |   NULL |      | BTREE      |         |               | YES     | NULL       |
+| ad_candidate |          1 | idx_candidate_geo             |            3 | longitude       | A         |        9880 |     NULL |   NULL |      | BTREE      |         |               | YES     | NULL       |
++-----------+---------------------------+
+| @@version | @@innodb_buffer_pool_size |
++-----------+---------------------------+
+| 8.4.11    |                 134217728 |
++-----------+---------------------------+
+	
+
+## 2. 실행한 후보 쿼리
+
+SELECT s.* FROM (
+    SELECT n.*, MAX(n.discount_value) OVER (PARTITION BY n.discount_type) AS max_discount
+    FROM (
+        SELECT c.campaign_id, c.store_id, c.store_name, c.category_code, c.latitude, c.longitude,
+            c.target_radius, c.target_gender, c.target_age_groups, c.discount_target_type,
+            c.discount_type, c.discount_value, c.usable_start_time, c.usable_end_time,
+            c.issue_quantity, c.campaign_created_at, c.new_priority_until, c.reserved_amount,
+            c.unit_price, 2 * 6371008.8 * ASIN(SQRT(LEAST(1,
+    POW(SIN(RADIANS(c.latitude - 37.5563) / 2), 2)
+    + COS(RADIANS(37.5563)) * COS(RADIANS(c.latitude)) * POW(SIN(RADIANS(c.longitude - 126.9222) / 2), 2)))) AS distance_m
+        FROM ad_candidate c
+        WHERE c.business_date = CURDATE()
+          AND c.campaign_state = 'SERVABLE'
+          AND c.sold_out_at IS NULL
+          AND c.latitude BETWEEN 37.52935066475027 AND 37.58324933524973
+          AND c.longitude BETWEEN 126.88820545835154 AND 126.95619454164847
+          AND (c.target_gender = 'ALL' OR c.target_gender = 'MALE')
+          AND FIND_IN_SET('AGE_20S', c.target_age_groups) > 0
+    ) n
+    WHERE n.distance_m <= n.target_radius
+) s
+ORDER BY 0.45 * (1 - s.distance_m / 3000) + 0.35 * CASE s.category_code WHEN 'KOREAN' THEN 0.6 WHEN 'CAFE_DESSERT' THEN 0.4 ELSE 0 END
+    + 0.20 * s.discount_value / CAST(s.max_discount AS DOUBLE) DESC, s.campaign_id LIMIT 100
+
+## 3. 3km 상자 안의 행 수, EXPLAIN FORMAT=TREE, EXPLAIN ANALYZE, 실행 시간
+
++----------+
+| box_rows |
++----------+
+|     9031 |
++----------+
+| EXPLAIN                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -> Limit: 100 row(s)  (cost=1119..1119 rows=100)
+    -> Sort: (((0.45 * (1 - (s.distance_m / 3000))) + (0.35 * (case s.category_code when 'KOREAN' then 0.6 when 'CAFE_DESSERT' then 0.4 else 0 end))) + ((0.20 * s.discount_value) / cast(s.max_discount as double))) DESC, s.campaign_id, limit input to 100 row(s) per chunk  (cost=1119..1119 rows=100)
+        -> Table scan on s  (cost=494..558 rows=4940)
+            -> Materialize  (cost=494..494 rows=4940)
+                -> Window aggregate with buffering: max(c.discount_value) OVER (PARTITION BY c.discount_type )   (cost=0 rows=4940)
+                    -> Sort: discount_type  (cost=169 rows=4940)
+                        -> Filter: ((c.campaign_state = 'SERVABLE') and ((<cache>((2 * 6371008.8)) * asin(sqrt(least(1,(pow(sin((radians((c.latitude - 37.5563)) / 2)),2) + ((<cache>(cos(radians(37.5563))) * cos(radians(c.latitude))) * pow(sin((radians((c.longitude - 126.9222)) / 2)),2))))))) <= c.target_radius) and (c.sold_out_at is null) and (c.latitude between 37.52935066475027 and 37.58324933524973) and (c.longitude between 126.88820545835154 and 126.95619454164847) and ((c.target_gender = 'ALL') or (c.target_gender = 'MALE')) and (find_in_set('AGE_20S',c.target_age_groups) > 0))  (cost=169 rows=4940)
+                            -> Index lookup on c using uk_ad_candidate_date_campaign (business_date=curdate())  (cost=169 rows=4940)
+ |
+| EXPLAIN                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -> Limit: 100 row(s)  (cost=1119..1119 rows=100) (actual time=125..125 rows=100 loops=1)
+    -> Sort: (((0.45 * (1 - (s.distance_m / 3000))) + (0.35 * (case s.category_code when 'KOREAN' then 0.6 when 'CAFE_DESSERT' then 0.4 else 0 end))) + ((0.20 * s.discount_value) / cast(s.max_discount as double))) DESC, s.campaign_id, limit input to 100 row(s) per chunk  (cost=1119..1119 rows=100) (actual time=125..125 rows=100 loops=1)
+        -> Table scan on s  (cost=494..558 rows=4940) (actual time=116..118 rows=7096 loops=1)
+            -> Materialize  (cost=494..494 rows=4940) (actual time=115..115 rows=7096 loops=1)
+                -> Window aggregate with buffering: max(n.discount_value) OVER (PARTITION BY n.discount_type )   (cost=0 rows=4940) (actual time=94.8..105 rows=7096 loops=1)
+                    -> Sort: n.discount_type  (cost=169 rows=4940) (actual time=53..55.6 rows=7096 loops=1)
+                        -> Filter: ((c.campaign_state = 'SERVABLE') and ((<cache>((2 * 6371008.8)) * asin(sqrt(least(1,(pow(sin((radians((c.latitude - 37.5563)) / 2)),2) + ((<cache>(cos(radians(37.5563))) * cos(radians(c.latitude))) * pow(sin((radians((c.longitude - 126.9222)) / 2)),2))))))) <= c.target_radius) and (c.sold_out_at is null) and (c.latitude between 37.52935066475027 and 37.58324933524973) and (c.longitude between 126.88820545835154 and 126.95619454164847) and ((c.target_gender = 'ALL') or (c.target_gender = 'MALE')) and (find_in_set('AGE_20S',c.target_age_groups) > 0))  (cost=169 rows=4940) (actual time=0.765..42.5 rows=7096 loops=1)
+                            -> Index lookup on c using uk_ad_candidate_date_campaign (business_date=curdate())  (cost=169 rows=4940) (actual time=0.704..27.7 rows=10000 loops=1)
+ |
++----------+
+| COUNT(*) |
++----------+
+|      100 |
++----------+
+| Query_ID | Duration   | Query                                                                                                                                                                                                                                                                                                        |
+|        1 | 0.11892000 | SELECT COUNT(*) FROM (SELECT s.* FROM (
+    SELECT n.*, MAX(n.discount_value) OVER (PARTITION BY n.discount_type) AS max_discount
+    FROM (
+        SELECT c.campaign_id, c.store_id, c.store_name, c.category_code, c.latitude, c.longitude,
+            c.target_radius, c.target_gender, c.target_age_gr |
+	
+
+## 4. 찜 집계 쿼리(SwipeLogRepository.countByCategory, 기간 30일)
+
++------------+
+| swipe_rows |
++------------+
+|    6000000 |
++------------+
++-----------+------------+---------------------------+--------------+---------------+-----------+-------------+----------+--------+------+------------+---------+---------------+---------+------------+
+| Table     | Non_unique | Key_name                  | Seq_in_index | Column_name   | Collation | Cardinality | Sub_part | Packed | Null | Index_type | Comment | Index_comment | Visible | Expression |
++-----------+------------+---------------------------+--------------+---------------+-----------+-------------+----------+--------+------+------------+---------+---------------+---------+------------+
+| swipe_log |          0 | PRIMARY                   |            1 | swipe_log_id  | A         |     5686140 |     NULL |   NULL |      | BTREE      |         |               | YES     | NULL       |
+| swipe_log |          0 | uk_swipe_log_serve_member |            1 | serve_id      | A         |     5686948 |     NULL |   NULL |      | BTREE      |         |               | YES     | NULL       |
+| swipe_log |          0 | uk_swipe_log_serve_member |            2 | member_id     | A         |     5686948 |     NULL |   NULL |      | BTREE      |         |               | YES     | NULL       |
+| swipe_log |          1 | idx_swipe_member_date     |            1 | member_id     | A         |       46487 |     NULL |   NULL |      | BTREE      |         |               | YES     | NULL       |
+| swipe_log |          1 | idx_swipe_member_date     |            2 | business_date | A         |       74595 |     NULL |   NULL |      | BTREE      |         |               | YES     | NULL       |
+| swipe_log |          1 | idx_swipe_date            |            1 | business_date | A         |        2943 |     NULL |   NULL |      | BTREE      |         |               | YES     | NULL       |
+| swipe_log |          1 | idx_swipe_date            |            2 | member_id     | A         |       84349 |     NULL |   NULL |      | BTREE      |         |               | YES     | NULL       |
++-----------+------------+---------------------------+--------------+---------------+-----------+-------------+----------+--------+------+------------+---------+---------------+---------+------------+
++-----------+----+
+| member_id | c  |
++-----------+----+
+|  30000001 | 50 |
+|  30000002 | 50 |
+|  30000003 | 50 |
++-----------+----+
+| EXPLAIN                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -> Table scan on <temporary>  (actual time=8.72..8.72 rows=7 loops=1)
+    -> Aggregate using temporary table  (actual time=8.72..8.72 rows=7 loops=1)
+        -> Filter: (s.`action` = 'WISH')  (cost=60.2 rows=5) (actual time=4.01..7.84 rows=15 loops=1)
+            -> Index range scan on s using idx_swipe_member_date over (member_id = 30000123 AND '2026-12-02' <= business_date <= '2027-01-01'), with index condition: ((s.member_id = 30000123) and (s.business_date between <cache>((curdate() - interval 30 day)) and <cache>(curdate())))  (cost=60.2 rows=50) (actual time=4.01..7.83 rows=50 loops=1)
+ |
+	
