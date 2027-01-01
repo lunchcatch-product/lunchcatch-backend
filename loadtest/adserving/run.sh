@@ -48,7 +48,6 @@ set -euo pipefail
 
 LOCAL=""
 [ "${1:-}" = --local ] && { LOCAL=1; shift; }
-DOMAIN_EVENT_PREFIX=ADSERVING_
 # 회차가 끝나면 lc-infra 의 캡처가 대시보드의 도메인 폴더에서 광고 서빙만 찍는다(#1305)
 DOMAIN_SNAPSHOT=adserving
 #

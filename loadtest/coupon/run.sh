@@ -21,7 +21,6 @@ set -euo pipefail
 LOCAL=""
 [ "${1:-}" = --local ] && { LOCAL=1; shift; }
 [ -z "$LOCAL" ] || { echo "ERROR: 쿠폰 시험은 부하 시험 환경에서만 돈다" >&2; exit 1; }
-DOMAIN_EVENT_PREFIX=COUPON_
 DOMAIN_SNAPSHOT=coupon
 CALLTREE_ENTRIES='POST /v1/coupons=CouponController.issueCoupon
 coupon.issue=CouponIssueBatcher.runWorker'
