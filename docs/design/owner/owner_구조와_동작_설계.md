@@ -79,7 +79,7 @@ owner/
 │   ├── OwnerRefreshTokenRepository.java    Valkey. 점주 RT의 소비·재사용 표시를 관리한다
 │   ├── OwnerRepository.java
 │   ├── OwnerSessionRepository.java    MySQL. 기기별 세션을 관리한다
-│   ├── OwnerSessionTokenRepository.java    Valkey. 세션별 RT·AT 회전·폐기를 처리한다
+│   ├── OwnerSessionTokenRepository.java    Valkey. 세션별 RT 회전·폐기를 처리한다
 │   └── OwnerStatusCacheRepository.java    Valkey. 점주 상태 조회 캐시를 관리한다
 └── service/
     ├── OwnerAccessTokenPolicy.java    auth의 AccessTokenValidationPolicy를 구현한다
@@ -275,7 +275,7 @@ sequenceDiagram
 |-------------|---|---|
 | 회원가입        | 계정 저장 | 사전 중복 조회·BCrypt |
 | 로그인·토큰 재발급 | 점주 행 잠금·상태 재검사·세션 생성 또는 RT 회전 | 비밀번호 비교, 커밋 후 현재 상태 확인과 세션별 Redis 게시·소비 표시 |
-| 로그아웃 | 현재 세션의 폐기 시각 저장 | 커밋 후 해당 세션의 Redis RT·AT 폐기 |
+| 로그아웃 | 현재 세션의 폐기 시각 저장 | 커밋 후 해당 세션의 Redis RT 폐기 |
 | 튜토리얼 완료     | 행 잠금·`ACTIVE` 확인·`tutorialViewed` 저장 | 외부 효과 없음 |
 | 단계 저장·최종 등록 | 점주 상태 확인과 store 계약의 업무 저장·진행 갱신, 최종 등록의 `ACTIVE` 전환 | 커밋 후 상태 캐시 삭제 |
 

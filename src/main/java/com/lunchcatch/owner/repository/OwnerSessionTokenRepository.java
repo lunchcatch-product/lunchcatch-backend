@@ -19,7 +19,6 @@ public class OwnerSessionTokenRepository {
     private static final String TOKEN_PREFIX = "ownerSessionToken:";
     private static final String ACTIVE_PREFIX = "ownerSessionActive:";
     private static final String VERSION_PREFIX = "ownerSessionVersion:";
-    private static final String REVOKED_PREFIX = "ownerSessionRevoked:";
     private static final RedisScript<String> CONSUME = script("owner/refresh_token_consume.lua", String.class);
     private static final RedisScript<Long> CONFIRM = script("owner/refresh_token_confirm_consumed.lua", Long.class);
     private static final RedisScript<Long> RESTORE = script("owner/refresh_token_restore_consumed.lua", Long.class);
@@ -65,12 +64,8 @@ public class OwnerSessionTokenRepository {
         if (version <= 0 || ttl.toMillis() <= 0) {
             throw new IllegalArgumentException("폐기 순번과 TTL은 양수여야 합니다.");
         }
-        requireResult(redis.execute(REVOKE, List.of(ACTIVE_PREFIX + key, VERSION_PREFIX + key, REVOKED_PREFIX + key),
+        requireResult(redis.execute(REVOKE, List.of(ACTIVE_PREFIX + key, VERSION_PREFIX + key),
                 padded(version), hash, TOKEN_PREFIX, Long.toString(ttl.toMillis())));
-    }
-
-    public boolean isRevoked(String key) {
-        return Boolean.TRUE.equals(redis.hasKey(REVOKED_PREFIX + key));
     }
 
     private static String padded(long version) {

@@ -22,8 +22,6 @@ class OwnerSessionTokenRepositoryIntegrationTest extends AbstractOwnerIntegratio
         sessionTokens.revoke(a, TokenHasher.sha256(tokenA), 2, Duration.ofDays(1));
         assertThat(sessionTokens.consume(tokenA)).isEmpty();
         assertThat(sessionTokens.consume(tokenB)).get().extracting(data -> data.sessionKey()).isEqualTo(b);
-        assertThat(sessionTokens.isRevoked(a)).isTrue();
-        assertThat(sessionTokens.isRevoked(b)).isFalse();
     }
 
     @Test
@@ -53,7 +51,6 @@ class OwnerSessionTokenRepositoryIntegrationTest extends AbstractOwnerIntegratio
         sessionTokens.publish(newer, 7L, key, 3, Duration.ofDays(1));
         assertThat(sessionTokens.consume(newer)).isEmpty();
         assertThat(redis.getExpire("ownerSessionVersion:" + key)).isBetween(1L, 86400L);
-        assertThat(redis.getExpire("ownerSessionRevoked:" + key)).isBetween(1L, 86400L);
     }
 
     @Test

@@ -121,21 +121,21 @@ class OwnerSessionServiceTest {
     void 정지와_탈퇴는_갱신을_막고_AT의_상태별_인가는_기존_서비스에_맡긴다(OwnerStatus status) {
         ReflectionTestUtils.setField(owner, "status", status);
         assertError(() -> service.refreshIfPresent("old"), "AUTH-003");
-        assertThat(service.isValid(7L, session.getSessionKey(), com.lunchcatch.auth.jwt.CutoffPolicy.REQUIRED)).isTrue();
+        assertThat(service.isValid(7L, session.getSessionKey())).isTrue();
     }
 
     @Test
     void 전체_폐기는_기존_세대의_세션을_모두_막는다() {
         owner.clearRefreshToken();
         assertError(() -> service.refreshIfPresent("old"), "AUTH-003");
-        assertThat(service.isValid(7L, session.getSessionKey(), com.lunchcatch.auth.jwt.CutoffPolicy.REQUIRED)).isFalse();
+        assertThat(service.isValid(7L, session.getSessionKey())).isFalse();
     }
 
     @Test
     void 로그아웃은_현재_세션의_AT와_RT만_막는다() {
-        assertThat(service.isValid(7L, session.getSessionKey(), com.lunchcatch.auth.jwt.CutoffPolicy.REQUIRED)).isTrue();
+        assertThat(service.isValid(7L, session.getSessionKey())).isTrue();
         service.logout(7L, session.getSessionKey());
-        assertThat(service.isValid(7L, session.getSessionKey(), com.lunchcatch.auth.jwt.CutoffPolicy.REQUIRED)).isFalse();
+        assertThat(service.isValid(7L, session.getSessionKey())).isFalse();
         assertError(() -> service.refreshIfPresent("old"), "AUTH-003");
         assertThat(owner.getSessionGeneration()).isZero();
     }
@@ -144,7 +144,7 @@ class OwnerSessionServiceTest {
     void 만료된_세션은_갱신하거나_인증할_수_없다() {
         when(clock.instant()).thenReturn(instant.plus(Duration.ofDays(1)));
         assertError(() -> service.refreshIfPresent("old"), "AUTH-003");
-        assertThat(service.isValid(7L, session.getSessionKey(), com.lunchcatch.auth.jwt.CutoffPolicy.REQUIRED)).isFalse();
+        assertThat(service.isValid(7L, session.getSessionKey())).isFalse();
     }
 
     @Test
@@ -160,13 +160,13 @@ class OwnerSessionServiceTest {
 
     @Test
     void 잘못된_클레임과_다른_점주의_세션은_인증하지_않는다() {
-        assertThat(service.isValid(7L, null, com.lunchcatch.auth.jwt.CutoffPolicy.REQUIRED)).isFalse();
-        assertThat(service.isValid(7L, 1, com.lunchcatch.auth.jwt.CutoffPolicy.REQUIRED)).isFalse();
-        assertThat(service.isValid(7L, "invalid", com.lunchcatch.auth.jwt.CutoffPolicy.REQUIRED)).isFalse();
+        assertThat(service.isValid(7L, null)).isFalse();
+        assertThat(service.isValid(7L, 1)).isFalse();
+        assertThat(service.isValid(7L, "invalid")).isFalse();
         when(sessions.findCurrent(session.getSessionKey(), 7L)).thenReturn(Optional.empty());
-        assertThat(service.isValid(7L, session.getSessionKey(), com.lunchcatch.auth.jwt.CutoffPolicy.REQUIRED)).isFalse();
+        assertThat(service.isValid(7L, session.getSessionKey())).isFalse();
         when(owners.findById(7L)).thenReturn(Optional.empty());
-        assertThat(service.isValid(7L, session.getSessionKey(), com.lunchcatch.auth.jwt.CutoffPolicy.REQUIRED)).isFalse();
+        assertThat(service.isValid(7L, session.getSessionKey())).isFalse();
     }
 
     @Test
@@ -244,11 +244,11 @@ class OwnerSessionServiceTest {
     }
 
     @Test
-    void Redis_AT_조회_장애는_DB_검증된_LENIENT만_허용한다() {
-        when(tokens.isRevoked(session.getSessionKey())).thenThrow(new DataAccessResourceFailureException("Redis"));
-        assertThat(service.isValid(7L, session.getSessionKey(), com.lunchcatch.auth.jwt.CutoffPolicy.LENIENT)).isTrue();
-        assertThatThrownBy(() -> service.isValid(7L, session.getSessionKey(), com.lunchcatch.auth.jwt.CutoffPolicy.REQUIRED))
-                .isInstanceOf(DataAccessResourceFailureException.class);
+    void AT_검증은_DB만_보고_Redis를_부르지_않는다() {
+        assertThat(service.isValid(7L, session.getSessionKey())).isTrue();
+        session.revoke(now);
+        assertThat(service.isValid(7L, session.getSessionKey())).isFalse();
+        verifyNoInteractions(tokens);
     }
 
     @Test
@@ -262,7 +262,7 @@ class OwnerSessionServiceTest {
         doThrow(new DataAccessResourceFailureException("Redis")).when(tokens).revoke(anyString(), anyString(), anyLong(), any());
         assertError(() -> service.logout(7L, session.getSessionKey()), "AUTH-002");
         assertThat(session.getRevokedAt()).isNotNull();
-        assertThat(service.isValid(7L, session.getSessionKey(), com.lunchcatch.auth.jwt.CutoffPolicy.LENIENT)).isFalse();
+        assertThat(service.isValid(7L, session.getSessionKey())).isFalse();
     }
 
     @Test
