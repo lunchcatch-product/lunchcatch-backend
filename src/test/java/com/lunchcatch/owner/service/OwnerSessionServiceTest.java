@@ -73,6 +73,16 @@ class OwnerSessionServiceTest {
     }
 
     @Test
+    void 로그인은_만료된_세션이_있을_때만_기본_키로_지운다() {
+        service.issue(owner);
+        verify(sessions, never()).deleteAllByIdInBatch(any());
+
+        when(sessions.findExpiredIds(7L, now)).thenReturn(java.util.List.of(3L, 4L));
+        service.issue(owner);
+        verify(sessions).deleteAllByIdInBatch(java.util.List.of(3L, 4L));
+    }
+
+    @Test
     void 세션_RT를_회전하고_다른_세션과_계정_폐기_세대는_유지한다() {
         var result = service.refreshIfPresent("old").orElseThrow();
         assertThat(result.refreshToken()).isNotBlank().isNotEqualTo("old");
